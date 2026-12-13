@@ -519,14 +519,24 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   const isSupabaseEdge = /\.supabase\.co(\/|$)/i.test(targetBaseUrl);
   const credentialsMode: RequestCredentials = isSupabaseEdge ? 'omit' : appConfig.credentialsMode;
 
-  // Deduplicate concurrent identical GETs (when no custom AbortSignal is attached)
-  // and prevent duplicate concurrent mutations carrying the same operationId + idempotencyKey.
-  const dedupeKey =
-    options.contract.method === 'GET' && !options.signal
-      ? `GET:${url}:${options.accessToken ? 'auth' : 'anon'}`
-      : options.idempotencyKey
-        ? `IDEMP:${options.contract.operationId}:${options.idempotencyKey}`
-        : null;
+  // Share only identical requests from the same authorization context. A different
+  // bearer token, path, payload or revision must reach the server independently.
+  // Never coalesce requests with independent cancellation or validation callbacks.
+  const eligibleForSharing =
+    !options.signal && !options.responseValidator &&
+    (options.contract.method === 'GET' || Boolean(options.idempotencyKey));
+  const dedupeKey = eligibleForSharing
+    ? JSON.stringify([
+        options.contract.operationId,
+        options.contract.method,
+        url,
+        options.accessToken || null,
+        options.idempotencyKey ?? null,
+        options.expectedRevision ?? null,
+        options.body === undefined ? null : JSON.stringify(options.body),
+        Boolean(options.suppressSessionInvalidation),
+      ])
+    : null;
 
   if (dedupeKey && inFlightRequests.has(dedupeKey)) {
     return inFlightRequests.get(dedupeKey) as Promise<TResponse>;
