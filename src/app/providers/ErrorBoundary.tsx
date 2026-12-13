@@ -42,7 +42,7 @@ export class AppErrorBoundary extends React.Component<
                     variant="contained"
                     onClick={() => {
                       this.setState({ hasError: false, errorMessage: '' });
-                      window.location.href = '/';
+                      window.location.href = import.meta.env.BASE_URL || '/';
                     }}
                   >
                     Return to Overview

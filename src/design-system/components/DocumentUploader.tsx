@@ -19,6 +19,7 @@ import { DeleteOutlined as DeleteOutlineIcon } from '@mui/icons-material';
 import { DescriptionOutlined as DescriptionOutlinedIcon } from '@mui/icons-material';
 import type {
   ApplicationDocument,
+  AuthorizedDocumentPreview,
   DocumentSlotCode,
   DocumentSlotDefinition,
 } from '../../api/contracts/types';
@@ -29,10 +30,16 @@ import { StatusChip } from './StatusChip';
 
 export function DocumentPreviewDialog({
   document,
+  authorizedPreview,
+  loading = false,
+  error,
   open,
   onClose,
 }: {
   document: ApplicationDocument | null;
+  authorizedPreview?: AuthorizedDocumentPreview | null;
+  loading?: boolean;
+  error?: string | null;
   open: boolean;
   onClose: () => void;
 }) {
@@ -45,6 +52,8 @@ export function DocumentPreviewDialog({
       <DialogContent dividers>
         <Stack spacing={2}>
           <Alert severity="info">{dict.wizard.fm06.previewProtectedNote}</Alert>
+          {loading && <LinearProgress />}
+          {error && <Alert severity="error">{error}</Alert>}
           <Box
             sx={{
               p: 3,
@@ -56,14 +65,19 @@ export function DocumentPreviewDialog({
             }}
           >
             <DescriptionOutlinedIcon sx={{ fontSize: 48, color: 'primary.main', mb: 1 }} />
-            <Typography variant="subtitle1">{document.fileName}</Typography>
+            <Typography variant="subtitle1">{authorizedPreview?.fileName ?? document.fileName}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {document.previewSummary ?? document.mimeType}
+              {authorizedPreview?.previewSummary ?? document.previewSummary ?? document.mimeType}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
               {formatFileSize(document.fileSizeBytes, language)} · {dict.wizard.fm06.versionLabel}{' '}
               {toLocaleDigits(document.version, language)} · {formatDateTime(document.uploadedAt, language, true)}
             </Typography>
+            {authorizedPreview?.grantExpiresAt && (
+              <Typography variant="caption" color="primary.main" sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}>
+                {dict.wizard.fm06.previewGrantExpires}: {formatDateTime(authorizedPreview.grantExpiresAt, language, true)}
+              </Typography>
+            )}
           </Box>
           <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
             <Typography variant="body2" color="text.secondary">
@@ -94,6 +108,7 @@ export function DocumentUploader({
   uploadingSlot,
   onUpload,
   onRemove,
+  onAuthorizePreview,
 }: {
   slots: readonly DocumentSlotDefinition[];
   documents: readonly ApplicationDocument[];
@@ -103,10 +118,30 @@ export function DocumentUploader({
   uploadingSlot?: DocumentSlotCode | null;
   onUpload?: (slotCode: DocumentSlotCode, file: { fileName: string; mimeType: string; fileSizeBytes: number }) => Promise<void>;
   onRemove?: (documentId: string) => Promise<void>;
+  onAuthorizePreview?: (documentId: string) => Promise<AuthorizedDocumentPreview>;
 }) {
   const { dict, language, t } = useLocalization();
   const [localErrorBySlot, setLocalErrorBySlot] = useState<Record<string, string>>({});
   const [previewDoc, setPreviewDoc] = useState<ApplicationDocument | null>(null);
+  const [authorizedPreview, setAuthorizedPreview] = useState<AuthorizedDocumentPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const handleOpenPreview = async (doc: ApplicationDocument) => {
+    setPreviewDoc(doc);
+    setAuthorizedPreview(null);
+    setPreviewError(null);
+    if (!onAuthorizePreview) return;
+    setPreviewLoading(true);
+    try {
+      const grant = await onAuthorizePreview(doc.documentId);
+      setAuthorizedPreview(grant);
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   const handleFileChange = async (
     slot: DocumentSlotDefinition,
@@ -200,7 +235,7 @@ export function DocumentUploader({
                         size="small"
                         variant="outlined"
                         startIcon={<VisibilityOutlinedIcon />}
-                        onClick={() => setPreviewDoc(doc)}
+                        onClick={() => handleOpenPreview(doc)}
                       >
                         {dict.common.preview}
                       </Button>
@@ -247,8 +282,15 @@ export function DocumentUploader({
 
       <DocumentPreviewDialog
         document={previewDoc}
+        authorizedPreview={authorizedPreview}
+        loading={previewLoading}
+        error={previewError}
         open={Boolean(previewDoc)}
-        onClose={() => setPreviewDoc(null)}
+        onClose={() => {
+          setPreviewDoc(null);
+          setAuthorizedPreview(null);
+          setPreviewError(null);
+        }}
       />
     </>
   );

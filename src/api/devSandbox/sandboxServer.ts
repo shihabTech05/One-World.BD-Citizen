@@ -15,11 +15,14 @@ import type {
   AccountType,
   ApplicationDocument,
   ApplicationFormData,
+  AuthClaimRecoveryResponse,
   AuthRecoveryConfirmResponse,
   AuthRecoveryRequestResponse,
   AuthResendVerificationResponse,
   AuthSession,
   AuthUserProfile,
+  AuthorizedDocumentPreview,
+  AuthorizedReportDownload,
   CitizenApplication,
   CitizenPermission,
   CompanyRosterCitizen,
@@ -634,6 +637,58 @@ class DevelopmentSandboxServer {
     return { session, claimedApplicationId: claimedAppId };
   }
 
+  public recoverClaimActivation(
+    payload: { clientReference: string; passportNumber?: string },
+    idempotencyKey?: string
+  ): AuthClaimRecoveryResponse {
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as AuthClaimRecoveryResponse;
+    }
+
+    const clientRef = payload.clientReference.trim().toUpperCase();
+    if (!clientRef || clientRef.length < 4) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid client or roster reference to request claim activation notice delivery.',
+        operationId: 'OW_CIT_CLAIM_002',
+        statusCode: 400,
+        fieldErrors: { clientReference: 'validation.required' },
+      });
+    }
+
+    // Anti-enumeration: always return neutral accepted response even if reference is unknown or already claimed
+    const passportUpper = payload.passportNumber?.trim().toUpperCase();
+    const matched = this.roster.find(
+      (item) =>
+        (item.claimCode?.toUpperCase() === clientRef ||
+          item.citizenId.toUpperCase() === clientRef) &&
+        (!passportUpper || item.passportNumber.toUpperCase() === passportUpper)
+    );
+    if (matched && matched.claimStatus !== 'CLAIMED') {
+      const existingUser = this.resolveUserByIdentifier(matched.email);
+      if (existingUser) {
+        this.pushNotification({
+          userId: existingUser.userId,
+          category: 'ACCOUNT',
+          titleEn: 'Claim Activation Notice Delivered',
+          titleBn: 'ক্লেইম সক্রিয়করণ নোটিশ পাঠানো হয়েছে',
+          bodyEn: 'Your claim activation notice was re-dispatched to your verified contact channel.',
+          bodyBn: 'আপনার যাচাইকৃত যোগাযোগ মাধ্যমে ক্লেইম সক্রিয়করণ নোটিশ পুনরায় পাঠানো হয়েছে।',
+          actionPath: '/auth/activate',
+        });
+      }
+    }
+
+    const result: AuthClaimRecoveryResponse = {
+      accepted: true,
+      cooldownSeconds: 30,
+    };
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, result);
+    }
+    return result;
+  }
+
   public getSession(token: string | null | undefined): AuthSession {
     const user = this.requireAuth(token, 'OW_CIT_AUTH_005');
     const existing = this.sessions.get(token!)!;
@@ -890,7 +945,7 @@ class DevelopmentSandboxServer {
     const user = this.requireAuth(token, 'OW_CIT_APP_004');
     const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_APP_004');
 
-    if (!isEditableStatus(app.status) || app.isLocked) {
+    if (!isEditableStatus(app.status) || (app.status === 'DRAFT' && app.isLocked)) {
       throw new ApiClientError({
         code: 'STATE_TRANSITION_DENIED',
         message: 'Locked or submitted applications cannot be directly edited.',
@@ -1177,14 +1232,15 @@ class DevelopmentSandboxServer {
       paymentId: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       orderReference: `ORD-${app.applicationCode.replace('OWBD-', '')}`,
       applicationId: app.applicationId,
-      serviceFeeBdt: 3500,
-      verificationFeeBdt: 5000,
-      amountBdt: 8500,
+      serviceFeeBdt: 1000,
+      verificationFeeBdt: 100,
+      taxBdt: 100,
+      amountBdt: 1100,
       currency: 'BDT',
       status: 'ORDER_CREATED',
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-      simulationNote: 'Server-calculated internal simulated fee (no real financial transaction).',
+      simulationNote: 'Server-calculated internal simulated fee: BDT 1,000 + BDT 100 synthetic tax = BDT 1,100.',
     };
 
     this.applications[index] = {
@@ -1411,6 +1467,152 @@ class DevelopmentSandboxServer {
     return updated;
   }
 
+  public getPaymentReceipt(token: string | null | undefined, applicationId: string): PaymentOrder {
+    const user = this.requireAuth(token, 'OW_CIT_PAY_003');
+    const { app } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_PAY_003');
+    if (!app.payment || app.payment.status !== 'PAID') {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Paid receipt is not available for this application yet.',
+        operationId: 'OW_CIT_PAY_003',
+        statusCode: 404,
+      });
+    }
+    return app.payment;
+  }
+
+  public getAuthorizedDocumentPreview(
+    token: string | null | undefined,
+    applicationId: string,
+    documentId: string
+  ): AuthorizedDocumentPreview {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_003');
+    const { app } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_DOC_003');
+    const doc = app.documents.find((d) => d.documentId === documentId);
+    if (!doc) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Document record not found for this application.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 404,
+      });
+    }
+    return {
+      documentId: doc.documentId,
+      applicationId: app.applicationId,
+      slotCode: doc.slotCode,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+      fileSizeBytes: doc.fileSizeBytes,
+      version: doc.version,
+      status: doc.status,
+      uploadedAt: doc.uploadedAt,
+      previewSummary: doc.previewSummary ?? `${doc.fileName} (${doc.mimeType})`,
+      grantExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    };
+  }
+
+  public resubmitReopenedCorrection(
+    token: string | null | undefined,
+    applicationId: string,
+    formData: ApplicationFormData,
+    expectedRevision: number,
+    correctionNote?: string,
+    idempotencyKey?: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_EVD_002');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CitizenApplication;
+    }
+
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_EVD_002');
+    if (app.status !== 'REOPENED_FOR_CORRECTION') {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Corrections can only be resubmitted when the application is formally reopened for correction.',
+        operationId: 'OW_CIT_EVD_002',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Concurrent update detected. Reload the latest version before resubmitting corrections.',
+        operationId: 'OW_CIT_EVD_002',
+        statusCode: 409,
+      });
+    }
+
+    const errors = validateFullApplication(
+      formData,
+      app.documents,
+      SYNTHETIC_REFERENCE_DATASET.documentSlots
+    );
+    if (Object.keys(errors).length > 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Complete all required FM02–FM07 fields, documents, and declarations before resubmitting.',
+        operationId: 'OW_CIT_EVD_002',
+        statusCode: 400,
+        fieldErrors: errors,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const trimmedNote = correctionNote?.trim();
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      status: 'BD_OFFICE_INTAKE',
+      isLocked: true,
+      updatedAt: now,
+      formData,
+      evidenceRequests: app.evidenceRequests.map((req) =>
+        req.status === 'OPEN' && req.allowReopenedCorrection
+          ? {
+              ...req,
+              status: 'SUBMITTED',
+              applicantResponseNote: trimmedNote || 'Reopened correction fields verified and resubmitted.',
+              respondedAt: now,
+            }
+          : req
+      ),
+      timeline: [
+        ...app.timeline,
+        {
+          eventId: `evt-corr-${Date.now()}`,
+          timestamp: now,
+          office: 'CITIZEN_PORTAL',
+          titleEn: 'Reopened Correction Resubmitted & Locked',
+          titleBn: 'সংশোধিত আবেদন পুনরায় জমা ও লক করা হয়েছে',
+          descriptionEn: trimmedNote
+            ? `Corrected application resubmitted (Rev ${app.revision + 1}): ${trimmedNote}`
+            : `Corrected FM02–FM07 record locked and returned to Bangladesh Office intake (Rev ${app.revision + 1}).`,
+          descriptionBn: `সংশোধিত FM02–FM07 তথ্য লক করে বাংলাদেশ অফিস ইনটেকে পাঠানো হয়েছে (রিভিশন ${app.revision + 1})।`,
+          statusAfter: 'BD_OFFICE_INTAKE',
+        },
+      ],
+      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', app.paymentStatus, false),
+    };
+    this.applications[index] = updated;
+
+    this.pushNotification({
+      userId: user.userId,
+      category: 'APPLICATION',
+      titleEn: `Correction Resubmitted (${updated.applicationCode})`,
+      titleBn: `সংশোধিত আবেদন জমা হয়েছে (${updated.applicationCode})`,
+      bodyEn: 'Your corrected application has been locked and routed back to Bangladesh Office intake.',
+      bodyBn: 'আপনার সংশোধিত আবেদনটি লক করে বাংলাদেশ অফিস ইনটেকে পাঠানো হয়েছে।',
+      actionPath: `/portal/applications/${updated.applicationId}`,
+      relatedApplicationId: updated.applicationId,
+    });
+
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, updated);
+    }
+    return updated;
+  }
+
   public listReports(token: string | null | undefined): VerificationReport[] {
     const user = this.requireAuth(token, 'OW_CIT_RPT_001');
     const scopedApps = this.applications.filter((app) => canAccountAccessApplication(user, app));
@@ -1422,6 +1624,54 @@ class DevelopmentSandboxServer {
       }
     }
     return reports.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+  }
+
+  public getAuthorizedReportView(
+    token: string | null | undefined,
+    reportId: string
+  ): AuthorizedReportDownload {
+    const user = this.requireAuth(token, 'OW_CIT_RPT_002');
+    const scopedApps = this.applications.filter((app) => canAccountAccessApplication(user, app));
+    const report = scopedApps.flatMap((a) => a.reports).find((r) => r.reportId === reportId);
+    if (!report) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Verification report not found for this authorized account.',
+        operationId: 'OW_CIT_RPT_002',
+        statusCode: 404,
+      });
+    }
+    if (report.status !== 'RELEASED') {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Only currently RELEASED verification reports are authorized for download.',
+        operationId: 'OW_CIT_RPT_002',
+        statusCode: 409,
+      });
+    }
+    const contentText = [
+      'ONE WORLD.BD — AUTHORIZED VERIFICATION REPORT',
+      `Report ID: ${report.reportId}`,
+      `Application Code: ${report.applicationCode}`,
+      `Applicant: ${report.applicantNameEn} (${report.applicantNameBn})`,
+      `Version: ${report.version}`,
+      `Status: ${report.status}`,
+      `Issued At: ${report.issuedAt}`,
+      '',
+      'Summary:',
+      report.verificationSummaryEn,
+      '',
+      'Findings:',
+      ...report.findings.map((f) => `- ${f.checkNameEn}: [${f.outcome}] ${f.detailEn}`),
+      '',
+      'Notice: This verification report reflects One World.BD platform checks only and does not constitute a government endorsement, work permit, or visa authorization.',
+    ].join('\n');
+
+    return {
+      report,
+      grantExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      contentText,
+    };
   }
 
   public listNotifications(token: string | null | undefined): NotificationItem[] {
@@ -1484,4 +1734,4 @@ class DevelopmentSandboxServer {
   }
 }
 
-export const devSandboxServer = new DevelopmentSandboxServer();
+export const devSandboxServer = /*#__PURE__*/ new DevelopmentSandboxServer();

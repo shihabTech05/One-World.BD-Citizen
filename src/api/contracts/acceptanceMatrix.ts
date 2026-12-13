@@ -83,9 +83,10 @@ export const CITIZEN_ACCEPTANCE_MATRIX: readonly AcceptanceMatrixRow[] = [
     journeyId: 'J06-DOCUMENT-MANAGEMENT',
     screenId: 'SCR-APP-WIZARD-FM06',
     formId: 'FM06',
-    fieldIds: 'DOC_PASSPORT_BIO, DOC_NID, DOC_PHOTO, DOC_JOB_OFFER, DOC_POLICE_CLEARANCE, DOC_TRADE_CERT',
+    fieldIds:
+      'DOC_PASSPORT_BIO, DOC_NID, DOC_PHOTO, DOC_JOB_OFFER, DOC_POLICE_CLEARANCE, DOC_TRADE_CERT, DOC_POA, DOC_SUPPORTING',
     componentIds: 'DocumentUploader, DocumentPreviewDialog, StatusChip',
-    operationId: 'OW_CIT_DOC_001..003',
+    operationId: 'OW_CIT_DOC_001..003 (A04-A06, A50/A71)',
     authorizedAccountType: 'INDIVIDUAL | COMPANY',
     implementationFile: 'src/design-system/components/DocumentUploader.tsx',
     frontendStatus: 'IMPLEMENTED',
@@ -96,9 +97,9 @@ export const CITIZEN_ACCEPTANCE_MATRIX: readonly AcceptanceMatrixRow[] = [
     journeyId: 'J07-SIMULATED-PAYMENT',
     screenId: 'SCR-PAY-CHECKOUT / SCR-PAY-RECEIPT',
     formId: 'FM-SIM-PAY',
-    fieldIds: 'simulationOutcome, idempotencyKey',
+    fieldIds: 'simulationOutcome, idempotencyKey (BDT 1,000 + BDT 100 = BDT 1,100)',
     componentIds: 'PaymentSummaryCard, ReceiptViewer, ConfirmDialog, StatusChip',
-    operationId: 'OW_CIT_PAY_001..003',
+    operationId: 'OW_CIT_PAY_001..003 (A09-A14)',
     authorizedAccountType: 'INDIVIDUAL | COMPANY',
     implementationFile: 'src/features/payments/PaymentPage.tsx',
     frontendStatus: 'IMPLEMENTED',
@@ -111,7 +112,7 @@ export const CITIZEN_ACCEPTANCE_MATRIX: readonly AcceptanceMatrixRow[] = [
     formId: 'FM-CLAIM',
     fieldIds: 'claimCode, passportNumber, email, otpCode',
     componentIds: 'TextInput, SuccessState, ErrorState',
-    operationId: 'OW_CIT_CLAIM_001',
+    operationId: 'OW_CIT_CLAIM_001..002 (A18/A19)',
     authorizedAccountType: 'PUBLIC',
     implementationFile: 'src/features/authentication/ActivateClaimPage.tsx',
     frontendStatus: 'IMPLEMENTED',
@@ -124,7 +125,7 @@ export const CITIZEN_ACCEPTANCE_MATRIX: readonly AcceptanceMatrixRow[] = [
     formId: 'N/A',
     fieldIds: 'N/A',
     componentIds: 'LifecycleTimeline, StatusChip, InfoCard, DocumentPreviewDialog',
-    operationId: 'OW_CIT_APP_002',
+    operationId: 'OW_CIT_APP_002 (A17)',
     authorizedAccountType: 'INDIVIDUAL | COMPANY',
     implementationFile: 'src/features/tracking/ApplicationDetailPage.tsx',
     frontendStatus: 'IMPLEMENTED',
@@ -133,11 +134,11 @@ export const CITIZEN_ACCEPTANCE_MATRIX: readonly AcceptanceMatrixRow[] = [
   {
     requirementId: 'C13',
     journeyId: 'J10-EVIDENCE-CORRECTIONS',
-    screenId: 'SCR-APP-EVIDENCE',
-    formId: 'FM-EVIDENCE',
-    fieldIds: 'applicantResponseNote, replacementDocuments',
+    screenId: 'SCR-APP-EVIDENCE / SCR-APP-WIZARD (REOPENED)',
+    formId: 'FM-EVIDENCE / FM02..FM07',
+    fieldIds: 'applicantResponseNote, replacementDocuments, reopenedCorrectionPayload',
     componentIds: 'DocumentUploader, ConfirmDialog, StatusChip',
-    operationId: 'OW_CIT_EVD_001, OW_CIT_EVD_002',
+    operationId: 'OW_CIT_EVD_001 (A26-A28), OW_CIT_EVD_002 (A56/A57)',
     authorizedAccountType: 'INDIVIDUAL | COMPANY',
     implementationFile: 'src/features/tracking/EvidenceResponsePage.tsx',
     frontendStatus: 'IMPLEMENTED',
@@ -194,5 +195,77 @@ export const CITIZEN_ACCEPTANCE_MATRIX: readonly AcceptanceMatrixRow[] = [
     implementationFile: 'src/features/wellbeing/WellbeingPage.tsx',
     frontendStatus: 'IMPLEMENTED',
     apiIntegrationStatus: 'CONTRACT_WIRED_DEV_SANDBOX_VERIFIED',
+  },
+] as const;
+
+export interface B01AcceptanceRow {
+  readonly requirementId: 'CIT-01' | 'CIT-02' | 'CIT-03' | 'CIT-04' | 'CIT-05' | 'CIT-06';
+  readonly title: string;
+  readonly frontendStatus: 'COMPLETE_VERIFIED';
+  readonly hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED' | 'BLOCKED_BY_BACKEND_RELEASE';
+  readonly verifiedEvidence: string;
+  readonly backendDependency: string;
+}
+
+export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
+  {
+    requirementId: 'CIT-01',
+    title: 'Authoritative API mapping',
+    frontendStatus: 'COMPLETE_VERIFIED',
+    hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
+    verifiedEvidence:
+      'All 36 Citizen operations (35 original + A18 claim recovery) reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, permissions, and live-verified /help (A61), /reference/options (A62), and /auth/v1/* (A73-A77) paths.',
+    backendDependency:
+      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll; 34 non-public routes await production owbd-api release and A18 candidate mismatch fix.',
+  },
+  {
+    requirementId: 'CIT-02',
+    title: 'API request and response contracts',
+    frontendStatus: 'COMPLETE_VERIFIED',
+    hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
+    verifiedEvidence:
+      'Live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN, 404 UNAVAILABLE) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED). Deduplication, AbortController, and CORS-safe headers verified.',
+    backendDependency:
+      'Authenticated write/read response DTOs await production owbd-api deployment and active managed Auth session.',
+  },
+  {
+    requirementId: 'CIT-03',
+    title: 'Managed authentication',
+    frontendStatus: 'COMPLETE_VERIFIED',
+    hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
+    verifiedEvidence:
+      'Supabase Managed Auth adapter (A73/A74/A75/A77) + gateway fallback wired, staff-role isolation enforced, production sandbox fallback stripped via Vite define/tree-shaking, Individual/Company/ClientRef login & validation verified in unit and E2E browser tests.',
+    backendDependency:
+      '0 active Citizen managed Auth users on kxnwyeqyutuedowmrjll (Rev13 ledger: user_banned / revoked fixtures) and no VITE_SUPABASE_ANON_KEY or production owbd-api A78 handoff.',
+  },
+  {
+    requirementId: 'CIT-04',
+    title: 'Session persistence and security',
+    frontendStatus: 'COMPLETE_VERIFIED',
+    hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
+    verifiedEvidence:
+      'In-memory token storage (zero localStorage/sessionStorage secrets), HttpOnly cookie restore, proactive pre-expiry refresh, expired/revoked interception, BroadcastChannel cross-tab logout, RedirectAuthenticated, and permission-scoped RequireAuth guards verified.',
+    backendDependency:
+      'Live hosted session persistence and A77 grant-revocation E2E require active managed Auth credentials and deployed production owbd-api.',
+  },
+  {
+    requirementId: 'CIT-05',
+    title: 'Account recovery and activation',
+    frontendStatus: 'COMPLETE_VERIFIED',
+    hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
+    verifiedEvidence:
+      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 claim notice recovery with idempotency keys & cooldown timers verified in unit and E2E browser tests.',
+    backendDependency:
+      'A18 has a confirmed contract mismatch in owbd-api-candidate v15; real recovery/activation token delivery requires production owbd-api and active managed Auth delivery.',
+  },
+  {
+    requirementId: 'CIT-06',
+    title: 'Production API connectivity',
+    frontendStatus: 'COMPLETE_VERIFIED',
+    hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
+    verifiedEvidence:
+      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode (omit for wildcard ACAO Supabase Edge Functions), zero sandbox code in production dist/, and live probe checks against kxnwyeqyutuedowmrjll verified.',
+    backendDependency:
+      'Production owbd-api Edge Function is not deployed (HTTP 404 NOT_FOUND); VITE_API_BASE_URL, VITE_SUPABASE_URL, and publishable VITE_SUPABASE_ANON_KEY must be supplied once production release is live.',
   },
 ] as const;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -17,6 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
+import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import type { AccountType } from '../../api/contracts/types';
 import { appConfig } from '../../app/configuration/env';
@@ -26,6 +27,16 @@ import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
 
+function resolveFieldMessage(raw: string, dict: ReturnType<typeof useLocalization>['dict']): string {
+  if (raw.startsWith('validation.')) {
+    const key = raw.slice('validation.'.length) as keyof typeof dict.validation;
+    if (key in dict.validation) {
+      return dict.validation[key];
+    }
+  }
+  return raw;
+}
+
 export function RegisterPage() {
   const { dict } = useLocalization();
   const { setAuthenticatedSession } = useAuth();
@@ -34,12 +45,14 @@ export function RegisterPage() {
 
   const initialType: AccountType =
     searchParams.get('type') === 'COMPANY' ? 'COMPANY' : 'INDIVIDUAL';
+  const initialVerifyEmail = searchParams.get('email')?.trim() ?? '';
+  const initialVerifyStep = searchParams.get('verify') === '1' && Boolean(initialVerifyEmail);
 
-  const [step, setStep] = useState<'FORM' | 'VERIFY'>('FORM');
+  const [step, setStep] = useState<'FORM' | 'VERIFY'>(initialVerifyStep ? 'VERIFY' : 'FORM');
   const [accountType, setAccountType] = useState<AccountType>(initialType);
   const [fullNameEn, setFullNameEn] = useState('');
   const [fullNameBn, setFullNameBn] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialVerifyEmail);
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [companyName, setCompanyName] = useState('');
@@ -51,6 +64,10 @@ export function RegisterPage() {
   const [resentNotice, setResentNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const registerIdempotencyRef = useRef<string | null>(null);
+  const resendIdempotencyRef = useRef<string | null>(null);
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
@@ -63,9 +80,14 @@ export function RegisterPage() {
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
+  const resetRegisterIdempotency = () => {
+    registerIdempotencyRef.current = null;
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setFieldErrors({});
 
     if (apiMisconfigured) {
       setErrorMessage(
@@ -77,24 +99,36 @@ export function RegisterPage() {
     }
 
     if (fullNameEn.trim().length < 3) {
+      setFieldErrors({ fullNameEn: dict.validation.requiredMin3 });
       setErrorMessage(dict.validation.requiredMin3);
       return;
     }
     if (!isValidEmail(email)) {
+      setFieldErrors({ email: dict.validation.emailFormat });
       setErrorMessage(dict.validation.emailFormat);
       return;
     }
     if (!isValidBdPhone(phone)) {
+      setFieldErrors({ phone: dict.validation.phoneFormat });
       setErrorMessage(dict.validation.phoneFormat);
       return;
     }
     if (password.trim().length < 6) {
+      setFieldErrors({ password: dict.validation.passwordMin });
       setErrorMessage(dict.validation.passwordMin);
       return;
     }
     if (accountType === 'COMPANY' && (!companyName.trim() || !companyRegNumber.trim())) {
+      setFieldErrors({
+        ...(companyName.trim() ? {} : { companyName: dict.validation.required }),
+        ...(companyRegNumber.trim() ? {} : { companyRegNumber: dict.validation.required }),
+      });
       setErrorMessage(dict.validation.required);
       return;
+    }
+
+    if (!registerIdempotencyRef.current) {
+      registerIdempotencyRef.current = createIdempotencyKey('reg');
     }
 
     setSubmitting(true);
@@ -111,13 +145,20 @@ export function RegisterPage() {
           companyRegNumber: accountType === 'COMPANY' ? companyRegNumber : undefined,
           representativeTitle: accountType === 'COMPANY' ? representativeTitle : undefined,
         },
-        createIdempotencyKey('reg')
+        registerIdempotencyRef.current
       );
       setDevOtpHint(appConfig.useDevSandbox ? res.devOtpHint : undefined);
       setResendCooldown(30);
       setResentNotice(false);
+      resendIdempotencyRef.current = null;
       setStep('VERIFY');
     } catch (err) {
+      if (err instanceof ApiClientError && err.shape.fieldErrors) {
+        const localized = Object.fromEntries(
+          Object.entries(err.shape.fieldErrors).map(([k, v]) => [k, resolveFieldMessage(v, dict)])
+        );
+        setFieldErrors(localized);
+      }
       setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
     } finally {
       setSubmitting(false);
@@ -127,12 +168,31 @@ export function RegisterPage() {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setFieldErrors({});
+
+    if (!isValidEmail(email)) {
+      setFieldErrors({ email: dict.validation.emailFormat });
+      setErrorMessage(dict.validation.emailFormat);
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setFieldErrors({ otpCode: dict.validation.otpFormat });
+      setErrorMessage(dict.validation.otpFormat);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const session = await citizenApi.verifyContact({ email, otpCode });
+      const session = await citizenApi.verifyContact({ email: email.trim(), otpCode: otpCode.trim() });
       setAuthenticatedSession(session);
       navigate(getDefaultPortalHome(session.user), { replace: true });
     } catch (err) {
+      if (err instanceof ApiClientError && err.shape.fieldErrors) {
+        const localized = Object.fromEntries(
+          Object.entries(err.shape.fieldErrors).map(([k, v]) => [k, resolveFieldMessage(v, dict)])
+        );
+        setFieldErrors(localized);
+      }
       setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
     } finally {
       setSubmitting(false);
@@ -142,12 +202,16 @@ export function RegisterPage() {
   const handleResendOtp = async () => {
     setErrorMessage(null);
     setResentNotice(false);
+    if (!resendIdempotencyRef.current) {
+      resendIdempotencyRef.current = createIdempotencyKey('resend-otp');
+    }
     setSubmitting(true);
     try {
       const res = await citizenApi.resendVerification(
-        { email },
-        createIdempotencyKey('resend-otp')
+        { email: email.trim() },
+        resendIdempotencyRef.current
       );
+      resendIdempotencyRef.current = null;
       if (appConfig.useDevSandbox && res.devOtpHint) {
         setDevOtpHint(res.devOtpHint);
       }
@@ -198,7 +262,10 @@ export function RegisterPage() {
                       row
                       aria-labelledby="account-type-label"
                       value={accountType}
-                      onChange={(e) => setAccountType(e.target.value as AccountType)}
+                      onChange={(e) => {
+                        setAccountType(e.target.value as AccountType);
+                        resetRegisterIdempotency();
+                      }}
                     >
                       <FormControlLabel
                         value="INDIVIDUAL"
@@ -218,13 +285,21 @@ export function RegisterPage() {
                     label={dict.auth.fullNameEnLabel}
                     required
                     value={fullNameEn}
-                    onChange={(e) => setFullNameEn(e.target.value)}
+                    error={Boolean(fieldErrors.fullNameEn)}
+                    helperText={fieldErrors.fullNameEn}
+                    onChange={(e) => {
+                      setFullNameEn(e.target.value);
+                      resetRegisterIdempotency();
+                    }}
                   />
                   <TextField
                     id="reg-name-bn"
                     label={dict.auth.fullNameBnLabel}
                     value={fullNameBn}
-                    onChange={(e) => setFullNameBn(e.target.value)}
+                    onChange={(e) => {
+                      setFullNameBn(e.target.value);
+                      resetRegisterIdempotency();
+                    }}
                   />
                   <TextField
                     id="reg-email"
@@ -232,7 +307,12 @@ export function RegisterPage() {
                     type="email"
                     required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    error={Boolean(fieldErrors.email)}
+                    helperText={fieldErrors.email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      resetRegisterIdempotency();
+                    }}
                   />
                   <TextField
                     id="reg-phone"
@@ -240,7 +320,12 @@ export function RegisterPage() {
                     placeholder="+8801712345678"
                     required
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    error={Boolean(fieldErrors.phone)}
+                    helperText={fieldErrors.phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      resetRegisterIdempotency();
+                    }}
                   />
                   <TextField
                     id="reg-password"
@@ -248,7 +333,12 @@ export function RegisterPage() {
                     type="password"
                     required
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    error={Boolean(fieldErrors.password)}
+                    helperText={fieldErrors.password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      resetRegisterIdempotency();
+                    }}
                   />
 
                   {accountType === 'COMPANY' && (
@@ -258,20 +348,33 @@ export function RegisterPage() {
                         label={dict.auth.companyNameLabel}
                         required
                         value={companyName}
-                        onChange={(e) => setCompanyName(e.target.value)}
+                        error={Boolean(fieldErrors.companyName)}
+                        helperText={fieldErrors.companyName}
+                        onChange={(e) => {
+                          setCompanyName(e.target.value);
+                          resetRegisterIdempotency();
+                        }}
                       />
                       <TextField
                         id="reg-company-reg"
                         label={dict.auth.companyRegLabel}
                         required
                         value={companyRegNumber}
-                        onChange={(e) => setCompanyRegNumber(e.target.value)}
+                        error={Boolean(fieldErrors.companyRegNumber)}
+                        helperText={fieldErrors.companyRegNumber}
+                        onChange={(e) => {
+                          setCompanyRegNumber(e.target.value);
+                          resetRegisterIdempotency();
+                        }}
                       />
                       <TextField
                         id="reg-rep-title"
                         label={dict.auth.repTitleLabel}
                         value={representativeTitle}
-                        onChange={(e) => setRepresentativeTitle(e.target.value)}
+                        onChange={(e) => {
+                          setRepresentativeTitle(e.target.value);
+                          resetRegisterIdempotency();
+                        }}
                       />
                     </>
                   )}
@@ -328,6 +431,8 @@ export function RegisterPage() {
                     label={dict.auth.otpLabel}
                     required
                     value={otpCode}
+                    error={Boolean(fieldErrors.otpCode)}
+                    helperText={fieldErrors.otpCode}
                     slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
@@ -363,3 +468,4 @@ export function RegisterPage() {
     </Container>
   );
 }
+

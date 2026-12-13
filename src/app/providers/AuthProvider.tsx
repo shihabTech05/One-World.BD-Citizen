@@ -67,9 +67,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const authEpochRef = useRef(0);
   const restoreControllerRef = useRef<AbortController | null>(null);
+  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+
+  const broadcastAuthEvent = useCallback((type: 'SIGNED_OUT' | 'SESSION_REVOKED') => {
+    try {
+      broadcastChannelRef.current?.postMessage({ type });
+    } catch {
+      // Ignore BroadcastChannel errors in unsupported contexts
+    }
+  }, []);
 
   const handleSessionInvalidated = useCallback(
-    (reason: SessionInvalidationReason) => {
+    (reason: SessionInvalidationReason, fromCrossTab = false) => {
       authEpochRef.current += 1;
       restoreControllerRef.current?.abort();
       restoreControllerRef.current = null;
@@ -80,6 +89,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionRestoreError(null);
       void queryClient.cancelQueries();
       queryClient.clear();
+
+      if (!fromCrossTab && reason === 'REVOKED') {
+        broadcastAuthEvent('SESSION_REVOKED');
+      }
 
       if (
         typeof __OWBD_DEV_SESSION_BRIDGE__ !== 'undefined' &&
@@ -93,8 +106,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }).catch(() => undefined);
       }
     },
-    [queryClient]
+    [broadcastAuthEvent, queryClient]
   );
+
+  // Cross-tab logout & revocation propagation (never transmits raw tokens)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+      return;
+    }
+    const channel = new BroadcastChannel('owbd_citizen_auth_sync');
+    broadcastChannelRef.current = channel;
+    channel.onmessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === 'SIGNED_OUT') {
+        authEpochRef.current += 1;
+        restoreControllerRef.current?.abort();
+        restoreControllerRef.current = null;
+        setSession(null);
+        setAuthStatus('UNAUTHENTICATED');
+        setSessionInvalidationReason(null);
+        setSessionRestoreError(null);
+        void queryClient.cancelQueries();
+        queryClient.clear();
+      } else if (event.data?.type === 'SESSION_REVOKED') {
+        handleSessionInvalidated('REVOKED', true);
+      }
+    };
+    return () => {
+      channel.close();
+      broadcastChannelRef.current = null;
+    };
+  }, [handleSessionInvalidated, queryClient]);
 
   // Subscribe to 401 / revoked session invalidations from httpClient and sandbox
   useEffect(() => {
@@ -129,7 +170,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (restored && isSessionExpired(restored.expiresAt)) {
         if (!appConfig.useDevSandbox && appConfig.configurationStatus === 'CONFIGURED_REMOTE') {
           try {
-            const refreshed = await citizenApi.refreshSession(restored.accessToken);
+            const refreshed = await citizenApi.refreshSession(
+              restored.accessToken,
+              restored.refreshToken
+            );
             if (controller.signal.aborted || restoreEpoch !== authEpochRef.current) {
               return;
             }
@@ -192,29 +236,70 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [executeSessionRestore]);
 
-  // Monitor session expiry timer & tab visibility
+  // Monitor session expiry timer, proactive refresh (60s before expiry on remote sessions), & tab visibility
   useEffect(() => {
     if (!session) return;
+    let refreshAttempted = false;
 
-    const checkExpiry = () => {
+    const attemptRefreshOrExpire = async () => {
+      if (
+        !refreshAttempted &&
+        !appConfig.useDevSandbox &&
+        appConfig.configurationStatus === 'CONFIGURED_REMOTE'
+      ) {
+        refreshAttempted = true;
+        const epochAtRefresh = authEpochRef.current;
+        try {
+          const refreshed = await citizenApi.refreshSession(
+            session.accessToken,
+            session.refreshToken
+          );
+          if (epochAtRefresh === authEpochRef.current && !isSessionExpired(refreshed.expiresAt)) {
+            setSession(refreshed);
+            setAuthStatus('AUTHENTICATED');
+            return;
+          }
+        } catch {
+          // Fall through to expiration if refresh cannot complete
+        }
+      }
       if (isSessionExpired(session.expiresAt)) {
         handleSessionInvalidated('EXPIRED');
       }
     };
 
+    const checkExpiry = () => {
+      if (isSessionExpired(session.expiresAt)) {
+        void attemptRefreshOrExpire();
+      }
+    };
+
     const remainingMs = Date.parse(session.expiresAt) - Date.now();
     if (Number.isNaN(remainingMs) || remainingMs <= 0) {
-      checkExpiry();
+      void attemptRefreshOrExpire();
       return;
     }
 
     const timeoutMs = Math.min(remainingMs, 2_147_483_647);
     const timer = window.setTimeout(checkExpiry, timeoutMs);
+    const proactiveRefreshLeadMs = remainingMs - 60_000;
+    const refreshTimer =
+      !appConfig.useDevSandbox &&
+      appConfig.configurationStatus === 'CONFIGURED_REMOTE' &&
+      proactiveRefreshLeadMs > 5_000
+        ? window.setTimeout(() => {
+            void attemptRefreshOrExpire();
+          }, Math.min(proactiveRefreshLeadMs, 2_147_483_647))
+        : null;
+
     window.addEventListener('focus', checkExpiry);
     document.addEventListener('visibilitychange', checkExpiry);
 
     return () => {
       window.clearTimeout(timer);
+      if (refreshTimer !== null) {
+        window.clearTimeout(refreshTimer);
+      }
       window.removeEventListener('focus', checkExpiry);
       document.removeEventListener('visibilitychange', checkExpiry);
     };
@@ -266,8 +351,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionInvalidationReason(null);
       setSessionRestoreError(null);
       queryClient.clear();
+      broadcastAuthEvent('SIGNED_OUT');
     }
-  }, [queryClient, session]);
+  }, [broadcastAuthEvent, queryClient, session]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

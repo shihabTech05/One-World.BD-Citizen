@@ -181,6 +181,9 @@ export function EvidenceResponsePage() {
               allowRemove={false}
               uploadingSlot={uploadingSlot}
               onUpload={handleUploadReplacement}
+              onAuthorizePreview={(docId) =>
+                citizenApi.getAuthorizedDocumentPreview(accessToken, app.applicationId, docId)
+              }
             />
           </CardContent>
         </Card>

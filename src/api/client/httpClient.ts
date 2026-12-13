@@ -41,6 +41,8 @@ export interface RequestOptions<TBody = unknown> {
   readonly expectedRevision?: number;
   readonly signal?: AbortSignal;
   readonly suppressSessionInvalidation?: boolean;
+  /** Optional explicit base URL override (primarily for contract tests against public validation endpoints). */
+  readonly baseUrlOverride?: string;
 }
 
 export function resolveEndpointPath(
@@ -55,22 +57,22 @@ export function resolveEndpointPath(
     }
   }
   if (query) {
-    const searchParams = new URLSearchParams();
+    const [basePath, existingQuery] = resolved.split('?');
+    const searchParams = new URLSearchParams(existingQuery ?? '');
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== '') {
         searchParams.set(key, value);
       }
     }
     const qs = searchParams.toString();
-    if (qs) {
-      resolved = `${resolved}?${qs}`;
-    }
+    resolved = qs ? `${basePath}?${qs}` : basePath;
   }
   return resolved;
 }
 
 const KNOWN_ERROR_CODES = new Set<ApiErrorCode>([
   'UNAUTHORIZED',
+  'UNAUTHENTICATED',
   'SESSION_EXPIRED',
   'SESSION_REVOKED',
   'CONTACT_VERIFICATION_REQUIRED',
@@ -83,9 +85,31 @@ const KNOWN_ERROR_CODES = new Set<ApiErrorCode>([
   'DUPLICATE_APPLICATION',
   'VALIDATION_ERROR',
   'STATE_TRANSITION_DENIED',
+  'UNAVAILABLE',
   'BACKEND_UNCONFIGURED',
   'NETWORK_ERROR',
 ]);
+
+const ERROR_CODE_ALIASES: Readonly<Record<string, ApiErrorCode>> = {
+  VALIDATION_FAILED: 'VALIDATION_ERROR',
+  INVALID_CREDENTIALS: 'UNAUTHORIZED',
+  INVALID_GRANT: 'UNAUTHORIZED',
+  EMAIL_NOT_CONFIRMED: 'CONTACT_VERIFICATION_REQUIRED',
+  PHONE_NOT_CONFIRMED: 'CONTACT_VERIFICATION_REQUIRED',
+  USER_BANNED: 'SESSION_REVOKED',
+  SESSION_NOT_FOUND: 'SESSION_REVOKED',
+  TOKEN_REVOKED: 'SESSION_REVOKED',
+  TOKEN_EXPIRED: 'RECOVERY_INVALID_OR_EXPIRED',
+  OTP_EXPIRED: 'RECOVERY_INVALID_OR_EXPIRED',
+  EXPIRED_TOKEN: 'RECOVERY_INVALID_OR_EXPIRED',
+  INVALID_RECOVERY_TOKEN: 'RECOVERY_INVALID_OR_EXPIRED',
+  CONFLICT: 'CONFLICT_REVISION',
+  REVISION_CONFLICT: 'CONFLICT_REVISION',
+  VERSION_CONFLICT: 'CONFLICT_REVISION',
+  TOO_MANY_REQUESTS: 'RATE_LIMITED',
+  OVER_REQUEST_RATE_LIMIT: 'RATE_LIMITED',
+  OVER_EMAIL_SEND_RATE_LIMIT: 'RATE_LIMITED',
+};
 
 export function normalizeApiErrorEnvelope(
   rawBody: unknown,
@@ -96,46 +120,102 @@ export function normalizeApiErrorEnvelope(
   const nested =
     obj.error && typeof obj.error === 'object' ? (obj.error as Record<string, unknown>) : obj;
 
-  const rawCode = typeof nested.code === 'string' ? nested.code.toUpperCase() : '';
+  const rawCodeCandidates = [
+    nested.code,
+    obj.error_code,
+    typeof obj.error === 'string' ? obj.error : undefined,
+    nested.messageKey,
+  ];
+  const rawCode =
+    rawCodeCandidates
+      .find((c): c is string => typeof c === 'string' && c.trim().length > 0)
+      ?.trim()
+      .toUpperCase() ?? '';
+
+  const mappedAlias = ERROR_CODE_ALIASES[rawCode];
   const code: ApiErrorCode = KNOWN_ERROR_CODES.has(rawCode as ApiErrorCode)
     ? (rawCode as ApiErrorCode)
-    : statusCode === 401
-      ? 'UNAUTHORIZED'
-      : statusCode === 403
-        ? 'FORBIDDEN'
-        : statusCode === 404
-          ? 'NOT_FOUND'
-          : statusCode === 409
-            ? 'CONFLICT_REVISION'
-            : statusCode === 429
-              ? 'RATE_LIMITED'
-              : statusCode >= 400 && statusCode < 500
-                ? 'VALIDATION_ERROR'
-                : 'NETWORK_ERROR';
+    : mappedAlias
+      ? mappedAlias
+      : statusCode === 401
+        ? 'UNAUTHORIZED'
+        : statusCode === 403
+          ? 'FORBIDDEN'
+          : statusCode === 404
+            ? 'NOT_FOUND'
+            : statusCode === 409
+              ? 'CONFLICT_REVISION'
+              : statusCode === 429
+                ? 'RATE_LIMITED'
+                : statusCode >= 400 && statusCode < 500
+                  ? 'VALIDATION_ERROR'
+                  : 'NETWORK_ERROR';
+
+  const meta =
+    obj.meta && typeof obj.meta === 'object' ? (obj.meta as Record<string, unknown>) : undefined;
 
   const message =
     (typeof nested.message === 'string' && nested.message.trim()) ||
+    (typeof obj.msg === 'string' && obj.msg.trim()) ||
+    (typeof obj.error_description === 'string' && obj.error_description.trim()) ||
+    (typeof nested.messageKey === 'string' && nested.messageKey.trim()) ||
     (typeof obj.message === 'string' && obj.message.trim()) ||
     (typeof obj.detail === 'string' && obj.detail.trim()) ||
     `Request failed (${statusCode})`;
 
   const rawFieldErrors = nested.fieldErrors ?? nested.errors;
-  const fieldErrors =
-    rawFieldErrors && typeof rawFieldErrors === 'object' && !Array.isArray(rawFieldErrors)
-      ? Object.fromEntries(
-          Object.entries(rawFieldErrors as Record<string, unknown>).map(([k, v]) => [k, String(v)])
-        )
-      : undefined;
+  let fieldErrors: Record<string, string> | undefined;
+  if (Array.isArray(rawFieldErrors)) {
+    const entries: [string, string][] = [];
+    for (const item of rawFieldErrors) {
+      if (item && typeof item === 'object') {
+        const entry = item as Record<string, unknown>;
+        const fieldName =
+          typeof entry.field === 'string'
+            ? entry.field
+            : typeof entry.path === 'string'
+              ? entry.path
+              : '';
+        const fieldMsg =
+          (typeof entry.message === 'string' && entry.message) ||
+          (typeof entry.messageKey === 'string' && entry.messageKey) ||
+          (typeof entry.code === 'string' && entry.code) ||
+          'validation.required';
+        if (fieldName) {
+          entries.push([fieldName, fieldMsg]);
+        }
+      }
+    }
+    if (entries.length > 0) {
+      fieldErrors = Object.fromEntries(entries);
+    }
+  } else if (rawFieldErrors && typeof rawFieldErrors === 'object') {
+    const mapped = Object.fromEntries(
+      Object.entries(rawFieldErrors as Record<string, unknown>).map(([k, v]) => [k, String(v)])
+    );
+    if (Object.keys(mapped).length > 0) {
+      fieldErrors = mapped;
+    }
+  }
 
   const requestId =
     typeof nested.requestId === 'string'
       ? nested.requestId
       : typeof obj.requestId === 'string'
         ? obj.requestId
-        : undefined;
+        : meta && typeof meta.requestId === 'string'
+          ? meta.requestId
+          : undefined;
+
+  const contractVersion =
+    meta && typeof meta.contractVersion === 'string' ? meta.contractVersion : undefined;
+
+  const serverTime = meta && typeof meta.serverTime === 'string' ? meta.serverTime : undefined;
 
   const retryAfterSeconds =
     typeof nested.retryAfterSeconds === 'number' ? nested.retryAfterSeconds : undefined;
+
+  const retryable = typeof nested.retryable === 'boolean' ? nested.retryable : undefined;
 
   return {
     code,
@@ -144,7 +224,10 @@ export function normalizeApiErrorEnvelope(
     statusCode,
     fieldErrors,
     requestId,
+    contractVersion,
+    serverTime,
     retryAfterSeconds,
+    retryable,
   };
 }
 
@@ -173,16 +256,200 @@ export function detectSessionInvalidationFromError(
   if (shape.code === 'SESSION_REVOKED') {
     return 'REVOKED';
   }
-  if (shape.code === 'SESSION_EXPIRED' || shape.code === 'UNAUTHORIZED' || shape.statusCode === 401) {
+  if (
+    shape.code === 'SESSION_EXPIRED' ||
+    shape.code === 'UNAUTHORIZED' ||
+    shape.code === 'UNAUTHENTICATED' ||
+    shape.statusCode === 401
+  ) {
     return 'EXPIRED';
   }
   return null;
 }
 
+/**
+ * Builds CORS-compliant headers for the target backend.
+ * Live Supabase Edge Functions (kxnwyeqyutuedowmrjll) expose:
+ *   Access-Control-Allow-Origin: *
+ *   Access-Control-Allow-Headers: authorization, apikey, content-type, x-client-info, x-owbd-context
+ * Sending non-allowlisted custom headers (or credentials: 'include' against ACAO: *) breaks browser preflights.
+ */
+export function buildContractRequestHeaders(options: {
+  contract: ApiOperationContract;
+  baseUrl: string;
+  hasBody: boolean;
+  accessToken?: string | null;
+  idempotencyKey?: string;
+  expectedRevision?: number;
+  supabaseAnonKey?: string;
+}): Record<string, string> {
+  const isSupabaseEdge = /\.supabase\.co(\/|$)/i.test(options.baseUrl);
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
+    'x-owbd-context': JSON.stringify({
+      op: options.contract.ledgerOperationId,
+      ref: options.contract.authoritativeRef,
+      ...(options.idempotencyKey ? { requestKey: options.idempotencyKey } : {}),
+      ...(options.expectedRevision !== undefined
+        ? { expectedVersion: options.expectedRevision }
+        : {}),
+    }),
+  };
+
+  if (options.supabaseAnonKey) {
+    headers.apikey = options.supabaseAnonKey;
+  }
+  if (options.hasBody) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (options.accessToken) {
+    headers.Authorization = `Bearer ${options.accessToken}`;
+  }
+
+  // Only emit gateway-only headers on non-Supabase origins whose CORS allowlist includes them.
+  if (!isSupabaseEdge) {
+    headers['X-Operation-Id'] = options.contract.operationId;
+    headers['X-Authoritative-Ref'] = options.contract.authoritativeRef;
+    if (options.idempotencyKey) {
+      headers['X-Idempotency-Key'] = options.idempotencyKey;
+    }
+    if (options.expectedRevision !== undefined) {
+      headers['If-Match'] = String(options.expectedRevision);
+    }
+  }
+
+  return headers;
+}
+
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof Error && error.name === 'AbortError')
+  );
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    if (signal) {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        reject(new DOMException('Request aborted', 'AbortError'));
+        return;
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(new DOMException('Request aborted', 'AbortError'));
+        },
+        { once: true }
+      );
+    }
+  });
+}
+
+async function performSingleHttpFetch<TResponse, TBody>(
+  url: string,
+  options: RequestOptions<TBody>,
+  headers: Record<string, string>,
+  credentialsMode: RequestCredentials
+): Promise<TResponse> {
+  const maxAttempts = options.contract.method === 'GET' ? 2 : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        method: options.contract.method,
+        headers,
+        credentials: credentialsMode,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal: options.signal,
+      });
+
+      if (!response.ok) {
+        let rawErrorPayload: unknown = {};
+        try {
+          const rawErrText = await response.text();
+          rawErrorPayload = rawErrText ? JSON.parse(rawErrText) : {};
+        } catch {
+          // Ignore non-JSON error body
+        }
+        const normalized = normalizeApiErrorEnvelope(
+          rawErrorPayload,
+          response.status,
+          options.contract.operationId
+        );
+
+        const canRetryTransient =
+          attempt < maxAttempts &&
+          !options.signal?.aborted &&
+          (normalized.retryable === true || response.status === 503 || response.status === 502);
+
+        if (canRetryTransient) {
+          await sleepWithAbort(200, options.signal);
+          continue;
+        }
+
+        if (!options.suppressSessionInvalidation) {
+          const invalidationReason = detectSessionInvalidationFromError(
+            options.contract,
+            normalized
+          );
+          if (invalidationReason) {
+            notifySessionInvalidated(invalidationReason);
+          }
+        }
+        throw new ApiClientError(normalized);
+      }
+
+      if (response.status === 204) {
+        return undefined as TResponse;
+      }
+
+      const rawText = await response.text();
+      if (!rawText.trim()) {
+        return undefined as TResponse;
+      }
+      const parsedBody = JSON.parse(rawText);
+      return unwrapApiResponseEnvelope<TResponse>(parsedBody);
+    } catch (error) {
+      if (isAbortError(error)) {
+        throw error;
+      }
+      if (error instanceof ApiClientError) {
+        throw error;
+      }
+      if (attempt < maxAttempts && !options.signal?.aborted) {
+        await sleepWithAbort(200, options.signal);
+        continue;
+      }
+      throw new ApiClientError({
+        code: 'NETWORK_ERROR',
+        message: error instanceof Error ? error.message : 'Unable to reach Citizen API',
+        operationId: options.contract.operationId,
+        statusCode: 0,
+        retryable: true,
+      });
+    }
+  }
+
+  throw new ApiClientError({
+    code: 'NETWORK_ERROR',
+    message: 'Unable to reach Citizen API',
+    operationId: options.contract.operationId,
+    statusCode: 0,
+  });
+}
+
 export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   options: RequestOptions<TBody>
 ): Promise<TResponse> {
-  if (!appConfig.apiBaseUrl) {
+  const targetBaseUrl = (options.baseUrlOverride ?? appConfig.apiBaseUrl).trim().replace(/\/+$/, '');
+  if (!targetBaseUrl) {
     throw new ApiClientError({
       code: 'BACKEND_UNCONFIGURED',
       message:
@@ -211,84 +478,48 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     });
   }
 
-  const resolvedPath = resolveEndpointPath(options.contract.path, options.pathParams, options.query);
-  const url = `${appConfig.apiBaseUrl}${resolvedPath}`;
+  const resolvedPath = resolveEndpointPath(
+    options.contract.authoritativePath ?? options.contract.path,
+    options.pathParams,
+    options.query
+  );
+  const url = `${targetBaseUrl}${resolvedPath}`;
 
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'X-Operation-Id': options.contract.operationId,
-    'X-Authoritative-Ref': options.contract.authoritativeRef,
-  };
+  const headers = buildContractRequestHeaders({
+    contract: options.contract,
+    baseUrl: targetBaseUrl,
+    hasBody: options.body !== undefined,
+    accessToken: options.accessToken,
+    idempotencyKey: options.idempotencyKey,
+    expectedRevision: options.expectedRevision,
+    supabaseAnonKey: appConfig.supabaseAnonKey || undefined,
+  });
 
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
+  const isSupabaseEdge = /\.supabase\.co(\/|$)/i.test(targetBaseUrl);
+  const credentialsMode: RequestCredentials = isSupabaseEdge ? 'omit' : appConfig.credentialsMode;
+
+  // Deduplicate concurrent identical GETs (when no custom AbortSignal is attached)
+  // and prevent duplicate concurrent mutations carrying the same operationId + idempotencyKey.
+  const dedupeKey =
+    options.contract.method === 'GET' && !options.signal
+      ? `GET:${url}:${options.accessToken ? 'auth' : 'anon'}`
+      : options.idempotencyKey
+        ? `IDEMP:${options.contract.operationId}:${options.idempotencyKey}`
+        : null;
+
+  if (dedupeKey && inFlightRequests.has(dedupeKey)) {
+    return inFlightRequests.get(dedupeKey) as Promise<TResponse>;
   }
-  if (options.accessToken) {
-    headers.Authorization = `Bearer ${options.accessToken}`;
-  }
-  if (options.idempotencyKey) {
-    headers['X-Idempotency-Key'] = options.idempotencyKey;
-  }
-  if (options.expectedRevision !== undefined) {
-    headers['If-Match'] = String(options.expectedRevision);
+
+  const promise = performSingleHttpFetch<TResponse, TBody>(url, options, headers, credentialsMode);
+
+  if (dedupeKey) {
+    inFlightRequests.set(dedupeKey, promise);
+    const cleanup = () => {
+      inFlightRequests.delete(dedupeKey);
+    };
+    promise.then(cleanup, cleanup);
   }
 
-  try {
-    const response = await fetch(url, {
-      method: options.contract.method,
-      headers,
-      credentials: 'include',
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: options.signal,
-    });
-
-    if (!response.ok) {
-      let rawErrorPayload: unknown = {};
-      try {
-        const rawErrText = await response.text();
-        rawErrorPayload = rawErrText ? JSON.parse(rawErrText) : {};
-      } catch {
-        // Ignore non-JSON error body
-      }
-      const normalized = normalizeApiErrorEnvelope(
-        rawErrorPayload,
-        response.status,
-        options.contract.operationId
-      );
-      if (!options.suppressSessionInvalidation) {
-        const invalidationReason = detectSessionInvalidationFromError(options.contract, normalized);
-        if (invalidationReason) {
-          notifySessionInvalidated(invalidationReason);
-        }
-      }
-      throw new ApiClientError(normalized);
-    }
-
-    if (response.status === 204) {
-      return undefined as TResponse;
-    }
-
-    const rawText = await response.text();
-    if (!rawText.trim()) {
-      return undefined as TResponse;
-    }
-    const parsedBody = JSON.parse(rawText);
-    return unwrapApiResponseEnvelope<TResponse>(parsedBody);
-  } catch (error) {
-    if (
-      (error instanceof DOMException && error.name === 'AbortError') ||
-      (error instanceof Error && error.name === 'AbortError')
-    ) {
-      throw error;
-    }
-    if (error instanceof ApiClientError) {
-      throw error;
-    }
-    throw new ApiClientError({
-      code: 'NETWORK_ERROR',
-      message: error instanceof Error ? error.message : 'Unable to reach Citizen API',
-      operationId: options.contract.operationId,
-      statusCode: 0,
-    });
-  }
+  return promise;
 }

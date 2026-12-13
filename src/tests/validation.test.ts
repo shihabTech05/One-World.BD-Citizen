@@ -50,6 +50,20 @@ test('FM02 rejects underage applicants and empty required fields', () => {
     fm02_nid_number: '1993269184725',
   });
   assert.equal(underageErrors.fm02_date_of_birth, 'validation.ageRange');
+
+  const missingNationality = validateFM02({
+    ...form.fm02,
+    fm02_full_name_en: 'Test Citizen',
+    fm02_full_name_bn: 'টেস্ট নাগরিক',
+    fm02_father_name: 'Father Name',
+    fm02_mother_name: 'Mother Name',
+    fm02_date_of_birth: '1995-01-01',
+    fm02_gender: 'MALE',
+    fm02_marital_status: 'SINGLE',
+    fm02_nationality: '',
+    fm02_nid_number: '1993269184725',
+  });
+  assert.equal(missingNationality.fm02_nationality, 'validation.required');
 });
 
 test('FM03 enforces conditional prior travel details and passport expiry validity', () => {
@@ -67,7 +81,7 @@ test('FM03 enforces conditional prior travel details and passport expiry validit
   assert.equal(errors.fm03_prior_travel_details, 'validation.priorTravelDetailsRequired');
 });
 
-test('FM04 enforces permanent address conditionally when same_as_present is unchecked', () => {
+test('FM04 enforces permanent address conditionally and does not require excluded upazila/union fields', () => {
   const base = createEmptyApplicationForm().fm04;
   const errors = validateFM04({
     ...base,
@@ -77,11 +91,13 @@ test('FM04 enforces permanent address conditionally when same_as_present is unch
     fm04_emergency_contact_phone: '+8801812345678',
     fm04_present_division: 'DIV-DHK',
     fm04_present_district: 'DIS-DHK',
-    fm04_present_upazila: 'UPZ-DHK-UTT',
+    fm04_present_upazila: '',
     fm04_present_address_line: 'House 10',
     fm04_present_postal_code: '1230',
     fm04_same_as_present: false,
   });
+  assert.equal(errors.fm04_present_upazila, undefined);
+  assert.equal(errors.fm04_permanent_upazila, undefined);
   assert.equal(errors.fm04_permanent_division, 'validation.required');
   assert.equal(errors.fm04_permanent_postal_code, 'validation.postalCodeFormat');
 });
@@ -123,10 +139,20 @@ test('FM06 validates required document slots and file size/type constraints', ()
   );
 });
 
-test('Bengali numeral/currency formatting and EN/BN dictionary key parity', () => {
-  assert.equal(toLocaleDigits('8500', 'bn'), '৮৫০০');
-  assert.equal(formatCurrencyBdt(8500, 'en'), 'BDT 8,500');
-  assert.equal(formatCurrencyBdt(8500, 'bn'), '৳ ৮,৫০০');
+test('Reference geography dataset matches Ledger counts (8 divisions, 64 districts, 249 nationalities, 8 slots, 0 upazilas)', () => {
+  assert.equal(SYNTHETIC_REFERENCE_DATASET.divisions.length, 8);
+  assert.equal(SYNTHETIC_REFERENCE_DATASET.districts.length, 64);
+  assert.equal(SYNTHETIC_REFERENCE_DATASET.upazilas.length, 0);
+  assert.equal(SYNTHETIC_REFERENCE_DATASET.nationalities?.length, 249);
+  assert.equal(SYNTHETIC_REFERENCE_DATASET.documentSlots.length, 8);
+  assert.ok(SYNTHETIC_REFERENCE_DATASET.documentSlots.some((s) => s.slotCode === 'DOC_POA'));
+  assert.ok(SYNTHETIC_REFERENCE_DATASET.documentSlots.some((s) => s.slotCode === 'DOC_SUPPORTING'));
+});
+
+test('Bengali numeral/currency formatting for BDT 1,100 schedule and EN/BN dictionary key parity', () => {
+  assert.equal(toLocaleDigits('1100', 'bn'), '১১০০');
+  assert.equal(formatCurrencyBdt(1100, 'en'), 'BDT 1,100');
+  assert.equal(formatCurrencyBdt(1100, 'bn'), '৳ ১,১০০');
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.deepEqual(Object.keys(en.status).sort(), Object.keys(bn.status).sort());
 });

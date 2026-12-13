@@ -40,7 +40,13 @@ export function ReportsPage() {
       ) : (
         <Stack spacing={3}>
           {reportsQuery.data!.map((report) => (
-            <ReportViewer key={report.reportId} report={report} />
+            <ReportViewer
+              key={report.reportId}
+              report={report}
+              onAuthorizeDownload={(reportId) =>
+                citizenApi.getAuthorizedReportView(accessToken, reportId)
+              }
+            />
           ))}
         </Stack>
       )}

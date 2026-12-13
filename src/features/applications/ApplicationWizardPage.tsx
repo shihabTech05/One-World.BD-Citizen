@@ -10,6 +10,7 @@ import {
   Step,
   StepLabel,
   Stepper,
+  TextField,
   Typography,
 } from '@mui/material';
 import { SaveOutlined as SaveOutlinedIcon } from '@mui/icons-material';
@@ -66,6 +67,7 @@ export function ApplicationWizardPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [correctionNote, setCorrectionNote] = useState('');
   const draftInitRequestedRef = useRef(false);
   const hydratedAppIdRef = useRef<string | null>(null);
 
@@ -170,6 +172,16 @@ export function ApplicationWizardPage() {
   const submitMutation = useMutation({
     mutationFn: () => {
       if (!draftApp) throw new Error('Draft not initialized');
+      if (draftApp.status === 'REOPENED_FOR_CORRECTION') {
+        return citizenApi.resubmitReopenedCorrection(
+          accessToken,
+          draftApp.applicationId,
+          formData,
+          draftApp.revision,
+          correctionNote.trim() || undefined,
+          createIdempotencyKey(`reopen-${draftApp.applicationId}`)
+        );
+      }
       return citizenApi.submitApplication(
         accessToken,
         draftApp.applicationId,
@@ -179,13 +191,19 @@ export function ApplicationWizardPage() {
       );
     },
     onSuccess: (submitted) => {
+      const wasReopened = draftApp?.status === 'REOPENED_FOR_CORRECTION';
       setConfirmSubmitOpen(false);
       setDraftApp(submitted);
       queryClient.setQueryData(['application-detail', submitted.applicationId], submitted);
       queryClient.invalidateQueries({ queryKey: ['applications'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      navigate(`/portal/applications/${submitted.applicationId}/payment`, { replace: true });
+      navigate(
+        wasReopened
+          ? `/portal/applications/${submitted.applicationId}`
+          : `/portal/applications/${submitted.applicationId}/payment`,
+        { replace: true }
+      );
     },
     onError: (err) => {
       setConfirmSubmitOpen(false);
@@ -272,7 +290,7 @@ export function ApplicationWizardPage() {
   const handleNext = async () => {
     setBannerError(null);
     if (!validateCurrentStep()) return;
-    if (draftApp && !draftApp.isLocked) {
+    if (draftApp && (!draftApp.isLocked || draftApp.status === 'REOPENED_FOR_CORRECTION')) {
       try {
         await saveDraftMutation.mutateAsync();
       } catch {
@@ -339,7 +357,11 @@ export function ApplicationWizardPage() {
     );
   }
 
-  const isReadOnly = Boolean(draftApp?.isLocked && draftApp.status !== 'REOPENED_FOR_CORRECTION');
+  const isReopenedCorrection = draftApp?.status === 'REOPENED_FOR_CORRECTION';
+  const isReadOnly = Boolean(draftApp?.isLocked && !isReopenedCorrection);
+  const reopenPrompt = draftApp?.evidenceRequests.find(
+    (req) => req.status === 'OPEN' && req.allowReopenedCorrection
+  );
 
   return (
     <Box>
@@ -359,26 +381,26 @@ export function ApplicationWizardPage() {
           draftApp && (
             <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
               <StatusChip status={draftApp.status} />
+              {!isReadOnly && (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<SaveOutlinedIcon />}
+                  disabled={saveDraftMutation.isPending}
+                  onClick={() => saveDraftMutation.mutate()}
+                >
+                  {dict.common.saveDraft}
+                </Button>
+              )}
               {draftApp.status === 'DRAFT' && (
-                <>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    startIcon={<SaveOutlinedIcon />}
-                    disabled={saveDraftMutation.isPending}
-                    onClick={() => saveDraftMutation.mutate()}
-                  >
-                    {dict.common.saveDraft}
-                  </Button>
-                  <Button
-                    variant="text"
-                    color="error"
-                    size="small"
-                    onClick={() => setConfirmCancelOpen(true)}
-                  >
-                    {dict.wizard.cancelDraftBtn}
-                  </Button>
-                </>
+                <Button
+                  variant="text"
+                  color="error"
+                  size="small"
+                  onClick={() => setConfirmCancelOpen(true)}
+                >
+                  {dict.wizard.cancelDraftBtn}
+                </Button>
               )}
             </Stack>
           )
@@ -394,6 +416,21 @@ export function ApplicationWizardPage() {
               : formData.fm02.fm02_full_name_en}
           </strong>{' '}
           ({draftApp.submittedByCompanyName})
+        </Alert>
+      )}
+
+      {isReopenedCorrection && (
+        <Alert severity="warning" sx={{ mb: 2.5 }}>
+          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+            {dict.wizard.reopenedBannerTitle}
+          </Typography>
+          <Typography variant="body2">
+            {reopenPrompt
+              ? language === 'bn'
+                ? reopenPrompt.reasonBn
+                : reopenPrompt.reasonEn
+              : dict.wizard.reopenedBannerBody}
+          </Typography>
         </Alert>
       )}
 
@@ -471,6 +508,7 @@ export function ApplicationWizardPage() {
           {activeStep === 0 && (
             <FM02PersonalStep
               value={formData.fm02}
+              nationalities={refQuery.data.nationalities}
               errors={stepErrors}
               disabled={isReadOnly}
               onChange={(fm02) => setFormData((prev) => ({ ...prev, fm02 }))}
@@ -520,23 +558,46 @@ export function ApplicationWizardPage() {
                 uploadingSlot={uploadingSlot}
                 onUpload={handleUploadDoc}
                 onRemove={handleRemoveDoc}
+                onAuthorizePreview={
+                  draftApp
+                    ? (docId) =>
+                        citizenApi.getAuthorizedDocumentPreview(
+                          accessToken,
+                          draftApp.applicationId,
+                          docId
+                        )
+                    : undefined
+                }
               />
             </Box>
           )}
 
           {activeStep === 5 && (
-            <FM07ReviewSubmitStep
-              formData={formData}
-              documents={draftApp?.documents ?? []}
-              dataset={refQuery.data}
-              errors={stepErrors}
-              disabled={isReadOnly}
-              onJumpToStep={(idx) => {
-                setActiveStep(idx);
-                setStepErrors({});
-              }}
-              onChangeDeclaration={(fm07) => setFormData((prev) => ({ ...prev, fm07 }))}
-            />
+            <Stack spacing={3}>
+              <FM07ReviewSubmitStep
+                formData={formData}
+                documents={draftApp?.documents ?? []}
+                dataset={refQuery.data}
+                errors={stepErrors}
+                disabled={isReadOnly}
+                onJumpToStep={(idx) => {
+                  setActiveStep(idx);
+                  setStepErrors({});
+                }}
+                onChangeDeclaration={(fm07) => setFormData((prev) => ({ ...prev, fm07 }))}
+              />
+              {isReopenedCorrection && (
+                <TextField
+                  id="reopen_correction_note"
+                  label={dict.wizard.correctionNoteLabel}
+                  placeholder={dict.wizard.correctionNotePlaceholder}
+                  multiline
+                  minRows={2}
+                  value={correctionNote}
+                  onChange={(e) => setCorrectionNote(e.target.value)}
+                />
+              )}
+            </Stack>
           )}
 
           {/* Step Footer Controls */}
@@ -577,11 +638,14 @@ export function ApplicationWizardPage() {
                 !isReadOnly && (
                   <Button
                     variant="contained"
+                    color={isReopenedCorrection ? 'warning' : 'primary'}
                     endIcon={<SendOutlinedIcon />}
                     disabled={submitMutation.isPending}
                     onClick={handleRequestSubmit}
                   >
-                    {dict.common.submit}
+                    {isReopenedCorrection
+                      ? dict.wizard.resubmitCorrectionBtn
+                      : dict.common.submit}
                   </Button>
                 )
               )}
@@ -592,9 +656,19 @@ export function ApplicationWizardPage() {
 
       <ConfirmDialog
         open={confirmSubmitOpen}
-        title={dict.wizard.submitConfirmTitle}
-        description={dict.wizard.submitConfirmBody}
-        confirmLabel={dict.common.submit}
+        title={
+          isReopenedCorrection
+            ? dict.wizard.resubmitConfirmTitle
+            : dict.wizard.submitConfirmTitle
+        }
+        description={
+          isReopenedCorrection
+            ? dict.wizard.resubmitConfirmBody
+            : dict.wizard.submitConfirmBody
+        }
+        confirmLabel={
+          isReopenedCorrection ? dict.wizard.resubmitCorrectionBtn : dict.common.submit
+        }
         loading={submitMutation.isPending}
         onConfirm={() => submitMutation.mutate()}
         onClose={() => setConfirmSubmitOpen(false)}

@@ -115,6 +115,17 @@ export function ApplicationDetailPage() {
                 {dict.tracking.viewReceipt}
               </Button>
             )}
+            {app.allowedActions.includes('CORRECT_REOPENED') && (
+              <Button
+                variant="contained"
+                color="warning"
+                size="small"
+                startIcon={<EditNoteOutlinedIcon />}
+                onClick={() => navigate(`/portal/applications/${app.applicationId}/edit`)}
+              >
+                {dict.tracking.correctReopened}
+              </Button>
+            )}
             {app.allowedActions.includes('RESPOND_EVIDENCE') && (
               <Button
                 variant="contained"
@@ -139,6 +150,33 @@ export function ApplicationDetailPage() {
           </Stack>
         }
       />
+
+      {app.status === 'REOPENED_FOR_CORRECTION' && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 3 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => navigate(`/portal/applications/${app.applicationId}/edit`)}
+            >
+              {dict.tracking.correctReopened}
+            </Button>
+          }
+        >
+          {(() => {
+            const reopenPrompt = app.evidenceRequests.find(
+              (req) => req.status === 'OPEN' && req.allowReopenedCorrection
+            );
+            return reopenPrompt
+              ? language === 'bn'
+                ? reopenPrompt.reasonBn
+                : reopenPrompt.reasonEn
+              : dict.wizard.reopenedBannerBody;
+          })()}
+        </Alert>
+      )}
 
       {app.status === 'EVIDENCE_REQUESTED' && (
         <Alert
@@ -238,6 +276,9 @@ export function ApplicationDetailPage() {
                   slots={refQuery.data.documentSlots}
                   documents={app.documents}
                   readOnly
+                  onAuthorizePreview={(docId) =>
+                    citizenApi.getAuthorizedDocumentPreview(accessToken, app.applicationId, docId)
+                  }
                 />
               </CardContent>
             </Card>

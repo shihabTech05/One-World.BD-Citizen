@@ -22,6 +22,12 @@ import {
 } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
+import { isValidEmail } from '../../utilities/validation';
+
+declare const __OWBD_DEV_SESSION_BRIDGE__: boolean | undefined;
+const SHOW_DEV_SANDBOX_HELPERS =
+  (typeof __OWBD_DEV_SESSION_BRIDGE__ === 'undefined' || __OWBD_DEV_SESSION_BRIDGE__) &&
+  appConfig.useDevSandbox;
 
 export function LoginPage() {
   const { dict } = useLocalization();
@@ -37,6 +43,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [verificationRequiredError, setVerificationRequiredError] = useState(false);
 
   const apiMisconfigured =
@@ -50,6 +57,7 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setFieldErrors({});
     setVerificationRequiredError(false);
     clearSessionInvalidationNotice();
 
@@ -63,10 +71,12 @@ export function LoginPage() {
     }
 
     if (!isValidLoginIdentifier(identifier)) {
+      setFieldErrors({ identifier: dict.validation.loginIdentifier });
       setErrorMessage(dict.validation.loginIdentifier);
       return;
     }
     if (password.trim().length < 6) {
+      setFieldErrors({ password: dict.validation.passwordMin });
       setErrorMessage(dict.validation.passwordMin);
       return;
     }
@@ -82,9 +92,16 @@ export function LoginPage() {
       const requestedFrom = (location.state as { from?: string } | null)?.from;
       navigate(resolvePostAuthDestination(session.user, requestedFrom), { replace: true });
     } catch (err) {
-      if (err instanceof ApiClientError && err.shape.code === 'CONTACT_VERIFICATION_REQUIRED') {
-        setVerificationRequiredError(true);
-        setErrorMessage(dict.auth.verificationRequiredNotice);
+      if (err instanceof ApiClientError) {
+        if (err.shape.fieldErrors) {
+          setFieldErrors(err.shape.fieldErrors);
+        }
+        if (err.shape.code === 'CONTACT_VERIFICATION_REQUIRED') {
+          setVerificationRequiredError(true);
+          setErrorMessage(dict.auth.verificationRequiredNotice);
+        } else {
+          setErrorMessage(err.message || dict.common.somethingWentWrong);
+        }
       } else {
         setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
       }
@@ -127,11 +144,21 @@ export function LoginPage() {
             <Alert severity="error" sx={{ mb: 2.5 }}>
               <Box>{errorMessage}</Box>
               {verificationRequiredError && (
-                <Box sx={{ mt: 1 }}>
+                <Stack direction="row" spacing={2} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
+                  {isValidEmail(identifier) && (
+                    <MuiLink
+                      component={RouterLink}
+                      to={`/auth/register?verify=1&email=${encodeURIComponent(identifier.trim())}`}
+                      underline="hover"
+                      sx={{ fontWeight: 600 }}
+                    >
+                      {dict.auth.verifyContactLink}
+                    </MuiLink>
+                  )}
                   <MuiLink component={RouterLink} to="/auth/activate" underline="hover" sx={{ fontWeight: 600 }}>
                     {dict.auth.claimLink}
                   </MuiLink>
-                </Box>
+                </Stack>
               )}
             </Alert>
           )}
@@ -141,12 +168,16 @@ export function LoginPage() {
               <TextField
                 id="login-email"
                 label={dict.auth.loginIdentifierLabel}
-                helperText={dict.auth.loginIdentifierHelper}
+                helperText={fieldErrors.identifier || fieldErrors.email || dict.auth.loginIdentifierHelper}
+                error={Boolean(fieldErrors.identifier || fieldErrors.email)}
                 type="text"
                 autoComplete="username"
                 required
                 value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
+                onChange={(e) => {
+                  setIdentifier(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
+                }}
               />
               <TextField
                 id="login-password"
@@ -155,7 +186,12 @@ export function LoginPage() {
                 autoComplete="current-password"
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                error={Boolean(fieldErrors.password)}
+                helperText={fieldErrors.password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, password: '' }));
+                }}
               />
               <Button
                 type="submit"
@@ -188,7 +224,7 @@ export function LoginPage() {
           </Typography>
 
           {/* Explicitly isolated development-only synthetic test account helper (never rendered in production) */}
-          {appConfig.useDevSandbox && (
+          {SHOW_DEV_SANDBOX_HELPERS && (
             <Box
               sx={{
                 mt: 3.5,

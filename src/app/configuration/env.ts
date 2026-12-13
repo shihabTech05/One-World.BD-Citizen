@@ -4,8 +4,14 @@ export type ApiConfigurationStatus =
   | 'MISSING_PRODUCTION_API_URL'
   | 'INVALID_API_URL';
 
+export type ApiCredentialsMode = 'omit' | 'same-origin' | 'include';
+
 export interface AppRuntimeConfig {
   readonly apiBaseUrl: string;
+  readonly supabaseUrl: string;
+  readonly supabaseAnonKey: string;
+  readonly managedAuthReady: boolean;
+  readonly credentialsMode: ApiCredentialsMode;
   readonly isProduction: boolean;
   readonly useDevSandbox: boolean;
   readonly configurationStatus: ApiConfigurationStatus;
@@ -66,17 +72,87 @@ export function validateConfiguredApiUrl(
   };
 }
 
+function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+    const decoded =
+      typeof atob === 'function'
+        ? atob(normalized + pad)
+        : Buffer.from(normalized + pad, 'base64').toString('utf8');
+    const parsed = JSON.parse(decoded);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ensures only a public publishable/anon key is ever accepted in frontend configuration.
+ * Strictly rejects Supabase service_role JWTs or secret keys so private credentials can never leak.
+ */
+export function validateSupabaseAnonKey(rawKey: string): { validKey: string; issue: string | null } {
+  const trimmed = rawKey.trim();
+  if (!trimmed) {
+    return { validKey: '', issue: null };
+  }
+  if (/^sb_secret_/i.test(trimmed) || /service_role/i.test(trimmed)) {
+    return {
+      validKey: '',
+      issue: 'Service-role or secret keys are strictly forbidden in frontend configuration.',
+    };
+  }
+  const parts = trimmed.split('.');
+  if (parts.length === 3) {
+    const payload = decodeBase64UrlJson(parts[1]);
+    if (payload && typeof payload.role === 'string' && payload.role.toLowerCase() === 'service_role') {
+      return {
+        validKey: '',
+        issue: 'Service-role JWT credentials are strictly forbidden in frontend configuration.',
+      };
+    }
+  }
+  return { validKey: trimmed, issue: null };
+}
+
+function resolveCredentialsMode(
+  rawMode: string | undefined,
+  apiBaseUrl: string
+): ApiCredentialsMode {
+  const normalized = (rawMode ?? '').trim().toLowerCase();
+  if (normalized === 'include' || normalized === 'same-origin' || normalized === 'omit') {
+    return normalized;
+  }
+  // Supabase Edge Functions respond with Access-Control-Allow-Origin: * and use Bearer JWT + apikey;
+  // sending credentials: 'include' fails browser CORS preflight against wildcard ACAO.
+  if (apiBaseUrl && /\.supabase\.co(\/|$)/i.test(apiBaseUrl)) {
+    return 'omit';
+  }
+  return 'include';
+}
+
 export function evaluateApiConfiguration(
   env: Record<string, string | boolean | undefined>
 ): AppRuntimeConfig {
   const isProduction = Boolean(env.PROD);
   const rawApiBaseUrl = String(env.VITE_API_BASE_URL ?? '');
+  const rawSupabaseUrl = String(env.VITE_SUPABASE_URL ?? '');
+  const rawSupabaseAnonKey = String(env.VITE_SUPABASE_ANON_KEY ?? '');
+  const rawCredentialsMode =
+    typeof env.VITE_API_CREDENTIALS_MODE === 'string' ? env.VITE_API_CREDENTIALS_MODE : undefined;
   const envSandboxFlag = env.VITE_ENABLE_DEV_SANDBOX !== 'false';
+
   const { validUrl, issue } = validateConfiguredApiUrl(rawApiBaseUrl, isProduction);
+  const supabaseUrlCheck = validateConfiguredApiUrl(rawSupabaseUrl, isProduction);
+  const supabaseKeyCheck = validateSupabaseAnonKey(rawSupabaseAnonKey);
 
   if (issue) {
     return {
       apiBaseUrl: '',
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      managedAuthReady: false,
+      credentialsMode: 'omit',
       isProduction,
       useDevSandbox: false,
       configurationStatus: 'INVALID_API_URL',
@@ -85,9 +161,45 @@ export function evaluateApiConfiguration(
     };
   }
 
-  if (validUrl) {
+  if (supabaseUrlCheck.issue) {
+    return {
+      apiBaseUrl: '',
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      managedAuthReady: false,
+      credentialsMode: 'omit',
+      isProduction,
+      useDevSandbox: false,
+      configurationStatus: 'INVALID_API_URL',
+      configurationIssue: supabaseUrlCheck.issue.replace('VITE_API_BASE_URL', 'VITE_SUPABASE_URL'),
+      appVersion: 'R3.2.0',
+    };
+  }
+
+  if (supabaseKeyCheck.issue) {
+    return {
+      apiBaseUrl: '',
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      managedAuthReady: false,
+      credentialsMode: 'omit',
+      isProduction,
+      useDevSandbox: false,
+      configurationStatus: 'INVALID_API_URL',
+      configurationIssue: supabaseKeyCheck.issue,
+      appVersion: 'R3.2.0',
+    };
+  }
+
+  const managedAuthReady = Boolean(supabaseUrlCheck.validUrl && supabaseKeyCheck.validKey);
+
+  if (validUrl || managedAuthReady) {
     return {
       apiBaseUrl: validUrl,
+      supabaseUrl: supabaseUrlCheck.validUrl,
+      supabaseAnonKey: supabaseKeyCheck.validKey,
+      managedAuthReady,
+      credentialsMode: resolveCredentialsMode(rawCredentialsMode, validUrl),
       isProduction,
       useDevSandbox: false,
       configurationStatus: 'CONFIGURED_REMOTE',
@@ -100,6 +212,10 @@ export function evaluateApiConfiguration(
   if (isProduction) {
     return {
       apiBaseUrl: '',
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      managedAuthReady: false,
+      credentialsMode: 'omit',
       isProduction: true,
       useDevSandbox: false,
       configurationStatus: 'MISSING_PRODUCTION_API_URL',
@@ -112,6 +228,10 @@ export function evaluateApiConfiguration(
   if (!envSandboxFlag) {
     return {
       apiBaseUrl: '',
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      managedAuthReady: false,
+      credentialsMode: 'omit',
       isProduction: false,
       useDevSandbox: false,
       configurationStatus: 'MISSING_PRODUCTION_API_URL',
@@ -123,6 +243,10 @@ export function evaluateApiConfiguration(
 
   return {
     apiBaseUrl: '',
+    supabaseUrl: '',
+    supabaseAnonKey: '',
+    managedAuthReady: false,
+    credentialsMode: 'include',
     isProduction: false,
     useDevSandbox: true,
     configurationStatus: 'DEV_SANDBOX',

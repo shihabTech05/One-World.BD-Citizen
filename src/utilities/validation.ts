@@ -125,6 +125,9 @@ export function validateFM02(data: FM02PersonalInfo): ValidationErrors {
   if (!data.fm02_marital_status) {
     errors.fm02_marital_status = 'validation.required';
   }
+  if (!data.fm02_nationality?.trim()) {
+    errors.fm02_nationality = 'validation.required';
+  }
   if (!data.fm02_nid_number.trim()) {
     errors.fm02_nid_number = 'validation.required';
   } else if (!isValidNid(data.fm02_nid_number)) {
@@ -202,7 +205,6 @@ export function validateFM04(data: FM04ContactAddressInfo): ValidationErrors {
   }
   if (!data.fm04_present_division) errors.fm04_present_division = 'validation.required';
   if (!data.fm04_present_district) errors.fm04_present_district = 'validation.required';
-  if (!data.fm04_present_upazila) errors.fm04_present_upazila = 'validation.required';
   if (!data.fm04_present_address_line.trim()) errors.fm04_present_address_line = 'validation.required';
   if (!POSTAL_CODE_REGEX.test(data.fm04_present_postal_code.trim())) {
     errors.fm04_present_postal_code = 'validation.postalCodeFormat';
@@ -211,7 +213,6 @@ export function validateFM04(data: FM04ContactAddressInfo): ValidationErrors {
   if (!data.fm04_same_as_present) {
     if (!data.fm04_permanent_division) errors.fm04_permanent_division = 'validation.required';
     if (!data.fm04_permanent_district) errors.fm04_permanent_district = 'validation.required';
-    if (!data.fm04_permanent_upazila) errors.fm04_permanent_upazila = 'validation.required';
     if (!data.fm04_permanent_address_line.trim()) {
       errors.fm04_permanent_address_line = 'validation.required';
     }

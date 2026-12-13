@@ -1,4 +1,4 @@
-import type { ApiErrorShape, AuthUserProfile } from '../../api/contracts/types';
+import type { ApiErrorShape, AuthUserProfile, CitizenPermission } from '../../api/contracts/types';
 import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
 
 const CLIENT_REFERENCE_REGEX = /^(OWBD-[A-Z]{2,5}-[A-Z0-9]{3,12}|RL-\d{4}-\d{3,8})$/i;
@@ -39,11 +39,44 @@ export function getDefaultPortalHome(user: Pick<AuthUserProfile, 'accountType'>)
   return user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
 }
 
+const DEFAULT_PERMISSIONS_BY_TYPE: Record<AuthUserProfile['accountType'], readonly CitizenPermission[]> = {
+  INDIVIDUAL: [
+    'CITIZEN_PORTAL_ACCESS',
+    'MANAGE_INDIVIDUAL_APPLICATIONS',
+    'SIMULATE_PAYMENT',
+    'VIEW_VERIFICATION_REPORTS',
+    'RESPOND_EVIDENCE',
+  ],
+  COMPANY: [
+    'CITIZEN_PORTAL_ACCESS',
+    'MANAGE_COMPANY_ROSTER',
+    'SUBMIT_ROSTER_APPLICATIONS',
+    'SIMULATE_PAYMENT',
+    'VIEW_VERIFICATION_REPORTS',
+    'RESPOND_EVIDENCE',
+  ],
+};
+
+export function hasAccountPermission(
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions'> | null | undefined,
+  permission: CitizenPermission
+): boolean {
+  if (!user) return false;
+  const active =
+    user.permissions && user.permissions.length > 0
+      ? user.permissions
+      : DEFAULT_PERMISSIONS_BY_TYPE[user.accountType];
+  return active.includes(permission);
+}
+
 export function isPortalPathAllowedForUser(
-  user: Pick<AuthUserProfile, 'accountType'>,
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions'>,
   pathname: string
 ): boolean {
   if (!pathname.startsWith('/portal')) {
+    return false;
+  }
+  if (!hasAccountPermission(user, 'CITIZEN_PORTAL_ACCESS')) {
     return false;
   }
   if (user.accountType === 'INDIVIDUAL' && pathname.startsWith('/portal/company')) {
@@ -52,11 +85,17 @@ export function isPortalPathAllowedForUser(
   if (user.accountType === 'COMPANY' && pathname.startsWith('/portal/individual')) {
     return false;
   }
+  if (pathname.startsWith('/portal/company/roster') && !hasAccountPermission(user, 'MANAGE_COMPANY_ROSTER')) {
+    return false;
+  }
+  if (pathname.startsWith('/portal/reports') && !hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS')) {
+    return false;
+  }
   return true;
 }
 
 export function resolvePostAuthDestination(
-  user: Pick<AuthUserProfile, 'accountType'>,
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions'>,
   requestedPath: string | null | undefined
 ): string {
   const defaultHome = getDefaultPortalHome(user);
@@ -76,7 +115,12 @@ export function isAuthFailureError(
   if (shape.code === 'SESSION_REVOKED') {
     return { invalidated: true, reason: 'REVOKED' };
   }
-  if (shape.code === 'SESSION_EXPIRED' || shape.code === 'UNAUTHORIZED' || shape.statusCode === 401) {
+  if (
+    shape.code === 'SESSION_EXPIRED' ||
+    shape.code === 'UNAUTHORIZED' ||
+    shape.code === 'UNAUTHENTICATED' ||
+    shape.statusCode === 401
+  ) {
     return { invalidated: true, reason: 'EXPIRED' };
   }
   return { invalidated: false, reason: null };

@@ -5,16 +5,21 @@ import {
   notifySessionInvalidated,
   ApiClientError,
 } from '../client/httpClient';
+import { managedAuthClient } from '../client/managedAuthClient';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
 import type {
   AccountType,
   ApplicationFormData,
+  AuthClaimRecoveryRequest,
+  AuthClaimRecoveryResponse,
   AuthLoginPayload,
   AuthRecoveryConfirmResponse,
   AuthRecoveryRequestResponse,
   AuthResendVerificationResponse,
   AuthSession,
   AuthUserProfile,
+  AuthorizedDocumentPreview,
+  AuthorizedReportDownload,
   CitizenApplication,
   CompanyRosterCitizen,
   DashboardSummary,
@@ -32,6 +37,10 @@ declare const __OWBD_DEV_SESSION_BRIDGE__: boolean | undefined;
 
 const DEV_BRIDGE_ACTIVE =
   typeof __OWBD_DEV_SESSION_BRIDGE__ !== 'undefined' && __OWBD_DEV_SESSION_BRIDGE__;
+
+const SANDBOX_ENABLED =
+  (typeof __OWBD_DEV_SESSION_BRIDGE__ === 'undefined' || __OWBD_DEV_SESSION_BRIDGE__) &&
+  appConfig.useDevSandbox;
 
 async function simulateLatency(signal?: AbortSignal): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -158,7 +167,7 @@ async function readSandboxHttpOnlyCookie(signal?: AbortSignal): Promise<AuthSess
 
 export const citizenApi = {
   async getReferenceDatasets(signal?: AbortSignal): Promise<ReferenceDataset> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
         () => devSandboxServer.getReferenceDatasets(),
@@ -172,7 +181,7 @@ export const citizenApi = {
   },
 
   async getWellbeingContent(signal?: AbortSignal): Promise<readonly PublishedWellbeingArticle[]> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
         () => devSandboxServer.getWellbeingArticles(),
@@ -187,13 +196,16 @@ export const citizenApi = {
 
   async login(payload: AuthLoginPayload): Promise<AuthSession> {
     const identifier = (payload.identifier || payload.email || '').trim();
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       const session = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_LOGIN,
         () => devSandboxServer.login(identifier, payload.password)
       );
       await persistSandboxHttpOnlyCookie(session);
       return session;
+    }
+    if (appConfig.managedAuthReady && (!appConfig.apiBaseUrl || identifier.includes('@') || identifier.startsWith('+880'))) {
+      return managedAuthClient.signInWithPassword(identifier, payload.password);
     }
     return executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGIN,
@@ -219,11 +231,14 @@ export const citizenApi = {
     },
     idempotencyKey: string
   ): Promise<{ userId: string; verificationRequired: boolean; devOtpHint?: string }> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_REGISTER,
         () => devSandboxServer.register(payload)
       );
+    }
+    if (appConfig.managedAuthReady) {
+      return managedAuthClient.signUp(payload);
     }
     return executeRemoteHttpRequest({
       contract: CITIZEN_API_OPERATIONS.AUTH_REGISTER,
@@ -233,13 +248,16 @@ export const citizenApi = {
   },
 
   async verifyContact(payload: { email: string; otpCode: string }): Promise<AuthSession> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       const session = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT,
         () => devSandboxServer.verifyContact(payload.email, payload.otpCode)
       );
       await persistSandboxHttpOnlyCookie(session);
       return session;
+    }
+    if (appConfig.managedAuthReady) {
+      return managedAuthClient.verifyContactOtp(payload.email, payload.otpCode);
     }
     return executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT,
@@ -251,11 +269,14 @@ export const citizenApi = {
     payload: { email: string },
     idempotencyKey: string
   ): Promise<AuthResendVerificationResponse> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_RESEND_VERIFICATION,
         () => devSandboxServer.resendVerification(payload.email)
       );
+    }
+    if (appConfig.managedAuthReady) {
+      return managedAuthClient.resendVerification(payload.email);
     }
     return executeRemoteHttpRequest<AuthResendVerificationResponse>({
       contract: CITIZEN_API_OPERATIONS.AUTH_RESEND_VERIFICATION,
@@ -266,11 +287,14 @@ export const citizenApi = {
 
   async requestRecovery(payload: { identifier: string }): Promise<AuthRecoveryRequestResponse> {
     const identifier = payload.identifier.trim();
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_REQUEST_RECOVERY,
         () => devSandboxServer.requestRecovery(identifier)
       );
+    }
+    if (appConfig.managedAuthReady) {
+      return managedAuthClient.requestRecovery(identifier);
     }
     return executeRemoteHttpRequest<AuthRecoveryRequestResponse>({
       contract: CITIZEN_API_OPERATIONS.AUTH_REQUEST_RECOVERY,
@@ -290,11 +314,14 @@ export const citizenApi = {
     },
     idempotencyKey: string
   ): Promise<AuthRecoveryConfirmResponse> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_CONFIRM_RECOVERY,
         () => devSandboxServer.confirmRecovery(payload, idempotencyKey)
       );
+    }
+    if (appConfig.managedAuthReady) {
+      return managedAuthClient.confirmRecovery(payload);
     }
     return executeRemoteHttpRequest<AuthRecoveryConfirmResponse>({
       contract: CITIZEN_API_OPERATIONS.AUTH_CONFIRM_RECOVERY,
@@ -307,7 +334,7 @@ export const citizenApi = {
     accessToken?: string | null,
     signal?: AbortSignal
   ): Promise<AuthSession | null> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       await simulateLatency(signal);
       if (accessToken) {
         return devSandboxServer.getSession(accessToken);
@@ -317,6 +344,9 @@ export const citizenApi = {
     if (appConfig.configurationStatus !== 'CONFIGURED_REMOTE') {
       return null;
     }
+    if (appConfig.managedAuthReady && !appConfig.apiBaseUrl) {
+      return managedAuthClient.getSession(accessToken, signal);
+    }
     try {
       return await executeRemoteHttpRequest<AuthSession>({
         contract: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION,
@@ -325,21 +355,33 @@ export const citizenApi = {
         suppressSessionInvalidation: true,
       });
     } catch (error) {
-      if (error instanceof ApiClientError && error.shape.code === 'UNAUTHORIZED') {
+      if (
+        error instanceof ApiClientError &&
+        (error.shape.code === 'UNAUTHORIZED' || error.shape.code === 'UNAUTHENTICATED')
+      ) {
         return null;
+      }
+      if (error instanceof ApiClientError && error.shape.code === 'SESSION_EXPIRED') {
+        return await this.refreshSession(accessToken);
       }
       throw error;
     }
   },
 
-  async refreshSession(accessToken?: string | null): Promise<AuthSession> {
-    if (appConfig.useDevSandbox) {
+  async refreshSession(
+    accessToken?: string | null,
+    refreshToken?: string | null
+  ): Promise<AuthSession> {
+    if (SANDBOX_ENABLED) {
       const refreshed = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
         () => devSandboxServer.refreshSession(accessToken)
       );
       await persistSandboxHttpOnlyCookie(refreshed);
       return refreshed;
+    }
+    if (appConfig.managedAuthReady && refreshToken) {
+      return managedAuthClient.refreshSession(refreshToken);
     }
     return executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
@@ -352,7 +394,7 @@ export const citizenApi = {
     payload: { claimCode: string; passportNumber: string; email: string; otpCode: string },
     idempotencyKey: string
   ): Promise<{ session: AuthSession; claimedApplicationId?: string }> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       const result = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
         () => devSandboxServer.claimAndActivateCitizen(payload)
@@ -367,10 +409,31 @@ export const citizenApi = {
     });
   },
 
+  async recoverClaimActivation(
+    payload: AuthClaimRecoveryRequest,
+    idempotencyKey: string
+  ): Promise<AuthClaimRecoveryResponse> {
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
+        () => devSandboxServer.recoverClaimActivation(payload, idempotencyKey)
+      );
+    }
+    return executeRemoteHttpRequest<AuthClaimRecoveryResponse>({
+      contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
+      body: payload,
+      idempotencyKey,
+    });
+  },
+
   async logout(accessToken: string | null): Promise<void> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       devSandboxServer.logout(accessToken);
       await clearSandboxHttpOnlyCookie();
+      return;
+    }
+    if (appConfig.managedAuthReady) {
+      await managedAuthClient.logout(accessToken);
       return;
     }
     await executeRemoteHttpRequest<void>({
@@ -384,7 +447,7 @@ export const citizenApi = {
     accessToken: string | null,
     signal?: AbortSignal
   ): Promise<DashboardSummary> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.DASHBOARD_GET_SUMMARY,
         () => devSandboxServer.getDashboardSummary(accessToken),
@@ -402,7 +465,7 @@ export const citizenApi = {
     accessToken: string | null,
     signal?: AbortSignal
   ): Promise<CompanyRosterCitizen[]> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
         () => devSandboxServer.listCompanyRoster(accessToken),
@@ -429,7 +492,7 @@ export const citizenApi = {
     },
     idempotencyKey: string
   ): Promise<CompanyRosterCitizen> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
         () => devSandboxServer.addCompanyRosterCitizen(accessToken, payload, idempotencyKey)
@@ -447,7 +510,7 @@ export const citizenApi = {
     accessToken: string | null,
     signal?: AbortSignal
   ): Promise<CitizenApplication[]> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_LIST,
         () => devSandboxServer.listApplications(accessToken),
@@ -466,7 +529,7 @@ export const citizenApi = {
     applicationId: string,
     signal?: AbortSignal
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
         () => devSandboxServer.getApplicationDetail(accessToken, applicationId),
@@ -486,7 +549,7 @@ export const citizenApi = {
     payload: { citizenRosterId?: string; initialFormData?: Partial<ApplicationFormData> },
     idempotencyKey: string
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
         () => devSandboxServer.createDraft(accessToken, payload, idempotencyKey)
@@ -506,7 +569,7 @@ export const citizenApi = {
     formData: ApplicationFormData,
     expectedRevision: number
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
         () => devSandboxServer.saveDraft(accessToken, applicationId, formData, expectedRevision)
@@ -527,7 +590,7 @@ export const citizenApi = {
     expectedRevision: number,
     idempotencyKey: string
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_CANCEL_DRAFT,
         () => devSandboxServer.cancelDraft(accessToken, applicationId, expectedRevision)
@@ -550,7 +613,7 @@ export const citizenApi = {
     expectedRevision: number,
     idempotencyKey: string
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.DOC_UPLOAD,
         () =>
@@ -579,7 +642,7 @@ export const citizenApi = {
     documentId: string,
     expectedRevision: number
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.DOC_REMOVE,
         () =>
@@ -599,6 +662,27 @@ export const citizenApi = {
     });
   },
 
+  async getAuthorizedDocumentPreview(
+    accessToken: string | null,
+    applicationId: string,
+    documentId: string,
+    signal?: AbortSignal
+  ): Promise<AuthorizedDocumentPreview> {
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
+        () => devSandboxServer.getAuthorizedDocumentPreview(accessToken, applicationId, documentId),
+        signal
+      );
+    }
+    return executeRemoteHttpRequest<AuthorizedDocumentPreview>({
+      contract: CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
+      accessToken,
+      pathParams: { applicationId, documentId },
+      signal,
+    });
+  },
+
   async submitApplication(
     accessToken: string | null,
     applicationId: string,
@@ -606,7 +690,7 @@ export const citizenApi = {
     expectedRevision: number,
     idempotencyKey: string
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_SUBMIT,
         () =>
@@ -634,7 +718,7 @@ export const citizenApi = {
     applicationId: string,
     idempotencyKey: string
   ): Promise<PaymentOrder> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PAY_CREATE_ORDER,
         () => devSandboxServer.createPaymentOrder(accessToken, applicationId, idempotencyKey)
@@ -654,7 +738,7 @@ export const citizenApi = {
     outcome: 'SUCCEED' | 'FAIL' | 'EXPIRE' | 'CANCEL',
     idempotencyKey: string
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
         () => devSandboxServer.executeSimulatedPayment(accessToken, paymentId, outcome, idempotencyKey)
@@ -669,6 +753,26 @@ export const citizenApi = {
     });
   },
 
+  async getPaymentReceipt(
+    accessToken: string | null,
+    applicationId: string,
+    signal?: AbortSignal
+  ): Promise<PaymentOrder> {
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
+        () => devSandboxServer.getPaymentReceipt(accessToken, applicationId),
+        signal
+      );
+    }
+    return executeRemoteHttpRequest<PaymentOrder>({
+      contract: CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
+      accessToken,
+      pathParams: { applicationId },
+      signal,
+    });
+  },
+
   async respondToEvidenceRequest(
     accessToken: string | null,
     applicationId: string,
@@ -677,7 +781,7 @@ export const citizenApi = {
     expectedRevision: number,
     idempotencyKey: string
   ): Promise<CitizenApplication> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
         () =>
@@ -701,11 +805,43 @@ export const citizenApi = {
     });
   },
 
+  async resubmitReopenedCorrection(
+    accessToken: string | null,
+    applicationId: string,
+    formData: ApplicationFormData,
+    expectedRevision: number,
+    correctionNote: string | undefined,
+    idempotencyKey: string
+  ): Promise<CitizenApplication> {
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
+        () =>
+          devSandboxServer.resubmitReopenedCorrection(
+            accessToken,
+            applicationId,
+            formData,
+            expectedRevision,
+            correctionNote,
+            idempotencyKey
+          )
+      );
+    }
+    return executeRemoteHttpRequest<CitizenApplication>({
+      contract: CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
+      accessToken,
+      pathParams: { applicationId },
+      body: { formData, correctionNote },
+      expectedRevision,
+      idempotencyKey,
+    });
+  },
+
   async listReports(
     accessToken: string | null,
     signal?: AbortSignal
   ): Promise<VerificationReport[]> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REPORT_LIST,
         () => devSandboxServer.listReports(accessToken),
@@ -719,11 +855,31 @@ export const citizenApi = {
     });
   },
 
+  async getAuthorizedReportView(
+    accessToken: string | null,
+    reportId: string,
+    signal?: AbortSignal
+  ): Promise<AuthorizedReportDownload> {
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
+        () => devSandboxServer.getAuthorizedReportView(accessToken, reportId),
+        signal
+      );
+    }
+    return executeRemoteHttpRequest<AuthorizedReportDownload>({
+      contract: CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
+      accessToken,
+      pathParams: { reportId },
+      signal,
+    });
+  },
+
   async listNotifications(
     accessToken: string | null,
     signal?: AbortSignal
   ): Promise<NotificationItem[]> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.NOTIF_LIST,
         () => devSandboxServer.listNotifications(accessToken),
@@ -741,7 +897,7 @@ export const citizenApi = {
     accessToken: string | null,
     notificationId: string
   ): Promise<NotificationItem> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
         () => devSandboxServer.markNotificationRead(accessToken, notificationId)
@@ -755,7 +911,7 @@ export const citizenApi = {
   },
 
   async markAllNotificationsRead(accessToken: string | null): Promise<void> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       await runSandboxOperation(
         CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
         () => devSandboxServer.markAllNotificationsRead(accessToken)
@@ -778,7 +934,7 @@ export const citizenApi = {
       representativeTitle?: string;
     }
   ): Promise<AuthUserProfile> {
-    if (appConfig.useDevSandbox) {
+    if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
         () => devSandboxServer.updateProfile(accessToken, payload)

@@ -18,48 +18,70 @@ import {
 } from '@mui/material';
 import { DownloadOutlined as DownloadOutlinedIcon } from '@mui/icons-material';
 import { VerifiedUserOutlined as VerifiedUserOutlinedIcon } from '@mui/icons-material';
-import type { VerificationReport } from '../../api/contracts/types';
+import type { AuthorizedReportDownload, VerificationReport } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { formatDateTime, toLocaleDigits } from '../../utilities/format';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { StatusChip } from './StatusChip';
 
-export function ReportViewer({ report }: { report: VerificationReport }) {
+export function ReportViewer({
+  report,
+  onAuthorizeDownload,
+}: {
+  report: VerificationReport;
+  onAuthorizeDownload?: (reportId: string) => Promise<AuthorizedReportDownload>;
+}) {
   const { dict, language } = useLocalization();
   const [downloadedNotice, setDownloadedNotice] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const canDownload = report.status === 'RELEASED';
 
-  const handleDownload = () => {
-    if (!canDownload) return;
-    const summaryText = [
-      `ONE WORLD.BD — AUTHORIZED VERIFICATION REPORT`,
-      `Report ID: ${report.reportId}`,
-      `Application Code: ${report.applicationCode}`,
-      `Applicant: ${report.applicantNameEn} (${report.applicantNameBn})`,
-      `Version: ${report.version}`,
-      `Status: ${report.status}`,
-      `Issued At: ${report.issuedAt}`,
-      ``,
-      `Summary:`,
-      report.verificationSummaryEn,
-      ``,
-      `Findings:`,
-      ...report.findings.map((f) => `- ${f.checkNameEn}: [${f.outcome}] ${f.detailEn}`),
-      ``,
-      `Notice: ${dict.reports.nonGovNotice}`,
-    ].join('\n');
+  const handleDownload = async () => {
+    if (!canDownload || downloading) return;
+    setDownloadError(null);
+    setDownloading(true);
+    try {
+      let summaryText: string;
+      if (onAuthorizeDownload) {
+        const authorized = await onAuthorizeDownload(report.reportId);
+        summaryText = authorized.contentText;
+      } else {
+        summaryText = [
+          `ONE WORLD.BD — AUTHORIZED VERIFICATION REPORT`,
+          `Report ID: ${report.reportId}`,
+          `Application Code: ${report.applicationCode}`,
+          `Applicant: ${report.applicantNameEn} (${report.applicantNameBn})`,
+          `Version: ${report.version}`,
+          `Status: ${report.status}`,
+          `Issued At: ${report.issuedAt}`,
+          ``,
+          `Summary:`,
+          report.verificationSummaryEn,
+          ``,
+          `Findings:`,
+          ...report.findings.map((f) => `- ${f.checkNameEn}: [${f.outcome}] ${f.detailEn}`),
+          ``,
+          `Notice: ${dict.reports.nonGovNotice}`,
+        ].join('\n');
+      }
 
-    const blob = new Blob([summaryText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${report.applicationCode}-verification-report-v${report.version}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setDownloadedNotice(true);
+      const blob = new Blob([summaryText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${report.applicationCode}-verification-report-v${report.version}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setDownloadedNotice(true);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -91,6 +113,7 @@ export function ReportViewer({ report }: { report: VerificationReport }) {
                 <Button
                   variant="contained"
                   size="small"
+                  disabled={downloading}
                   startIcon={<DownloadOutlinedIcon />}
                   onClick={handleDownload}
                 >
@@ -99,6 +122,12 @@ export function ReportViewer({ report }: { report: VerificationReport }) {
               )}
             </Stack>
           </Stack>
+
+          {downloadError && (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setDownloadError(null)}>
+              {downloadError}
+            </Alert>
+          )}
 
           {report.status === 'SUPERSEDED' && (
             <Alert severity="info" sx={{ mb: 2 }}>

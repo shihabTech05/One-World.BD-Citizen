@@ -161,6 +161,7 @@ export const en = {
       'We could not reach the Citizen authentication service to verify your session. Check your connection and retry.',
     verificationRequiredNotice:
       'Contact verification is required before signing in. Verify your contact OTP or claim your account.',
+    verifyContactLink: 'Verify Contact OTP',
     noAccount: 'Need a Citizen account?',
     createAccountLink: 'Register here',
     forgotPasswordLink: 'Account recovery',
@@ -208,12 +209,28 @@ export const en = {
       'Your credentials have been updated and prior active sessions were revoked. Sign in with your new password.',
     recoveryNeutralError:
       'Recovery verification could not be completed. Verify your details or request a new recovery code.',
+    recoveryLinkExpiredNotice:
+      'This recovery link has expired or is no longer valid. Request a new recovery code below.',
+    recoveryExpiredWarning:
+      'This recovery code has expired. Request a new recovery code to continue.',
     activateTitle: 'Post-Payment Activation & Citizen Claim',
     activateSubtitle:
       'Claim an individual application submitted by an authorized company using your claim code and passport number.',
     claimCodeLabel: 'Citizen Claim Code',
     passportLabel: 'Passport Number',
     activateBtn: 'Verify & Claim Account',
+    activateExpiredNotice:
+      'Your activation or claim link has expired. Enter your claim reference below to request a new notice or complete verification.',
+    activateInvalidNotice:
+      'This activation link could not be verified. Check your claim code and passport number, or request a fresh activation notice.',
+    claimRecoveryToggle: 'Lost or expired claim notice? Request re-delivery',
+    claimRecoveryHeading: 'Request Claim Activation Notice',
+    claimRecoverySubtitle:
+      'Enter your Citizen Claim Code or roster reference to re-send activation instructions to your verified contact.',
+    claimRecoveryRefLabel: 'Citizen Claim Code or Client Reference',
+    claimRecoveryBtn: 'Request Activation Notice',
+    claimRecoverySuccess:
+      'If an eligible pending claim matches that reference, activation instructions have been issued to the verified contact on record.',
     devClaimHint: 'Dev sandbox pending claim: Code CLM-2026-9910 · Passport E07219482 · OTP 123456',
     apiConfigErrorTitle: 'Authoritative API Configuration Required',
     apiConfigMissingBody:
@@ -279,6 +296,16 @@ export const en = {
       'This draft was modified in another session. Reload the latest saved version to avoid overwriting changes.',
     reloadLatest: 'Reload Latest Version',
     lockedNotice: 'This application is locked and cannot be edited directly.',
+    reopenedBannerTitle: 'Reopened for Applicant Correction',
+    reopenedBannerBody:
+      'An authorized review office reopened this application for correction. Update the requested fields or documents and resubmit to return the file for review.',
+    correctionNoteLabel: 'Correction Summary Note (Optional)',
+    correctionNotePlaceholder:
+      'Summarize the corrections updated before returning the application to the office...',
+    resubmitCorrectionBtn: 'Resubmit Corrected Application',
+    resubmitConfirmTitle: 'Resubmit Corrected Application?',
+    resubmitConfirmBody:
+      'Your updated application fields and uploaded documents will be locked again and routed back to the reviewing office without repeating payment.',
     fm02: {
       heading: 'FM02 — Personal Information',
       fullNameEn: 'Full Name (as on Passport — English)',
@@ -356,6 +383,8 @@ export const en = {
         DOC_JOB_OFFER: 'Serbia Employment Offer / Contract',
         DOC_POLICE_CLEARANCE: 'Police Clearance Certificate',
         DOC_TRADE_CERT: 'Trade / Skill Certificate',
+        DOC_POA: 'Power of Attorney / Authorization (Conditional)',
+        DOC_SUPPORTING: 'Additional Supporting Evidence (Optional)',
       },
       uploadBtn: 'Select File',
       maxSizeHint: 'PDF, JPG, or PNG · Max',
@@ -363,6 +392,7 @@ export const en = {
       previewTitle: 'Authorized Document Preview',
       previewProtectedNote:
         'Served via authorized Citizen document access endpoint. Direct storage bucket paths are protected.',
+      previewGrantExpires: 'Authorized preview valid until',
     },
     fm07: {
       heading: 'FM07 — Final Review & Applicant Declaration',
@@ -383,8 +413,8 @@ export const en = {
     simulationBanner:
       'SIMULATED PAYMENT ENVIRONMENT — Amounts are server-calculated. Do not enter real bank card numbers or financial credentials.',
     summaryHeading: 'Server-Calculated Fee Summary',
-    serviceFee: 'Platform Intake & Coordination Fee',
-    verificationFee: 'Dual-Office Verification Processing Fee',
+    serviceFee: 'Platform Intake & Service Fee',
+    verificationFee: 'Synthetic Processing Tax (Demo)',
     totalAmount: 'Total Payable Amount',
     orderRef: 'Payment Order Reference',
     expiresAt: 'Order Expires',
@@ -413,6 +443,7 @@ export const en = {
     goToPayment: 'Complete Simulated Payment',
     viewReceipt: 'View Payment Receipt',
     respondEvidence: 'Respond to Evidence Request',
+    correctReopened: 'Edit & Resubmit Correction',
     viewReport: 'View Verification Report',
     resumeDraft: 'Resume Draft',
     officeLabels: {
@@ -516,6 +547,7 @@ export const en = {
     passwordMin8: 'New password must be at least 8 characters.',
     passwordMismatch: 'Password confirmation does not match.',
     recoveryCodeFormat: 'Enter the 6-digit numeric recovery code.',
+    otpFormat: 'Enter the 6-digit numeric verification code.',
   },
 } as const;
 

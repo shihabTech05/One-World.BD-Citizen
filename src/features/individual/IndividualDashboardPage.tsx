@@ -93,7 +93,8 @@ export function IndividualDashboardPage() {
         const hasPrimaryAction =
           row.status === 'DRAFT' ||
           row.status === 'SUBMITTED_PENDING_PAYMENT' ||
-          row.status === 'EVIDENCE_REQUESTED';
+          row.status === 'EVIDENCE_REQUESTED' ||
+          row.status === 'REOPENED_FOR_CORRECTION';
         return (
           <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
             {row.status === 'DRAFT' ? (
@@ -113,6 +114,16 @@ export function IndividualDashboardPage() {
                 onClick={() => navigate(`/portal/applications/${row.applicationId}/payment`)}
               >
                 {dict.tracking.goToPayment}
+              </Button>
+            ) : row.status === 'REOPENED_FOR_CORRECTION' ? (
+              <Button
+                size="small"
+                color="warning"
+                variant="contained"
+                sx={{ whiteSpace: 'nowrap' }}
+                onClick={() => navigate(`/portal/applications/${row.applicationId}/edit`)}
+              >
+                {dict.tracking.correctReopened}
               </Button>
             ) : row.status === 'EVIDENCE_REQUESTED' ? (
               <Button
@@ -169,26 +180,38 @@ export function IndividualDashboardPage() {
         />
       ) : (
         <Stack spacing={3.5}>
-          {summary && summary.evidenceRequiredCount > 0 && (
-            <Alert
-              severity="warning"
-              action={
-                <Button
-                  size="small"
-                  color="inherit"
-                  endIcon={<ArrowForwardIcon />}
-                  onClick={() => {
-                    const target = applications.find((a) => a.status === 'EVIDENCE_REQUESTED');
-                    if (target) navigate(`/portal/applications/${target.applicationId}/evidence`);
-                  }}
-                >
-                  {dict.tracking.respondEvidence}
-                </Button>
-              }
-            >
-              {dict.dashboard.actionRequiredBanner}
-            </Alert>
-          )}
+          {summary && summary.evidenceRequiredCount > 0 && (() => {
+            const evidenceTarget = applications.find((a) => a.status === 'EVIDENCE_REQUESTED');
+            const reopenTarget = applications.find((a) => a.status === 'REOPENED_FOR_CORRECTION');
+            const target = evidenceTarget ?? reopenTarget;
+            return (
+              <Alert
+                severity="warning"
+                action={
+                  target && (
+                    <Button
+                      size="small"
+                      color="inherit"
+                      endIcon={<ArrowForwardIcon />}
+                      onClick={() =>
+                        navigate(
+                          target.status === 'REOPENED_FOR_CORRECTION'
+                            ? `/portal/applications/${target.applicationId}/edit`
+                            : `/portal/applications/${target.applicationId}/evidence`
+                        )
+                      }
+                    >
+                      {target.status === 'REOPENED_FOR_CORRECTION'
+                        ? dict.tracking.correctReopened
+                        : dict.tracking.respondEvidence}
+                    </Button>
+                  )
+                }
+              >
+                {dict.dashboard.actionRequiredBanner}
+              </Alert>
+            );
+          })()}
 
           {summary && (
             <Grid container spacing={2.25}>
@@ -232,6 +255,7 @@ export function IndividualDashboardPage() {
                 { value: 'SUBMITTED_PENDING_PAYMENT', label: dict.status.SUBMITTED_PENDING_PAYMENT },
                 { value: 'BD_OFFICE_INTAKE', label: dict.status.BD_OFFICE_INTAKE },
                 { value: 'EVIDENCE_REQUESTED', label: dict.status.EVIDENCE_REQUESTED },
+                { value: 'REOPENED_FOR_CORRECTION', label: dict.status.REOPENED_FOR_CORRECTION },
                 { value: 'SERBIA_OFFICE_PROCESSING', label: dict.status.SERBIA_OFFICE_PROCESSING },
                 { value: 'REPORT_RELEASED', label: dict.status.REPORT_RELEASED },
               ]}
@@ -257,16 +281,25 @@ export function IndividualDashboardPage() {
                     <StatusChip status={row.paymentStatus} />
                     <Button
                       size="small"
-                      variant="outlined"
+                      variant={row.status === 'REOPENED_FOR_CORRECTION' ? 'contained' : 'outlined'}
+                      color={row.status === 'REOPENED_FOR_CORRECTION' ? 'warning' : 'primary'}
                       onClick={() =>
                         navigate(
-                          row.status === 'DRAFT'
+                          row.status === 'DRAFT' || row.status === 'REOPENED_FOR_CORRECTION'
                             ? `/portal/applications/${row.applicationId}/edit`
-                            : `/portal/applications/${row.applicationId}`
+                            : row.status === 'EVIDENCE_REQUESTED'
+                              ? `/portal/applications/${row.applicationId}/evidence`
+                              : `/portal/applications/${row.applicationId}`
                         )
                       }
                     >
-                      {row.status === 'DRAFT' ? dict.tracking.resumeDraft : dict.common.view}
+                      {row.status === 'DRAFT'
+                        ? dict.tracking.resumeDraft
+                        : row.status === 'REOPENED_FOR_CORRECTION'
+                          ? dict.tracking.correctReopened
+                          : row.status === 'EVIDENCE_REQUESTED'
+                            ? dict.tracking.respondEvidence
+                            : dict.common.view}
                     </Button>
                   </Stack>
                 </Stack>

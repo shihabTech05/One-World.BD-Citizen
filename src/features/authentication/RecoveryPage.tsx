@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -11,7 +11,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
@@ -29,18 +29,48 @@ function formatCountdown(seconds: number): string {
 
 export function RecoveryPage() {
   const { dict } = useLocalization();
-  const [step, setStep] = useState<'REQUEST' | 'CONFIRM' | 'COMPLETED'>('REQUEST');
-  const [identifier, setIdentifier] = useState('');
-  const [recoveryToken, setRecoveryToken] = useState('');
-  const [expiresAt, setExpiresAt] = useState('');
-  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [searchParams] = useSearchParams();
+
+  const urlErrorParam = (searchParams.get('error') ?? searchParams.get('status') ?? '').toLowerCase();
+  const urlExpiredFlag = searchParams.get('expired') === '1' || urlErrorParam === 'expired';
+  const urlInvalidFlag = urlErrorParam === 'invalid';
+  const urlToken = searchParams.get('token')?.trim() ?? '';
+  const urlIdentifier = searchParams.get('identifier')?.trim() ?? '';
+  const urlExpiresAt = searchParams.get('expiresAt')?.trim() ?? '';
+  const urlExpiresMs = urlExpiresAt ? Date.parse(urlExpiresAt) : Number.NaN;
+  const urlTokenAlreadyExpired = Boolean(
+    urlToken && !Number.isNaN(urlExpiresMs) && urlExpiresMs <= Date.now()
+  );
+
+  const initialStep: 'REQUEST' | 'CONFIRM' =
+    urlToken && !urlExpiredFlag && !urlInvalidFlag && !urlTokenAlreadyExpired
+      ? 'CONFIRM'
+      : 'REQUEST';
+
+  const [step, setStep] = useState<'REQUEST' | 'CONFIRM' | 'COMPLETED'>(initialStep);
+  const [identifier, setIdentifier] = useState(urlIdentifier);
+  const [recoveryToken, setRecoveryToken] = useState(initialStep === 'CONFIRM' ? urlToken : '');
+  const [expiresAt, setExpiresAt] = useState(
+    initialStep === 'CONFIRM'
+      ? urlExpiresAt || new Date(Date.now() + 10 * 60 * 1000).toISOString()
+      : ''
+  );
+  const [secondsLeft, setSecondsLeft] = useState(initialStep === 'CONFIRM' ? 600 : 0);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [devOtpHint, setDevOtpHint] = useState<string | undefined>();
   const [recoveryCode, setRecoveryCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    urlExpiredFlag || urlTokenAlreadyExpired
+      ? dict.auth.recoveryLinkExpiredNotice
+      : urlInvalidFlag
+        ? dict.auth.recoveryNeutralError
+        : null
+  );
+
+  const confirmIdempotencyRef = useRef<string | null>(null);
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
@@ -59,12 +89,17 @@ export function RecoveryPage() {
     return () => window.clearInterval(timer);
   }, [step, expiresAt]);
 
+  const isChallengeExpired = step === 'CONFIRM' && Boolean(expiresAt) && secondsLeft <= 0;
+
   const requestChallenge = async (targetIdentifier: string) => {
     const res = await citizenApi.requestRecovery({ identifier: targetIdentifier });
     setRecoveryToken(res.recoveryToken);
     setExpiresAt(res.expiresAt);
+    const initialRemaining = Math.max(0, Math.floor((Date.parse(res.expiresAt) - Date.now()) / 1000));
+    setSecondsLeft(initialRemaining);
     setResendCooldown(res.cooldownSeconds || 30);
     setDevOtpHint(appConfig.useDevSandbox ? res.devRecoveryOtpHint : undefined);
+    confirmIdempotencyRef.current = null;
     setStep('CONFIRM');
   };
 
@@ -130,17 +165,29 @@ export function RecoveryPage() {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (recoveryCode.trim().length !== 6) {
+    if (isChallengeExpired) {
+      setErrorMessage(dict.auth.recoveryExpiredWarning);
+      return;
+    }
+    if (!isValidLoginIdentifier(identifier)) {
+      setErrorMessage(dict.validation.loginIdentifier);
+      return;
+    }
+    if (!/^\d{6}$/.test(recoveryCode.trim())) {
       setErrorMessage(dict.validation.recoveryCodeFormat);
       return;
     }
-    if (newPassword.trim().length < 8) {
+    if (newPassword.length < 8) {
       setErrorMessage(dict.validation.passwordMin8);
       return;
     }
     if (newPassword !== confirmPassword) {
       setErrorMessage(dict.validation.passwordMismatch);
       return;
+    }
+
+    if (!confirmIdempotencyRef.current) {
+      confirmIdempotencyRef.current = createIdempotencyKey('recovery-confirm');
     }
 
     setSubmitting(true);
@@ -152,8 +199,9 @@ export function RecoveryPage() {
           recoveryCode: recoveryCode.trim(),
           newPassword,
         },
-        createIdempotencyKey('recovery-confirm')
+        confirmIdempotencyRef.current
       );
+      confirmIdempotencyRef.current = null;
       setStep('COMPLETED');
     } catch (err) {
       if (
@@ -206,14 +254,18 @@ export function RecoveryPage() {
           ) : step === 'CONFIRM' ? (
             <Box component="form" onSubmit={handleConfirmSubmit} noValidate>
               <Stack spacing={2.25}>
-                <Alert severity="info">
-                  <Typography variant="body2">{dict.auth.recoveryNeutralNotice}</Typography>
-                  <Typography variant="caption" sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}>
-                    {dict.auth.recoveryExpiresIn}: {formatCountdown(secondsLeft)}
-                  </Typography>
-                </Alert>
+                {isChallengeExpired ? (
+                  <Alert severity="warning">{dict.auth.recoveryExpiredWarning}</Alert>
+                ) : (
+                  <Alert severity="info">
+                    <Typography variant="body2">{dict.auth.recoveryNeutralNotice}</Typography>
+                    <Typography variant="caption" sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}>
+                      {dict.auth.recoveryExpiresIn}: {formatCountdown(secondsLeft)}
+                    </Typography>
+                  </Alert>
+                )}
 
-                {appConfig.useDevSandbox && devOtpHint && (
+                {appConfig.useDevSandbox && devOtpHint && !isChallengeExpired && (
                   <Alert severity="info">
                     Dev Sandbox Recovery Code: <strong>{devOtpHint}</strong>
                   </Alert>
@@ -221,13 +273,29 @@ export function RecoveryPage() {
 
                 {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 
+                {!identifier && (
+                  <TextField
+                    id="recovery-confirm-identifier"
+                    label={dict.auth.loginIdentifierLabel}
+                    required
+                    value={identifier}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                      confirmIdempotencyRef.current = null;
+                    }}
+                  />
+                )}
+
                 <TextField
                   id="recovery-code"
                   label={dict.auth.recoveryCodeLabel}
                   required
                   value={recoveryCode}
                   slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
-                  onChange={(e) => setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onChange={(e) => {
+                    setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    confirmIdempotencyRef.current = null;
+                  }}
                 />
                 <TextField
                   id="recovery-new-password"
@@ -236,7 +304,10 @@ export function RecoveryPage() {
                   autoComplete="new-password"
                   required
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    confirmIdempotencyRef.current = null;
+                  }}
                 />
                 <TextField
                   id="recovery-confirm-password"
@@ -245,14 +316,17 @@ export function RecoveryPage() {
                   autoComplete="new-password"
                   required
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    confirmIdempotencyRef.current = null;
+                  }}
                 />
 
                 <Button
                   type="submit"
                   variant="contained"
                   size="large"
-                  disabled={submitting || apiMisconfigured}
+                  disabled={submitting || apiMisconfigured || isChallengeExpired}
                 >
                   {submitting ? dict.common.loading : dict.auth.recoveryConfirmBtn}
                 </Button>
@@ -260,10 +334,10 @@ export function RecoveryPage() {
                 <Button
                   type="button"
                   variant="outlined"
-                  disabled={submitting || resendCooldown > 0 || apiMisconfigured}
+                  disabled={submitting || (resendCooldown > 0 && !isChallengeExpired) || apiMisconfigured}
                   onClick={handleResendChallenge}
                 >
-                  {resendCooldown > 0
+                  {resendCooldown > 0 && !isChallengeExpired
                     ? `${dict.auth.resendOtpWait} ${resendCooldown}s`
                     : dict.auth.recoveryResendBtn}
                 </Button>
@@ -275,6 +349,7 @@ export function RecoveryPage() {
                     setStep('REQUEST');
                     setErrorMessage(null);
                     setRecoveryCode('');
+                    confirmIdempotencyRef.current = null;
                   }}
                 >
                   {dict.common.back}
@@ -314,3 +389,4 @@ export function RecoveryPage() {
     </Container>
   );
 }
+

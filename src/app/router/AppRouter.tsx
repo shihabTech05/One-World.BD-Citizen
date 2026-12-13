@@ -5,9 +5,14 @@ import { useAuth } from '../providers/AuthProvider';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { PortalLayout } from '../layouts/PortalLayout';
 import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
-import type { AccountType } from '../../api/contracts/types';
+import type { AccountType, CitizenPermission } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
-import { getDefaultPortalHome, sanitizeInternalRedirect } from '../configuration/sessionRules';
+import {
+  getDefaultPortalHome,
+  hasAccountPermission,
+  resolvePostAuthDestination,
+  sanitizeInternalRedirect,
+} from '../configuration/sessionRules';
 
 // Route-level lazy loading
 const PublicHomePage = lazy(() =>
@@ -103,9 +108,11 @@ function RestoreFailedFallback({ onRetry }: { onRetry: () => void }) {
 
 function RequireAuth({
   allowedAccountType,
+  requiredPermission,
   children,
 }: {
   allowedAccountType?: AccountType;
+  requiredPermission?: CitizenPermission;
   children: React.ReactNode;
 }) {
   const {
@@ -142,8 +149,25 @@ function RequireAuth({
       />
     );
   }
+  if (!hasAccountPermission(user, 'CITIZEN_PORTAL_ACCESS')) {
+    return <Navigate to="/" replace />;
+  }
   if (allowedAccountType && user.accountType !== allowedAccountType) {
     return <Navigate to={getDefaultPortalHome(user)} replace />;
+  }
+  if (requiredPermission && !hasAccountPermission(user, requiredPermission)) {
+    return <Navigate to={getDefaultPortalHome(user)} replace />;
+  }
+  return <>{children}</>;
+}
+
+function RedirectAuthenticated({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isRestoringSession, user } = useAuth();
+  const location = useLocation();
+
+  if (!isRestoringSession && isAuthenticated && user) {
+    const requestedFrom = (location.state as { from?: string } | null)?.from;
+    return <Navigate to={resolvePostAuthDestination(user, requestedFrom)} replace />;
   }
   return <>{children}</>;
 }
@@ -166,8 +190,22 @@ export function AppRouter() {
             <Route path="/" element={<PublicHomePage />} />
             <Route path="/wellbeing" element={<WellbeingPage />} />
             <Route path="/guidance" element={<WellbeingPage />} />
-            <Route path="/auth/login" element={<LoginPage />} />
-            <Route path="/auth/register" element={<RegisterPage />} />
+            <Route
+              path="/auth/login"
+              element={
+                <RedirectAuthenticated>
+                  <LoginPage />
+                </RedirectAuthenticated>
+              }
+            />
+            <Route
+              path="/auth/register"
+              element={
+                <RedirectAuthenticated>
+                  <RegisterPage />
+                </RedirectAuthenticated>
+              }
+            />
             <Route path="/auth/recovery" element={<RecoveryPage />} />
             <Route path="/auth/activate" element={<ActivateClaimPage />} />
           </Route>
@@ -201,7 +239,7 @@ export function AppRouter() {
             <Route
               path="company/roster"
               element={
-                <RequireAuth allowedAccountType="COMPANY">
+                <RequireAuth allowedAccountType="COMPANY" requiredPermission="MANAGE_COMPANY_ROSTER">
                   <CompanyRosterPage />
                 </RequireAuth>
               }
@@ -212,7 +250,14 @@ export function AppRouter() {
             <Route path="applications/:applicationId" element={<ApplicationDetailPage />} />
             <Route path="applications/:applicationId/payment" element={<PaymentPage />} />
             <Route path="applications/:applicationId/evidence" element={<EvidenceResponsePage />} />
-            <Route path="reports" element={<ReportsPage />} />
+            <Route
+              path="reports"
+              element={
+                <RequireAuth requiredPermission="VIEW_VERIFICATION_REPORTS">
+                  <ReportsPage />
+                </RequireAuth>
+              }
+            />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="profile" element={<ProfilePage />} />
           </Route>

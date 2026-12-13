@@ -25,8 +25,8 @@ export function PaymentSummaryCard({
   order?: PaymentOrder;
 }) {
   const { dict, language } = useLocalization();
-  const serviceFee = order?.serviceFeeBdt ?? 3500;
-  const verificationFee = order?.verificationFeeBdt ?? 5000;
+  const serviceFee = order?.serviceFeeBdt ?? 1000;
+  const verificationFee = order?.taxBdt ?? order?.verificationFeeBdt ?? 100;
   const totalAmount = order?.amountBdt ?? serviceFee + verificationFee;
 
   return (

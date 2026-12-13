@@ -115,6 +115,26 @@ export function CompanyDashboardPage() {
               {dict.tracking.goToPayment}
             </Button>
           )}
+          {row.status === 'REOPENED_FOR_CORRECTION' && (
+            <Button
+              size="small"
+              color="warning"
+              variant="contained"
+              onClick={() => navigate(`/portal/applications/${row.applicationId}/edit`)}
+            >
+              {dict.tracking.correctReopened}
+            </Button>
+          )}
+          {row.status === 'EVIDENCE_REQUESTED' && (
+            <Button
+              size="small"
+              color="error"
+              variant="contained"
+              onClick={() => navigate(`/portal/applications/${row.applicationId}/evidence`)}
+            >
+              {dict.tracking.respondEvidence}
+            </Button>
+          )}
           <Button
             size="small"
             variant="outlined"
@@ -203,6 +223,8 @@ export function CompanyDashboardPage() {
                 { value: 'SUBMITTED_PENDING_PAYMENT', label: dict.status.SUBMITTED_PENDING_PAYMENT },
                 { value: 'PAID_PENDING_ACTIVATION', label: dict.status.PAID_PENDING_ACTIVATION },
                 { value: 'BD_OFFICE_INTAKE', label: dict.status.BD_OFFICE_INTAKE },
+                { value: 'EVIDENCE_REQUESTED', label: dict.status.EVIDENCE_REQUESTED },
+                { value: 'REOPENED_FOR_CORRECTION', label: dict.status.REOPENED_FOR_CORRECTION },
                 { value: 'SERBIA_OFFICE_PROCESSING', label: dict.status.SERBIA_OFFICE_PROCESSING },
                 { value: 'REPORT_RELEASED', label: dict.status.REPORT_RELEASED },
               ]}

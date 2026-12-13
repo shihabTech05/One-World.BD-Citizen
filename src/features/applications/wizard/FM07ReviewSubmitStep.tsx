@@ -61,9 +61,12 @@ export function FM07ReviewSubmitStep({
     const f = dataset.districts.find((d) => d.code === code);
     return f ? (language === 'bn' ? f.nameBn : f.nameEn) : code;
   };
-  const getUpz = (code: string) => {
-    const f = dataset.upazilas.find((u) => u.code === code);
-    return f ? (language === 'bn' ? f.nameBn : f.nameEn) : code;
+  const getNationality = (codeOrLabel: string) => {
+    const normalized = codeOrLabel === 'Bangladeshi' ? 'BD' : codeOrLabel;
+    const f = dataset.nationalities?.find(
+      (n) => n.code === normalized || n.labelEn === codeOrLabel
+    );
+    return f ? (language === 'bn' ? f.labelBn : f.labelEn) : codeOrLabel;
   };
   const getTrade = (code: string) => {
     const f = dataset.trades.find((tr) => tr.code === code);
@@ -109,6 +112,10 @@ export function FM07ReviewSubmitStep({
           <ReviewRow label={dict.wizard.fm02.fatherName} value={formData.fm02.fm02_father_name} />
           <ReviewRow label={dict.wizard.fm02.motherName} value={formData.fm02.fm02_mother_name} />
           <ReviewRow label={dict.wizard.fm02.dob} value={formData.fm02.fm02_date_of_birth} />
+          <ReviewRow
+            label={dict.wizard.fm02.nationality}
+            value={getNationality(formData.fm02.fm02_nationality)}
+          />
           <ReviewRow label={dict.wizard.fm02.nidNumber} value={formData.fm02.fm02_nid_number} />
         </Grid>
       </Box>
@@ -152,7 +159,6 @@ export function FM07ReviewSubmitStep({
             label={dict.wizard.fm04.presentHeading}
             value={[
               formData.fm04.fm04_present_address_line,
-              getUpz(formData.fm04.fm04_present_upazila),
               getDis(formData.fm04.fm04_present_district),
               getDiv(formData.fm04.fm04_present_division),
               formData.fm04.fm04_present_postal_code,

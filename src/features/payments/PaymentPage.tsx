@@ -38,6 +38,12 @@ export function PaymentPage() {
     enabled: Boolean(accessToken && applicationId),
   });
 
+  const receiptQuery = useQuery({
+    queryKey: ['payment-receipt', applicationId],
+    queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal),
+    enabled: Boolean(accessToken && applicationId && appQuery.data?.paymentStatus === 'PAID'),
+  });
+
   const createOrderMutation = useMutation({
     mutationFn: () =>
       citizenApi.createPaymentOrder(
@@ -69,6 +75,7 @@ export function PaymentPage() {
     onSuccess: (updated) => {
       setActionError(null);
       queryClient.setQueryData(['application-detail', applicationId], updated);
+      queryClient.invalidateQueries({ queryKey: ['payment-receipt', applicationId] });
       queryClient.invalidateQueries({ queryKey: ['applications'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -92,7 +99,8 @@ export function PaymentPage() {
   }
 
   const app = appQuery.data;
-  const isPaid = app.paymentStatus === 'PAID' && Boolean(app.payment);
+  const resolvedPayment = receiptQuery.data ?? app.payment;
+  const isPaid = app.paymentStatus === 'PAID' && Boolean(resolvedPayment);
   const canCreateNewOrder =
     app.status === 'SUBMITTED_PENDING_PAYMENT' &&
     (!app.payment ||
@@ -134,13 +142,13 @@ export function PaymentPage() {
 
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 5 }}>
-          <PaymentSummaryCard application={app} order={app.payment} />
+          <PaymentSummaryCard application={app} order={resolvedPayment} />
         </Grid>
 
         <Grid size={{ xs: 12, md: 7 }}>
-          {isPaid && app.payment ? (
+          {isPaid && resolvedPayment ? (
             <Stack spacing={2.5}>
-              <ReceiptViewer application={app} payment={app.payment} />
+              <ReceiptViewer application={app} payment={resolvedPayment} />
               {app.status === 'PAID_PENDING_ACTIVATION' && (
                 <Alert severity="info">{dict.payment.activateHint}</Alert>
               )}

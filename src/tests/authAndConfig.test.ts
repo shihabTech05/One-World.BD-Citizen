@@ -6,16 +6,24 @@ import {
   CITIZEN_API_OPERATIONS,
   getOperationContract,
 } from '../api/contracts/operations';
+import { B01_ACCEPTANCE_MATRIX } from '../api/contracts/acceptanceMatrix';
 import {
   ApiClientError,
+  buildContractRequestHeaders,
   detectSessionInvalidationFromError,
   executeRemoteHttpRequest,
   normalizeApiErrorEnvelope,
   unwrapApiResponseEnvelope,
 } from '../api/client/httpClient';
+import { mapSupabaseUserToCitizenProfile } from '../api/client/managedAuthClient';
 import { devSandboxServer } from '../api/devSandbox/sandboxServer';
-import { evaluateApiConfiguration, validateConfiguredApiUrl } from '../app/configuration/env';
 import {
+  evaluateApiConfiguration,
+  validateConfiguredApiUrl,
+  validateSupabaseAnonKey,
+} from '../app/configuration/env';
+import {
+  hasAccountPermission,
   isAuthFailureError,
   isPortalPathAllowedForUser,
   isRecoverableNetworkError,
@@ -27,32 +35,53 @@ import {
 import { en } from '../localization/en';
 import { bn } from '../localization/bn';
 
-test('CIT-01: Centralized operation registry has all 35 unique operations and individual handoff records', () => {
+test('CIT-01: Centralized operation registry has all 36 unique reconciled operations and individual handoff records', () => {
   const entries = Object.values(CITIZEN_API_OPERATIONS);
-  assert.equal(entries.length, 35);
+  assert.equal(entries.length, 36);
   const ids = entries.map((entry) => entry.operationId);
-  assert.equal(new Set(ids).size, 35);
-  assert.equal(ALL_BACKEND_HANDOFF_GAPS.length, 35);
-  assert.equal(B01_BACKEND_HANDOFF_GAPS.length, 10);
+  assert.equal(new Set(ids).size, 36);
+  assert.equal(ALL_BACKEND_HANDOFF_GAPS.length, 36);
+  assert.equal(B01_BACKEND_HANDOFF_GAPS.length, 11);
+  assert.equal(B01_ACCEPTANCE_MATRIX.length, 6);
 
   for (const entry of entries) {
     assert.ok(entry.authoritativeRef.length > 0);
+    assert.ok(entry.ledgerOperationId.length > 0);
+    assert.ok(entry.handoffStatus.length > 0);
     assert.ok(entry.contractGroup === 'A01-A86' || entry.contractGroup === 'OW13');
-    assert.ok(entry.path.startsWith('/api/v1/'));
+    assert.ok(entry.path.startsWith('/'));
+    assert.equal(entry.path.startsWith('/api/v1/'), false, `Assumed /api/v1/ route should be reconciled: ${entry.operationId}`);
+    assert.ok(Array.isArray(entry.requiredPermissions));
   }
 
   for (const gap of ALL_BACKEND_HANDOFF_GAPS) {
     assert.ok(gap.operationId.startsWith('OW_CIT_'));
-    assert.ok(gap.expectedContract.includes('/api/v1/'));
-    assert.ok(gap.requiredBackendAction.includes('VITE_API_BASE_URL'));
+    assert.ok(gap.observedFailure.length > 0);
+    assert.ok(
+      gap.requiredBackendAction.includes('VITE_API_BASE_URL') ||
+        gap.requiredBackendAction.includes('VITE_SUPABASE_ANON_KEY')
+    );
   }
 
+  // Verified live public paths and Supabase Managed Auth paths
+  assert.equal(getOperationContract('PUBLIC_GET_WELLBEING_CONTENT').authoritativePath, '/help');
+  assert.equal(getOperationContract('REF_GET_DATASETS').authoritativePath, '/reference/options');
+  assert.equal(getOperationContract('AUTH_LOGIN').transport, 'SUPABASE_MANAGED_AUTH');
+  assert.equal(getOperationContract('AUTH_LOGIN').authoritativePath, '/auth/v1/token?grant_type=password');
+  assert.equal(getOperationContract('AUTH_REGISTER').authoritativePath, '/auth/v1/signup');
+  assert.equal(getOperationContract('AUTH_VERIFY_CONTACT').authoritativePath, '/auth/v1/verify');
+  assert.equal(getOperationContract('AUTH_REQUEST_RECOVERY').ledgerOperationId, 'A74');
   assert.equal(getOperationContract('AUTH_CONFIRM_RECOVERY').operationId, 'OW_CIT_AUTH_007');
+  assert.equal(getOperationContract('AUTH_CONFIRM_RECOVERY').ledgerOperationId, 'A74');
   assert.equal(getOperationContract('AUTH_RESEND_VERIFICATION').operationId, 'OW_CIT_AUTH_008');
   assert.equal(getOperationContract('AUTH_REFRESH_SESSION').operationId, 'OW_CIT_AUTH_009');
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').ledgerOperationId, 'A19');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').operationId, 'OW_CIT_CLAIM_002');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').ledgerOperationId, 'A18');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').handoffStatus, 'CONTRACT_MISMATCH_IN_CANDIDATE');
 });
 
-test('CIT-06: Production API configuration forbids sandbox fallback and validates URLs strictly', () => {
+test('CIT-06: Production API & Managed Auth config forbids sandbox fallback, rejects service_role keys, and sets CORS-safe credentials', () => {
   const missingProd = evaluateApiConfiguration({
     PROD: true,
     VITE_API_BASE_URL: '',
@@ -76,6 +105,41 @@ test('CIT-06: Production API configuration forbids sandbox fallback and validate
   const queryUrl = validateConfiguredApiUrl('https://api.oneworldbd.example?token=123', true);
   assert.ok(queryUrl.issue);
 
+  // Reject service-role JWT or sb_secret_ keys strictly
+  const fakeServiceRoleJwt =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.' +
+    Buffer.from(JSON.stringify({ role: 'service_role', iss: 'supabase' })).toString('base64url') +
+    '.sig';
+  assert.ok(validateSupabaseAnonKey(fakeServiceRoleJwt).issue);
+  assert.ok(validateSupabaseAnonKey('sb_secret_123456').issue);
+
+  const rejectedServiceRoleConfig = evaluateApiConfiguration({
+    PROD: true,
+    VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co',
+    VITE_SUPABASE_ANON_KEY: fakeServiceRoleJwt,
+  });
+  assert.equal(rejectedServiceRoleConfig.configurationStatus, 'INVALID_API_URL');
+  assert.equal(rejectedServiceRoleConfig.managedAuthReady, false);
+
+  const fakeAnonJwt =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.' +
+    Buffer.from(JSON.stringify({ role: 'anon', iss: 'supabase' })).toString('base64url') +
+    '.sig';
+  const validSupabaseProd = evaluateApiConfiguration({
+    PROD: true,
+    VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api/',
+    VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/',
+    VITE_SUPABASE_ANON_KEY: fakeAnonJwt,
+  });
+  assert.equal(validSupabaseProd.useDevSandbox, false);
+  assert.equal(validSupabaseProd.configurationStatus, 'CONFIGURED_REMOTE');
+  assert.equal(validSupabaseProd.managedAuthReady, true);
+  assert.equal(validSupabaseProd.credentialsMode, 'omit');
+  assert.equal(
+    validSupabaseProd.apiBaseUrl,
+    'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+  );
+
   const validProd = evaluateApiConfiguration({
     PROD: true,
     VITE_API_BASE_URL: 'https://api.oneworldbd.example/',
@@ -89,7 +153,7 @@ test('CIT-06: Production API configuration forbids sandbox fallback and validate
   assert.equal(devDefault.configurationStatus, 'DEV_SANDBOX');
 });
 
-test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, and expiry checks', () => {
+test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, managed profile mapping, and expiry checks', () => {
   assert.equal(isValidLoginIdentifier('ariful.islam@example.test'), true);
   assert.equal(isValidLoginIdentifier('01711000101'), true);
   assert.equal(isValidLoginIdentifier('+8801711000101'), true);
@@ -117,6 +181,18 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, a
   assert.equal(isSessionExpired(new Date(Date.now() - 1000).toISOString()), true);
   assert.equal(isSessionExpired('invalid-date'), true);
 
+  const mappedCompany = mapSupabaseUserToCitizenProfile({
+    id: 'sb-user-comp-1',
+    email: 'rep@dhakatalent.example',
+    email_confirmed_at: '2026-12-12T00:00:00Z',
+    app_metadata: { account_type: 'COMPANY', company_id: 'comp-99' },
+    user_metadata: { fullNameEn: 'Farhana Akter', companyName: 'Dhaka Talent Global' },
+  });
+  assert.equal(mappedCompany.accountType, 'COMPANY');
+  assert.equal(mappedCompany.companyId, 'comp-99');
+  assert.equal(mappedCompany.accountActivated, true);
+  assert.equal(hasAccountPermission(mappedCompany, 'MANAGE_COMPANY_ROSTER'), true);
+
   const networkErr = new ApiClientError({
     code: 'NETWORK_ERROR',
     message: 'Offline',
@@ -133,9 +209,26 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, a
   assert.equal(isRecoverableNetworkError(unauthErr), false);
   assert.deepEqual(isAuthFailureError(unauthErr), { invalidated: true, reason: 'EXPIRED' });
   assert.deepEqual(isAuthFailureError(networkErr), { invalidated: false, reason: null });
+
+  const candidateUnauthErr = new ApiClientError({
+    code: 'UNAUTHENTICATED',
+    message: 'UNAUTHENTICATED',
+    operationId: 'OW_CIT_AUTH_005',
+    statusCode: 401,
+  });
+  assert.deepEqual(isAuthFailureError(candidateUnauthErr), { invalidated: true, reason: 'EXPIRED' });
+
+  const restrictedInd = {
+    accountType: 'INDIVIDUAL' as const,
+    permissions: ['CITIZEN_PORTAL_ACCESS', 'MANAGE_INDIVIDUAL_APPLICATIONS'] as const,
+  };
+  assert.equal(hasAccountPermission(restrictedInd, 'MANAGE_INDIVIDUAL_APPLICATIONS'), true);
+  assert.equal(hasAccountPermission(restrictedInd, 'VIEW_VERIFICATION_REPORTS'), false);
+  assert.equal(isPortalPathAllowedForUser(restrictedInd, '/portal/reports'), false);
+  assert.equal(resolvePostAuthDestination(restrictedInd, '/portal/reports'), '/portal/individual');
 });
 
-test('CIT-02: HTTP client normalizes error envelopes, unwraps data envelopes, and preserves AbortError', async () => {
+test('CIT-02: HTTP client normalizes live contractVersion 1.1 envelopes, CORS headers, data unwrapping, and AbortError', async () => {
   const normalized = normalizeApiErrorEnvelope(
     {
       error: {
@@ -170,6 +263,71 @@ test('CIT-02: HTTP client normalizes error envelopes, unwraps data envelopes, an
     unwrapApiResponseEnvelope<{ id: string }>({ data: { id: 'ok' }, requestId: 'r1' }),
     { id: 'ok' }
   );
+
+  // Live v3 public-validation error envelope (VALIDATION_FAILED, messageKey, contractVersion 1.1)
+  const liveValidationFailed = normalizeApiErrorEnvelope(
+    {
+      error: {
+        code: 'VALIDATION_FAILED',
+        messageKey: 'VALIDATION_FAILED',
+        fieldErrors: [{ field: 'locale', messageKey: 'validation.invalidLocale' }],
+        retryable: false,
+      },
+      meta: {
+        contractVersion: '1.1',
+        requestId: 'req-live-v3-99',
+        serverTime: '2026-12-13T16:23:19.684Z',
+      },
+    },
+    422,
+    'OW_CIT_PUBLIC_001'
+  );
+  assert.equal(liveValidationFailed.code, 'VALIDATION_ERROR');
+  assert.equal(liveValidationFailed.contractVersion, '1.1');
+  assert.equal(liveValidationFailed.serverTime, '2026-12-13T16:23:19.684Z');
+  assert.equal(liveValidationFailed.requestId, 'req-live-v3-99');
+  assert.equal(liveValidationFailed.retryable, false);
+  assert.deepEqual(liveValidationFailed.fieldErrors, { locale: 'validation.invalidLocale' });
+
+  // Supabase Auth error normalization (user_banned -> SESSION_REVOKED, email_not_confirmed -> CONTACT_VERIFICATION_REQUIRED)
+  const bannedErr = normalizeApiErrorEnvelope(
+    { error_code: 'user_banned', msg: 'User is banned' },
+    403,
+    'OW_CIT_AUTH_001'
+  );
+  assert.equal(bannedErr.code, 'SESSION_REVOKED');
+  const unconfirmedErr = normalizeApiErrorEnvelope(
+    { error_code: 'email_not_confirmed', msg: 'Email not confirmed' },
+    400,
+    'OW_CIT_AUTH_001'
+  );
+  assert.equal(unconfirmedErr.code, 'CONTACT_VERIFICATION_REQUIRED');
+
+  const candidateAuthEnvelope = normalizeApiErrorEnvelope(
+    { error: { code: 'UNAUTHENTICATED' } },
+    401,
+    'OW_CIT_APP_001'
+  );
+  assert.equal(candidateAuthEnvelope.code, 'UNAUTHENTICATED');
+  assert.equal(
+    detectSessionInvalidationFromError(CITIZEN_API_OPERATIONS.APP_LIST, candidateAuthEnvelope),
+    'EXPIRED'
+  );
+
+  // Supabase Edge Function CORS header compliance (only allowlisted headers emitted)
+  const supabaseHeaders = buildContractRequestHeaders({
+    contract: CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
+    baseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
+    hasBody: true,
+    accessToken: 'jwt-123',
+    idempotencyKey: 'idem-1',
+    supabaseAnonKey: 'anon-pub-key',
+  });
+  assert.equal(supabaseHeaders.Authorization, 'Bearer jwt-123');
+  assert.equal(supabaseHeaders.apikey, 'anon-pub-key');
+  assert.ok(supabaseHeaders['x-owbd-context']?.includes('idem-1'));
+  assert.equal(supabaseHeaders['X-Operation-Id'], undefined);
+  assert.equal(supabaseHeaders['X-Idempotency-Key'], undefined);
 
   // Unconfigured remote API fails safely without network call
   await assert.rejects(
@@ -338,6 +496,26 @@ test('CIT-03, CIT-04, CIT-05: Sandbox login by email/phone/clientRef, expiry, re
   );
   const reSignedIn = devSandboxServer.login('ariful.islam@example.test', 'RecoveredPass9!');
   assert.equal(reSignedIn.user.userId, 'usr-ind-001');
+
+  // A18 Claim activation notice recovery enforces anti-enumeration + idempotency
+  const claimRecKnown = devSandboxServer.recoverClaimActivation(
+    { clientReference: 'CLM-2026-9910', passportNumber: 'E07219482' },
+    'idem-claim-rec-1'
+  );
+  const claimRecUnknown = devSandboxServer.recoverClaimActivation(
+    { clientReference: 'CLM-UNKNOWN-9999' },
+    'idem-claim-rec-2'
+  );
+  assert.deepEqual(claimRecKnown, { accepted: true, cooldownSeconds: 30 });
+  assert.deepEqual(claimRecUnknown, { accepted: true, cooldownSeconds: 30 });
+  assert.deepEqual(
+    devSandboxServer.recoverClaimActivation({ clientReference: 'CLM-2026-9910' }, 'idem-claim-rec-1'),
+    claimRecKnown
+  );
+  assert.throws(
+    () => devSandboxServer.recoverClaimActivation({ clientReference: 'ab' }),
+    (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
+  );
 
   devSandboxServer.reset();
 });

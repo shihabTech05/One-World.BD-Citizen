@@ -27,7 +27,9 @@ export type DocumentSlotCode =
   | 'DOC_PHOTO'
   | 'DOC_JOB_OFFER'
   | 'DOC_POLICE_CLEARANCE'
-  | 'DOC_TRADE_CERT';
+  | 'DOC_TRADE_CERT'
+  | 'DOC_POA'
+  | 'DOC_SUPPORTING';
 
 export type DocumentUploadStatus =
   | 'MISSING'
@@ -53,8 +55,10 @@ export type CitizenPermission =
 export interface AuthSession {
   readonly sessionId: string;
   readonly accessToken: string;
+  readonly refreshToken?: string;
   readonly expiresAt: string;
   readonly restoredFromCookie?: boolean;
+  readonly authTransport?: 'MANAGED_SUPABASE' | 'REMOTE_GATEWAY' | 'DEV_SANDBOX';
   readonly user: AuthUserProfile;
 }
 
@@ -99,6 +103,16 @@ export interface AuthResendVerificationResponse {
   readonly sent: boolean;
   readonly cooldownSeconds: number;
   readonly devOtpHint?: string;
+}
+
+export interface AuthClaimRecoveryRequest {
+  readonly clientReference: string;
+  readonly passportNumber?: string;
+}
+
+export interface AuthClaimRecoveryResponse {
+  readonly accepted: boolean;
+  readonly cooldownSeconds: number;
 }
 
 export interface CompanyRosterCitizen {
@@ -239,6 +253,7 @@ export interface PaymentOrder {
   readonly amountBdt: number;
   readonly serviceFeeBdt: number;
   readonly verificationFeeBdt: number;
+  readonly taxBdt?: number;
   readonly currency: 'BDT';
   readonly status: PaymentStatus;
   readonly createdAt: string;
@@ -246,6 +261,26 @@ export interface PaymentOrder {
   readonly paidAt?: string;
   readonly receiptNumber?: string;
   readonly simulationNote?: string;
+}
+
+export interface AuthorizedDocumentPreview {
+  readonly documentId: string;
+  readonly applicationId: string;
+  readonly slotCode: DocumentSlotCode;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly version: number;
+  readonly status: DocumentUploadStatus;
+  readonly uploadedAt: string;
+  readonly previewSummary: string;
+  readonly grantExpiresAt: string;
+}
+
+export interface AuthorizedReportDownload {
+  readonly report: VerificationReport;
+  readonly grantExpiresAt: string;
+  readonly contentText: string;
 }
 
 export interface VerificationReport {
@@ -361,6 +396,7 @@ export interface ReferenceDataset {
   readonly divisions: readonly ReferenceGeoDivision[];
   readonly districts: readonly ReferenceGeoDistrict[];
   readonly upazilas: readonly ReferenceGeoUpazila[];
+  readonly nationalities?: readonly ReferenceOption[];
   readonly trades: readonly ReferenceOption[];
   readonly serbiaCities: readonly ReferenceOption[];
   readonly documentSlots: readonly DocumentSlotDefinition[];
@@ -380,6 +416,7 @@ export interface PublishedWellbeingArticle {
 
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
+  | 'UNAUTHENTICATED'
   | 'SESSION_EXPIRED'
   | 'SESSION_REVOKED'
   | 'CONTACT_VERIFICATION_REQUIRED'
@@ -392,6 +429,7 @@ export type ApiErrorCode =
   | 'DUPLICATE_APPLICATION'
   | 'VALIDATION_ERROR'
   | 'STATE_TRANSITION_DENIED'
+  | 'UNAVAILABLE'
   | 'BACKEND_UNCONFIGURED'
   | 'NETWORK_ERROR';
 
@@ -402,5 +440,8 @@ export interface ApiErrorShape {
   readonly statusCode: number;
   readonly fieldErrors?: Record<string, string>;
   readonly requestId?: string;
+  readonly contractVersion?: string;
+  readonly serverTime?: string;
   readonly retryAfterSeconds?: number;
+  readonly retryable?: boolean;
 }

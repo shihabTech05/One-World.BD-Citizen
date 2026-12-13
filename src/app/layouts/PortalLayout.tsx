@@ -31,6 +31,8 @@ import { useAuth } from '../providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
+import { hasAccountPermission } from '../configuration/sessionRules';
+import type { CitizenPermission } from '../../api/contracts/types';
 
 const SIDEBAR_WIDTH = DESIGN_TOKENS.spacing.sidebarWidth;
 
@@ -50,27 +52,38 @@ export function PortalLayout() {
   const unreadCount = notifications.filter((n) => !n.read).length;
   const isCompany = user?.accountType === 'COMPANY';
 
-  const navLinks = isCompany
+  const rawNavLinks: Array<{
+    label: string;
+    to: string;
+    icon: React.ReactNode;
+    badge?: number;
+    permission?: CitizenPermission;
+  }> = isCompany
     ? [
         { label: dict.nav.dashboard, to: '/portal/company', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.roster, to: '/portal/company/roster', icon: <GroupsOutlinedIcon fontSize="small" /> },
+        { label: dict.nav.roster, to: '/portal/company/roster', icon: <GroupsOutlinedIcon fontSize="small" />, permission: 'MANAGE_COMPANY_ROSTER' },
         { label: dict.nav.applications, to: '/portal/applications', icon: <DescriptionOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" /> },
+        { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" />, permission: 'VIEW_VERIFICATION_REPORTS' },
         { label: dict.nav.notifications, to: '/portal/notifications', icon: <NotificationsNoneOutlinedIcon fontSize="small" />, badge: unreadCount },
         { label: dict.nav.profile, to: '/portal/profile', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
       ]
     : [
         { label: dict.nav.dashboard, to: '/portal/individual', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.newApplication, to: '/portal/applications/new', icon: <AddCircleOutlineIcon fontSize="small" /> },
+        { label: dict.nav.newApplication, to: '/portal/applications/new', icon: <AddCircleOutlineIcon fontSize="small" />, permission: 'MANAGE_INDIVIDUAL_APPLICATIONS' },
         { label: dict.nav.applications, to: '/portal/applications', icon: <DescriptionOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" /> },
+        { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" />, permission: 'VIEW_VERIFICATION_REPORTS' },
         { label: dict.nav.notifications, to: '/portal/notifications', icon: <NotificationsNoneOutlinedIcon fontSize="small" />, badge: unreadCount },
         { label: dict.nav.profile, to: '/portal/profile', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
       ];
 
+  const navLinks = rawNavLinks.filter(
+    (item) => !item.permission || hasAccountPermission(user, item.permission)
+  );
+
   const handleSignOut = async () => {
+    setMobileOpen(false);
     await signOut();
-    navigate('/auth/login');
+    navigate('/auth/login', { replace: true, state: null });
   };
 
   const sidebarContent = (

@@ -33,20 +33,14 @@ export function AddressSelector({
     [dataset.districts, value.division]
   );
 
-  const availableUpazilas = useMemo(
-    () => dataset.upazilas.filter((u) => u.districtCode === value.district),
-    [dataset.upazilas, value.district]
-  );
-
   const divErr = errors[`${prefix}_division`];
   const disErr = errors[`${prefix}_district`];
-  const upzErr = errors[`${prefix}_upazila`];
   const lineErr = errors[`${prefix}_address_line`];
   const postErr = errors[`${prefix}_postal_code`];
 
   return (
     <Grid container spacing={2}>
-      <Grid size={{ xs: 12, sm: 4 }}>
+      <Grid size={{ xs: 12, sm: 6 }}>
         <TextField
           select
           id={`${prefix}_division`}
@@ -73,7 +67,7 @@ export function AddressSelector({
         </TextField>
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 4 }}>
+      <Grid size={{ xs: 12, sm: 6 }}>
         <TextField
           select
           id={`${prefix}_district`}
@@ -94,31 +88,6 @@ export function AddressSelector({
           {availableDistricts.map((dis) => (
             <MenuItem key={dis.code} value={dis.code}>
               {language === 'bn' ? dis.nameBn : dis.nameEn}
-            </MenuItem>
-          ))}
-        </TextField>
-      </Grid>
-
-      <Grid size={{ xs: 12, sm: 4 }}>
-        <TextField
-          select
-          id={`${prefix}_upazila`}
-          label={dict.wizard.fm04.upazila}
-          value={value.upazila}
-          disabled={disabled || !value.district}
-          required
-          error={Boolean(upzErr)}
-          helperText={upzErr ? t(upzErr) : undefined}
-          onChange={(e) =>
-            onChange({
-              ...value,
-              upazila: e.target.value,
-            })
-          }
-        >
-          {availableUpazilas.map((upz) => (
-            <MenuItem key={upz.code} value={upz.code}>
-              {language === 'bn' ? upz.nameBn : upz.nameEn}
             </MenuItem>
           ))}
         </TextField>
