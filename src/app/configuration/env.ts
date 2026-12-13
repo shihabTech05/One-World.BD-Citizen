@@ -131,8 +131,8 @@ function resolveCredentialsMode(
   return 'include';
 }
 
-export const APP_VERSION = 'R3.2.1';
-export const APP_REVISION = 'B01-V1.4';
+export const APP_VERSION = 'R3.2.2';
+export const APP_REVISION = 'B01-V1.5';
 
 export function evaluateApiConfiguration(
   env: Record<string, string | boolean | undefined>

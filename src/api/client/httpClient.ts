@@ -45,6 +45,8 @@ export interface RequestOptions<TBody = unknown, TResponse = unknown> {
   readonly baseUrlOverride?: string;
   /** Optional runtime schema validator executed against the unwrapped 2xx response payload. */
   readonly responseValidator?: (raw: unknown, operationId: string) => TResponse;
+  /** Explicit flag permitting HTTP 204 / empty 2xx / void payloads when no DTO response is expected. */
+  readonly expectVoid?: boolean;
 }
 
 export function resolveEndpointPath(
@@ -234,7 +236,10 @@ export function normalizeApiErrorEnvelope(
   };
 }
 
-export function unwrapApiResponseEnvelope<T>(rawBody: unknown): T {
+export function unwrapApiResponseEnvelope<T = unknown>(
+  rawBody: unknown,
+  operationId = 'OW_CIT_HTTP'
+): T {
   if (
     rawBody &&
     typeof rawBody === 'object' &&
@@ -244,7 +249,67 @@ export function unwrapApiResponseEnvelope<T>(rawBody: unknown): T {
       (k) => k === 'data' || k === 'meta' || k === 'requestId'
     )
   ) {
-    return (rawBody as { data: T }).data;
+    const obj = rawBody as { data: T; meta?: unknown; requestId?: unknown };
+
+    if ('requestId' in obj && obj.requestId !== undefined) {
+      if (typeof obj.requestId !== 'string' || !obj.requestId.trim()) {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Response envelope contains invalid top-level requestId.',
+          operationId,
+          statusCode: 502,
+          retryable: false,
+        });
+      }
+    }
+
+    if ('meta' in obj && obj.meta !== undefined) {
+      if (!obj.meta || typeof obj.meta !== 'object' || Array.isArray(obj.meta)) {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Response envelope meta must be an object.',
+          operationId,
+          statusCode: 502,
+          retryable: false,
+        });
+      }
+      const meta = obj.meta as Record<string, unknown>;
+      if (typeof meta.contractVersion !== 'string' || !meta.contractVersion.trim()) {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Response envelope meta is missing valid contractVersion.',
+          operationId,
+          statusCode: 502,
+          retryable: false,
+        });
+      }
+      if (typeof meta.serverTime !== 'string' || Number.isNaN(Date.parse(meta.serverTime))) {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Response envelope meta is missing valid serverTime.',
+          operationId,
+          statusCode: 502,
+          retryable: false,
+        });
+      }
+      const resolvedRequestId =
+        typeof meta.requestId === 'string' && meta.requestId.trim()
+          ? meta.requestId.trim()
+          : typeof obj.requestId === 'string' && obj.requestId.trim()
+            ? obj.requestId.trim()
+            : '';
+      if (!resolvedRequestId) {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Response envelope meta is missing valid requestId.',
+          operationId,
+          statusCode: 502,
+          retryable: false,
+        });
+      }
+    }
+
+    return obj.data;
   }
   return rawBody as T;
 }
@@ -410,15 +475,36 @@ async function performSingleHttpFetch<TResponse, TBody>(
       }
 
       if (response.status === 204) {
-        return undefined as TResponse;
+        if (options.expectVoid) {
+          if (options.responseValidator) {
+            return options.responseValidator(undefined, options.contract.operationId);
+          }
+          return undefined as TResponse;
+        }
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'HTTP 204 No Content returned for an operation that requires a response payload.',
+          operationId: options.contract.operationId,
+          statusCode: response.status,
+          retryable: false,
+        });
       }
 
       const rawText = await response.text();
       if (!rawText.trim()) {
-        if (options.responseValidator) {
-          return options.responseValidator(undefined, options.contract.operationId);
+        if (options.expectVoid) {
+          if (options.responseValidator) {
+            return options.responseValidator(undefined, options.contract.operationId);
+          }
+          return undefined as TResponse;
         }
-        return undefined as TResponse;
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Empty 2xx response body returned for an operation that requires a response payload.',
+          operationId: options.contract.operationId,
+          statusCode: response.status,
+          retryable: false,
+        });
       }
       let parsedBody: unknown;
       try {
@@ -432,11 +518,36 @@ async function performSingleHttpFetch<TResponse, TBody>(
           retryable: false,
         });
       }
-      const unwrapped = unwrapApiResponseEnvelope<unknown>(parsedBody);
+      const unwrapped = unwrapApiResponseEnvelope<unknown>(
+        parsedBody,
+        options.contract.operationId
+      );
       if (options.responseValidator) {
         return options.responseValidator(unwrapped, options.contract.operationId);
       }
-      return unwrapped as TResponse;
+      if (options.expectVoid) {
+        if (
+          unwrapped !== undefined &&
+          unwrapped !== null &&
+          (typeof unwrapped !== 'object' || Array.isArray(unwrapped))
+        ) {
+          throw new ApiClientError({
+            code: 'UNEXPECTED_RESPONSE',
+            message: 'Void operation returned an invalid response payload.',
+            operationId: options.contract.operationId,
+            statusCode: response.status,
+            retryable: false,
+          });
+        }
+        return undefined as TResponse;
+      }
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Remote API operation must define a runtime responseValidator or expectVoid.',
+        operationId: options.contract.operationId,
+        statusCode: response.status,
+        retryable: false,
+      });
     } catch (error) {
       if (isAbortError(error)) {
         throw error;

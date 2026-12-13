@@ -5,11 +5,22 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_channel:
+        description: 'Release channel (preview builds do not certify hosted acceptance; certified-production enforces full B01 hosted release gate)'
+        required: false
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - certified-production
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      release_channel: ${{ steps.channel.outputs.release_channel }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,13 +55,34 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun x tsx --test src/tests/*.test.ts
-      - name: Build production bundle
+      - name: Resolve release channel
+        id: channel
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release_channel }}" = "certified-production" ]; then
+            echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
+          elif [ "${{ vars.CERTIFIED_PRODUCTION_RELEASE }}" = "true" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
+          else
+            echo "release_channel=preview" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Evaluate hosted acceptance release gate before certified build
+        if: steps.channel.outputs.release_channel == 'certified-production'
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+        run: |
+          bun run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
+      - name: Build bundle
         env:
           VITE_PUBLIC_BASE: /One-World.BD-Citizen/
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           VITE_ENABLE_DEV_SANDBOX: 'false'
+          VITE_RELEASE_CHANNEL: ${{ steps.channel.outputs.release_channel }}
+          OWBD_RELEASE_GATE_ACCEPTED: ${{ steps.channel.outputs.release_channel == 'certified-production' && 'true' || 'false' }}
         run: bun run build
       - name: Verify compiled entry and SPA fallback
         run: |
@@ -77,24 +109,27 @@ jobs:
             echo "SECURITY FAIL: forbidden secret or synthetic test credential found in dist/" >&2
             exit 1
           fi
-      - name: Verify release metadata and hosted acceptance release gate
+      - name: Run release gate verification & check dist release metadata
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
         run: |
-          grep -q '"version": "R3.2.1"' dist/release.json
-          grep -q '"revision": "B01-V1.4"' dist/release.json
-          if [ -z "$VITE_API_BASE_URL" ] || [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
-            echo "RELEASE GATE STATUS: HOSTED_ACCEPTANCE_BLOCKED (production API / managed auth vars not provisioned; frontend build & local verification passed, complete hosted B01 functional acceptance NOT claimed)."
-          else
-            echo "RELEASE GATE STATUS: PRODUCTION_CONFIG_PRESENT (verify live hosted acceptance suite before sign-off)."
-          fi
+          grep -q '"version": "R3.2.2"' dist/release.json
+          grep -q '"revision": "B01-V1.5"' dist/release.json
+          grep -q '"releaseChannel": "${{ steps.channel.outputs.release_channel }}"' dist/release.json
+          bun run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-gate-report
+          path: ${{ runner.temp }}/release-gate-report.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+  deploy_preview:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.release_channel == 'preview'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -104,6 +139,30 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy compiled artifact
+      - name: Deploy non-certified preview artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
+  deploy_certified_production:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.release_channel == 'certified-production'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Enforce certified B01 hosted release gate prior to deployment
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+        run: bun run verify:release-gate -- --channel=certified-production
+      - name: Deploy certified production artifact
         id: deployment
         uses: actions/deploy-pages@v4

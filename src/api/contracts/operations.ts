@@ -788,6 +788,9 @@ export interface BackendDependencyGap {
 }
 
 function describeObservedFailure(contract: ApiOperationContract): string {
+  if (contract.handoffStatus === 'CONTRACT_MISMATCH_IN_CANDIDATE') {
+    return 'Live probe 2026-12-13: production owbd-api returns HTTP 404 NOT_FOUND; owbd-api-candidate v15 POST /activation/recovery returns 401 UNAUTHENTICATED (Rev08 authenticated caseId helper mismatch vs approved public clientRef + requestKey contract).';
+  }
   switch (contract.liveProbeStatus) {
     case 'VERIFIED_PUBLIC_VALIDATION_V3':
       return 'Live probe 2026-12-13: production owbd-api returns HTTP 404 NOT_FOUND; owbd-api-acceptance v3 returns 200 OK for EN/BN (contractVersion 1.1) and 422 VALIDATION_FAILED for SR locale (backend SR content support pending).';

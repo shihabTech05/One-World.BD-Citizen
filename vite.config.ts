@@ -197,13 +197,22 @@ export default defineConfig(({ mode, command }) => {
               fs.copyFileSync(indexPath, path.join(routeDir, 'index.html'));
             }
             fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
+            const releaseChannel =
+              process.env.VITE_RELEASE_CHANNEL === 'certified-production'
+                ? 'certified-production'
+                : 'preview';
+            const certifiedRelease =
+              releaseChannel === 'certified-production' &&
+              process.env.OWBD_RELEASE_GATE_ACCEPTED === 'true';
             fs.writeFileSync(
               path.join(distDir, 'release.json'),
               JSON.stringify(
                 {
                   app: 'One-World.BD-Citizen',
-                  version: 'R3.2.1',
-                  revision: 'B01-V1.4',
+                  version: 'R3.2.2',
+                  revision: 'B01-V1.5',
+                  releaseChannel,
+                  certifiedRelease,
                   commit: process.env.GITHUB_SHA || 'local',
                   builtAt: new Date().toISOString(),
                 },

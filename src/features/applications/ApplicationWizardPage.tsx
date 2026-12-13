@@ -8,7 +8,7 @@ import {
   Snackbar,
   Stack,
   Step,
-  StepLabel,
+  StepButton,
   Stepper,
   TextField,
   Typography,
@@ -494,17 +494,17 @@ export function ApplicationWizardPage() {
           <Stepper activeStep={activeStep} alternativeLabel sx={{ minWidth: 560 }}>
             {steps.map((label, idx) => (
               <Step key={label} completed={idx < activeStep}>
-                <StepLabel
+                <StepButton
+                  disabled={idx > activeStep}
                   onClick={() => {
                     if (idx <= activeStep) {
                       setActiveStep(idx);
                       setStepErrors({});
                     }
                   }}
-                  sx={{ cursor: idx <= activeStep ? 'pointer' : 'default' }}
                 >
                   {label}
-                </StepLabel>
+                </StepButton>
               </Step>
             ))}
           </Stepper>

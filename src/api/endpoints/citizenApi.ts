@@ -28,6 +28,7 @@ import {
   validatePaymentOrder,
   validateReferenceDataset,
   validateVerificationReportList,
+  validateVoidResponse,
   validateWellbeingArticles,
 } from '../contracts/runtimeValidators';
 import type {
@@ -244,7 +245,7 @@ export const citizenApi = {
       (!appConfig.apiBaseUrl ||
         isSupabaseEdgeApiBaseUrl(appConfig.apiBaseUrl) ||
         identifier.includes('@') ||
-        identifier.startsWith('+880'))
+        /^(\+880|0)1[3-9]\d{8}$/.test(identifier))
     ) {
       return managedAuthClient.signInWithPassword(identifier, payload.password);
     }
@@ -514,6 +515,8 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
       accessToken,
       suppressSessionInvalidation: true,
+      expectVoid: true,
+      responseValidator: validateVoidResponse,
     });
   },
 
@@ -1016,6 +1019,8 @@ export const citizenApi = {
     await executeRemoteHttpRequest<void>({
       contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
       accessToken,
+      expectVoid: true,
+      responseValidator: validateVoidResponse,
     });
   },
 

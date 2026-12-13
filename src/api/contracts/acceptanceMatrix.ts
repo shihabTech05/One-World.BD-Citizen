@@ -224,7 +224,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'Runtime schema/envelope validators (src/api/contracts/runtimeValidators.ts) cover 100% of applicable remote API operations in citizenApi.ts; zero raw err.message renders in UI; live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED).',
+      'Deep runtime DTO, nested FM02-FM07, foreign-key reference, ownership invariant, void/204-rejection, and { data, meta, requestId } envelope validators cover 100% of applicable remote API operations in citizenApi.ts & httpClient.ts; zero raw err.message renders in UI; live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED).',
     backendDependency:
       'Authenticated write/read response DTOs and SR locale content support await production owbd-api deployment and active managed Auth session.',
   },
@@ -256,7 +256,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     verifiedEvidence:
       'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 public clientRef + requestKey claim recovery with runtime validators, idempotency keys, and cooldown timers verified in unit and E2E browser tests.',
     backendDependency:
-      'A18 has a confirmed contract mismatch in owbd-api-candidate v15 (Rev08 caseId helper vs approved public clientRef + requestKey); real recovery/activation delivery requires production owbd-api and active managed Auth delivery.',
+      'A18 has a confirmed contract mismatch in owbd-api-candidate v15 (Rev08 authenticated caseId helper vs approved public clientRef + requestKey); real recovery/activation delivery requires production owbd-api and active managed Auth delivery.',
   },
   {
     requirementId: 'CIT-06',
@@ -264,7 +264,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode, build-time & CI public deployment security gates blocking internal docs/SQL/secrets/sandbox credentials, and strictly separated hosted diagnostic vs functional acceptance release gates.',
+      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode, build-time & CI public deployment security gates, runnable release gate CLI (verify:release-gate) separating uncertified previews from certified-production releases, and fail-closed CI blocking when mandatory hosted checks are BLOCKED, SKIPPED, or FAIL.',
     backendDependency:
       'Production owbd-api Edge Function is not deployed (HTTP 404 NOT_FOUND); VITE_API_BASE_URL, VITE_SUPABASE_URL, and publishable VITE_SUPABASE_ANON_KEY must be supplied once production release is live.',
   },

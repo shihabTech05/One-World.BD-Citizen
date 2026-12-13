@@ -1,0 +1,426 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  ApiClientError,
+  executeRemoteHttpRequest,
+  unwrapApiResponseEnvelope,
+} from '../api/client/httpClient';
+import { CITIZEN_API_OPERATIONS, ALL_BACKEND_HANDOFF_GAPS } from '../api/contracts/operations';
+import {
+  validateCitizenApplication,
+  validateHostedHelpResponse,
+  validatePaymentOrder,
+  validateReferenceDataset,
+  validateVoidResponse,
+  validateWellbeingArticles,
+} from '../api/contracts/runtimeValidators';
+import { devSandboxServer } from '../api/devSandbox/sandboxServer';
+import { APP_REVISION, APP_VERSION } from '../app/configuration/env';
+import {
+  buildReleaseGateReport,
+  evaluateLiveReleaseGate,
+} from '../../scripts/verify-release-gate';
+
+const WORKSPACE_ROOT = process.cwd();
+
+function getSampleApplication(): Record<string, unknown> {
+  devSandboxServer.reset();
+  const session = devSandboxServer.login('ariful.islam@example.test', 'dev-synthetic-pass');
+  const apps = devSandboxServer.listApplications(session.accessToken);
+  assert.ok(apps.length >= 1);
+  return structuredClone(apps[0]) as unknown as Record<string, unknown>;
+}
+
+test('V1.5 Fix 01: deep runtime validators reject empty/malformed nested FM02-FM07, collections, foreign keys, and ownership anomalies', () => {
+  const validApp = getSampleApplication();
+  const validatedValid = validateCitizenApplication(validApp, 'OW_CIT_APP_002');
+  assert.equal(validatedValid.applicationId, validApp.applicationId);
+
+  // Empty {} formData must fail
+  const emptyFormApp = structuredClone(validApp);
+  emptyFormApp.formData = {};
+  assert.throws(
+    () => validateCitizenApplication(emptyFormApp, 'OW_CIT_APP_002'),
+    (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+  );
+
+  // Unexpected null on required nested fm02 field or invalid enum must fail
+  const badEnumApp = structuredClone(validApp);
+  ((badEnumApp.formData as Record<string, unknown>).fm02 as Record<string, unknown>).fm02_gender = 'INVALID_GENDER';
+  assert.throws(
+    () => validateCitizenApplication(badEnumApp, 'OW_CIT_APP_002'),
+    /invalid enum value for "fm02_gender"/i
+  );
+
+  const nullFieldApp = structuredClone(validApp);
+  ((nullFieldApp.formData as Record<string, unknown>).fm03 as Record<string, unknown>).fm03_passport_number = null;
+  assert.throws(
+    () => validateCitizenApplication(nullFieldApp, 'OW_CIT_APP_002'),
+    /requires string field "fm03_passport_number"/i
+  );
+
+  // Malformed document version / slotCode in nested documents[] must fail
+  const badDocApp = structuredClone(validApp);
+  (badDocApp.documents as Record<string, unknown>[])[0].version = 0;
+  assert.throws(
+    () => validateCitizenApplication(badDocApp, 'OW_CIT_APP_002'),
+    /version must be >= 1/i
+  );
+
+  // Malformed timeline office must fail
+  const badTimelineApp = structuredClone(validApp);
+  (badTimelineApp.timeline as Record<string, unknown>[])[0].office = 'UNKNOWN_OFFICE';
+  assert.throws(
+    () => validateCitizenApplication(badTimelineApp, 'OW_CIT_APP_002'),
+    /invalid enum value for "office"/i
+  );
+
+  // EvidenceRequest parent mismatch must fail
+  const badEvidenceApp = structuredClone(validApp);
+  badEvidenceApp.evidenceRequests = [
+    {
+      requestId: 'ev-1',
+      applicationId: 'other-app-id',
+      createdAt: '2026-12-01T10:00:00Z',
+      dueDate: '2026-12-20T10:00:00Z',
+      office: 'BD_OFFICE',
+      status: 'OPEN',
+      reasonEn: 'Need clear scan',
+      reasonBn: 'স্পষ্ট স্ক্যান প্রয়োজন',
+      requiredSlots: ['DOC_PASSPORT_BIO'],
+      allowReopenedCorrection: false,
+    },
+  ];
+  assert.throws(
+    () => validateCitizenApplication(badEvidenceApp, 'OW_CIT_APP_002'),
+    /does not match parent/i
+  );
+
+  // Nested reports & findings outcome validation
+  const badReportFindingApp = structuredClone(validApp);
+  badReportFindingApp.reports = [
+    {
+      reportId: 'rep-bad-1',
+      applicationId: String(validApp.applicationId),
+      applicationCode: String(validApp.applicationCode),
+      applicantNameEn: 'Ariful Islam',
+      applicantNameBn: 'আরিফুল ইসলাম',
+      version: 1,
+      status: 'RELEASED',
+      issuedAt: '2026-12-05T10:00:00Z',
+      officeOrigin: 'SERBIA_OFFICE',
+      verificationSummaryEn: 'Summary',
+      verificationSummaryBn: 'সারাংশ',
+      findings: [
+        {
+          checkNameEn: 'Identity',
+          checkNameBn: 'পরিচয়',
+          outcome: 'UNKNOWN_OUTCOME',
+          detailEn: 'Detail',
+          detailBn: 'বিস্তারিত',
+        },
+      ],
+      downloadToken: 'tok-1',
+    },
+  ];
+  assert.throws(
+    () => validateCitizenApplication(badReportFindingApp, 'OW_CIT_APP_002'),
+    /invalid enum value for "outcome"/i
+  );
+
+  // Invalid allowedAction must fail
+  const badActionApp = structuredClone(validApp);
+  badActionApp.allowedActions = ['ADMIN_FORCE_APPROVE'];
+  assert.throws(
+    () => validateCitizenApplication(badActionApp, 'OW_CIT_APP_002'),
+    /invalid allowedAction/i
+  );
+
+  // Ownership anomalies: COMPANY without submittedByCompanyId, INDIVIDUAL with submittedByCompanyId
+  const companyMissingId = structuredClone(validApp);
+  companyMissingId.ownerAccountType = 'COMPANY';
+  delete companyMissingId.submittedByCompanyId;
+  assert.throws(
+    () => validateCitizenApplication(companyMissingId, 'OW_CIT_APP_002'),
+    /submittedByCompanyId/i
+  );
+
+  const indWithCompanyId = structuredClone(validApp);
+  indWithCompanyId.ownerAccountType = 'INDIVIDUAL';
+  indWithCompanyId.submittedByCompanyId = 'comp-rogue';
+  assert.throws(
+    () => validateCitizenApplication(indWithCompanyId, 'OW_CIT_APP_002'),
+    /must not carry submittedByCompanyId/i
+  );
+
+  // Negative PaymentOrder amount must fail
+  assert.throws(
+    () =>
+      validatePaymentOrder(
+        {
+          paymentId: 'pay-1',
+          orderReference: 'ORD-1',
+          applicationId: 'app-1',
+          amountBdt: -100,
+          serviceFeeBdt: 1000,
+          verificationFeeBdt: 0,
+          currency: 'BDT',
+          status: 'ORDER_CREATED',
+          createdAt: '2026-12-01T00:00:00Z',
+          expiresAt: '2026-12-02T00:00:00Z',
+        },
+        'OW_CIT_PAY_001'
+      ),
+    /non-negative/i
+  );
+
+  // ReferenceDataset broken parent foreign key & empty acceptedMimeTypes must fail
+  assert.throws(
+    () =>
+      validateReferenceDataset(
+        {
+          divisions: [{ code: 'DHK', nameEn: 'Dhaka', nameBn: 'ঢাকা' }],
+          districts: [{ code: 'DHK-01', divisionCode: 'MISSING', nameEn: 'Dhaka', nameBn: 'ঢাকা' }],
+          upazilas: [],
+          trades: [],
+          serbiaCities: [],
+          documentSlots: [],
+        },
+        'OW_CIT_REF_001'
+      ),
+    /unknown divisionCode/i
+  );
+
+  assert.throws(
+    () =>
+      validateReferenceDataset(
+        {
+          divisions: [{ code: 'DHK', nameEn: 'Dhaka', nameBn: 'ঢাকা' }],
+          districts: [{ code: 'DHK-01', divisionCode: 'DHK', nameEn: 'Dhaka', nameBn: 'ঢাকা' }],
+          upazilas: [],
+          trades: [],
+          serbiaCities: [],
+          documentSlots: [
+            { slotCode: 'DOC_PASSPORT_BIO', required: true, acceptedMimeTypes: [], maxSizeMb: 5 },
+          ],
+        },
+        'OW_CIT_REF_001'
+      ),
+    /acceptedMimeTypes/i
+  );
+
+  // Hosted /help shape with `body` + `publishedAt` maps cleanly
+  const hostedHelp = validateHostedHelpResponse(
+    {
+      items: [
+        {
+          contentId: 'cnt-1',
+          title: 'Pre-departure Safety',
+          locale: 'EN',
+          status: 'PUBLISHED',
+          body: 'Verify employer permit before travel.',
+          publishedAt: '2026-12-13T04:11:26.755951+00:00',
+        },
+      ],
+      total: 1,
+    },
+    'OW_CIT_PUBLIC_001'
+  );
+  assert.equal(hostedHelp.items[0].body, 'Verify employer permit before travel.');
+  const mappedArticles = validateWellbeingArticles(hostedHelp, 'OW_CIT_PUBLIC_001');
+  assert.equal(mappedArticles[0].summaryEn, 'Verify employer permit before travel.');
+});
+
+test('V1.5 Fix 01: httpClient validates envelope meta/requestId and blocks HTTP 204 / empty 2xx validator bypass', async () => {
+  // Valid meta envelope passes
+  const okData = unwrapApiResponseEnvelope<{ hello: string }>(
+    {
+      data: { hello: 'world' },
+      meta: {
+        contractVersion: '1.1',
+        requestId: 'req-123',
+        serverTime: '2026-12-13T10:00:00Z',
+      },
+    },
+    'OW_CIT_PUBLIC_001'
+  );
+  assert.deepEqual(okData, { hello: 'world' });
+
+  // Malformed meta (missing contractVersion / bad serverTime / missing requestId) fails
+  assert.throws(
+    () =>
+      unwrapApiResponseEnvelope(
+        {
+          data: { hello: 'world' },
+          meta: { contractVersion: '', serverTime: '2026-12-13T10:00:00Z', requestId: 'req-1' },
+        },
+        'OW_CIT_PUBLIC_001'
+      ),
+    (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+  );
+  assert.throws(
+    () =>
+      unwrapApiResponseEnvelope(
+        {
+          data: { hello: 'world' },
+          meta: { contractVersion: '1.1', serverTime: 'not-a-date', requestId: 'req-1' },
+        },
+        'OW_CIT_PUBLIC_001'
+      ),
+    (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+  );
+
+  // httpClient source must have zero raw `return unwrapped as TResponse` casts
+  const httpClientSrc = fs.readFileSync(
+    path.join(WORKSPACE_ROOT, 'src/api/client/httpClient.ts'),
+    'utf8'
+  );
+  assert.equal(/return\s+unwrapped\s+as\s+TResponse/.test(httpClientSrc), false);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    // Non-void endpoint returning HTTP 204 must be rejected cleanly
+    globalThis.fetch = async () => new Response(null, { status: 204 });
+    await assert.rejects(
+      () =>
+        executeRemoteHttpRequest({
+          contract: CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+          baseUrlOverride: 'https://api.example.test',
+          pathParams: { applicationId: 'app-1' },
+          responseValidator: validateCitizenApplication,
+        }),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+    );
+
+    // Non-void endpoint returning empty 200 body must be rejected cleanly
+    globalThis.fetch = async () => new Response('', { status: 200 });
+    await assert.rejects(
+      () =>
+        executeRemoteHttpRequest({
+          contract: CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+          baseUrlOverride: 'https://api.example.test',
+          pathParams: { applicationId: 'app-1' },
+          responseValidator: validateCitizenApplication,
+        }),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+    );
+
+    // Explicit expectVoid endpoint succeeds on HTTP 204 and JSON envelope {}
+    globalThis.fetch = async () => new Response(null, { status: 204 });
+    await executeRemoteHttpRequest<void>({
+      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
+      baseUrlOverride: 'https://api.example.test',
+      expectVoid: true,
+      responseValidator: validateVoidResponse,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('V1.5 Fix 02 & Fix 03: release gate blocks certified production when hosted checks are BLOCKED/SKIPPED/FAIL, aligns versions, and reconciles 36 operations', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(WORKSPACE_ROOT, 'package.json'), 'utf8')) as {
+    version: string;
+    scripts: Record<string, string>;
+  };
+  assert.equal(pkg.version, '3.2.2');
+  assert.equal(APP_VERSION, 'R3.2.2');
+  assert.equal(APP_REVISION, 'B01-V1.5');
+  assert.ok(pkg.scripts['verify:release-gate']);
+
+  const viteCfg = fs.readFileSync(path.join(WORKSPACE_ROOT, 'vite.config.ts'), 'utf8');
+  assert.match(viteCfg, /version:\s*'R3\.2\.2'/);
+  assert.match(viteCfg, /revision:\s*'B01-V1\.5'/);
+  assert.match(viteCfg, /certifiedRelease/);
+
+  const workflowYml = fs.readFileSync(
+    path.join(WORKSPACE_ROOT, '.github/workflows/citizen-pages.yml'),
+    'utf8'
+  );
+  assert.match(workflowYml, /"version": "R3\.2\.2"/);
+  assert.match(workflowYml, /"revision": "B01-V1\.5"/);
+  assert.match(workflowYml, /verify:release-gate -- --channel=certified-production/);
+  assert.match(workflowYml, /deploy_preview:/);
+  assert.match(workflowYml, /deploy_certified_production:/);
+
+  // Certified release fails closed with exitCode=1 when production API returns 404 NOT_FOUND
+  const mockFetch404: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('owbd-api-acceptance/help')) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            items: [
+              {
+                contentId: 'c-1',
+                title: 'Notice',
+                locale: 'EN',
+                status: 'PUBLISHED',
+                body: 'Guidance text',
+                publishedAt: '2026-12-13T04:11:26.755951+00:00',
+              },
+            ],
+            total: 1,
+          },
+          meta: {
+            contractVersion: '1.1',
+            requestId: 'req-help-1',
+            serverTime: '2026-12-13T10:00:00Z',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(
+      JSON.stringify({ code: 'NOT_FOUND', message: 'Requested function was not found' }),
+      { status: 404, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const certifiedBlocked = await evaluateLiveReleaseGate({
+    channel: 'certified-production',
+    env: {},
+    fetchImpl: mockFetch404,
+  });
+  assert.equal(certifiedBlocked.exitCode, 1);
+  assert.equal(certifiedBlocked.report.certifiedReleasePermitted, false);
+  assert.equal(certifiedBlocked.report.checks.hostedPublicHelpContract, 'PASS');
+  assert.equal(certifiedBlocked.report.checks.hostedProductionApiAvailability, 'BLOCKED');
+  assert.equal(certifiedBlocked.report.evaluation.overallStatus, 'BLOCKED_PENDING_HOSTED_BACKEND');
+
+  const previewAllowed = await evaluateLiveReleaseGate({
+    channel: 'preview',
+    env: {},
+    fetchImpl: mockFetch404,
+  });
+  assert.equal(previewAllowed.exitCode, 0);
+  assert.equal(previewAllowed.report.certifiedReleasePermitted, false);
+  assert.equal(previewAllowed.report.releaseChannel, 'preview');
+
+  const fullPassReport = buildReleaseGateReport({
+    channel: 'certified-production',
+    checks: {
+      localUnitAndSecurity: 'PASS',
+      hostedPublicHelpContract: 'PASS',
+      hostedProductionApiAvailability: 'PASS',
+      hostedManagedAuthFlows: 'PASS',
+      hostedSessionRestoreAndLogout: 'PASS',
+    },
+  });
+  assert.equal(fullPassReport.exitCode, 0);
+  assert.equal(fullPassReport.report.certifiedReleasePermitted, true);
+
+  // API registry reconciliation invariants: 36 operations, 11 non-null + 25 null authoritativePath
+  const allOps = Object.values(CITIZEN_API_OPERATIONS);
+  assert.equal(allOps.length, 36);
+  const nonNullPaths = allOps.filter((op) => op.authoritativePath !== null);
+  const nullPaths = allOps.filter((op) => op.authoritativePath === null);
+  assert.equal(nonNullPaths.length, 11);
+  assert.equal(nullPaths.length, 25);
+
+  const a18Gap = ALL_BACKEND_HANDOFF_GAPS.find((g) => g.operationId === 'OW_CIT_CLAIM_002');
+  assert.ok(a18Gap);
+  assert.match(a18Gap.observedFailure, /401 UNAUTHENTICATED/i);
+});

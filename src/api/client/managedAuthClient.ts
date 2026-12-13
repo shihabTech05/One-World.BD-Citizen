@@ -415,10 +415,11 @@ async function callSupabaseAuth(options: {
 export const managedAuthClient = {
   async signInWithPassword(identifier: string, password: string): Promise<AuthSession> {
     const trimmed = identifier.trim();
+    const normalizedPhone = /^01[3-9]\d{8}$/.test(trimmed) ? `+88${trimmed}` : trimmed;
     const body = trimmed.includes('@')
       ? { email: trimmed.toLowerCase(), password }
-      : /^\+8801[3-9]\d{8}$/.test(trimmed)
-        ? { phone: trimmed, password }
+      : /^\+8801[3-9]\d{8}$/.test(normalizedPhone)
+        ? { phone: normalizedPhone, password }
         : (() => {
             throw new ApiClientError({
               code: 'VALIDATION_ERROR',

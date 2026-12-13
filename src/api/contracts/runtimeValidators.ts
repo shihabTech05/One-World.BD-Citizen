@@ -3,7 +3,10 @@ import { normalizeLanguageCode } from '../../localization/i18next';
 import type { TranslationDictionary } from '../../localization/en';
 import type {
   AccountType,
+  ApplicationDocument,
+  ApplicationFormData,
   ApplicationStatus,
+  ApplicationTimelineEvent,
   AuthClaimRecoveryResponse,
   AuthRecoveryConfirmResponse,
   AuthRecoveryRequestResponse,
@@ -18,12 +21,23 @@ import type {
   CompanyRosterCitizen,
   DashboardSummary,
   DocumentSlotCode,
+  DocumentSlotDefinition,
   DocumentUploadStatus,
+  EvidenceRequestItem,
+  FM02PersonalInfo,
+  FM03PassportInfo,
+  FM04ContactAddressInfo,
+  FM05EmploymentInfo,
+  FM07DeclarationInfo,
   NotificationItem,
   PaymentOrder,
   PaymentStatus,
   PublishedWellbeingArticle,
   ReferenceDataset,
+  ReferenceGeoDistrict,
+  ReferenceGeoDivision,
+  ReferenceGeoUpazila,
+  ReferenceOption,
   ReportStatus,
   VerificationReport,
 } from './types';
@@ -90,12 +104,82 @@ const VALID_REPORT_STATUSES = new Set<ReportStatus>([
   'REVOKED',
 ]);
 
+const VALID_REPORT_OUTCOMES = new Set<VerificationReport['findings'][number]['outcome']>([
+  'CONFIRMED',
+  'NOTED',
+  'PENDING',
+]);
+
+const VALID_OFFICE_ORIGINS = new Set<VerificationReport['officeOrigin']>([
+  'BD_OFFICE',
+  'SERBIA_OFFICE',
+]);
+
+const VALID_TIMELINE_OFFICES = new Set<ApplicationTimelineEvent['office']>([
+  'CITIZEN_PORTAL',
+  'BD_OFFICE',
+  'SERBIA_OFFICE',
+  'PAYMENT_SYSTEM',
+]);
+
+const VALID_EVIDENCE_STATUSES = new Set<EvidenceRequestItem['status']>([
+  'OPEN',
+  'SUBMITTED',
+  'RESOLVED',
+]);
+
+const VALID_ALLOWED_ACTIONS = new Set<CitizenApplication['allowedActions'][number]>([
+  'EDIT_DRAFT',
+  'CANCEL_DRAFT',
+  'SUBMIT_APPLICATION',
+  'INITIATE_PAYMENT',
+  'VIEW_RECEIPT',
+  'RESPOND_EVIDENCE',
+  'CORRECT_REOPENED',
+  'VIEW_REPORT',
+]);
+
 const VALID_NOTIFICATION_CATEGORIES = new Set<NotificationItem['category']>([
   'APPLICATION',
   'PAYMENT',
   'EVIDENCE',
   'REPORT',
   'ACCOUNT',
+]);
+
+const VALID_WELLBEING_CATEGORIES = new Set<PublishedWellbeingArticle['category']>([
+  'PRE_DEPARTURE',
+  'WORKPLACE_RIGHTS',
+  'EMERGENCY_CONTACTS',
+  'DOCUMENT_SAFETY',
+]);
+
+const VALID_FM02_GENDERS = new Set<FM02PersonalInfo['fm02_gender']>(['', 'MALE', 'FEMALE', 'OTHER']);
+const VALID_FM02_MARITAL = new Set<FM02PersonalInfo['fm02_marital_status']>([
+  '',
+  'SINGLE',
+  'MARRIED',
+  'DIVORCED',
+  'WIDOWED',
+]);
+const VALID_FM03_PASSPORT_TYPES = new Set<FM03PassportInfo['fm03_passport_type']>([
+  '',
+  'ORDINARY',
+  'OFFICIAL',
+]);
+const VALID_FM03_YES_NO = new Set<FM03PassportInfo['fm03_prior_schengen_serbia_travel']>([
+  '',
+  'YES',
+  'NO',
+]);
+const VALID_FM05_EDUCATION = new Set<FM05EmploymentInfo['fm05_education_level']>([
+  '',
+  'SECONDARY',
+  'HIGHER_SECONDARY',
+  'DIPLOMA',
+  'BACHELORS',
+  'MASTERS',
+  'VOCATIONAL',
 ]);
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -125,6 +209,48 @@ function requireNonEmptyString(
   return val.trim();
 }
 
+function requireString(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): string {
+  const val = obj[field];
+  if (typeof val !== 'string') {
+    throwUnexpectedResponse(operationId, `${entityName} requires string field "${field}".`);
+  }
+  return val;
+}
+
+function optionalString(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): string | undefined {
+  const val = obj[field];
+  if (val === undefined || val === null) {
+    return undefined;
+  }
+  if (typeof val !== 'string') {
+    throwUnexpectedResponse(operationId, `${entityName} field "${field}" must be a string when provided.`);
+  }
+  return val;
+}
+
+function requireBoolean(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): boolean {
+  const val = obj[field];
+  if (typeof val !== 'boolean') {
+    throwUnexpectedResponse(operationId, `${entityName} is missing required boolean field "${field}".`);
+  }
+  return val;
+}
+
 function requireFiniteNumber(
   obj: Record<string, unknown>,
   field: string,
@@ -136,6 +262,91 @@ function requireFiniteNumber(
     throwUnexpectedResponse(operationId, `${entityName} is missing required numeric field "${field}".`);
   }
   return val;
+}
+
+function requireNonNegativeNumber(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): number {
+  const val = requireFiniteNumber(obj, field, operationId, entityName);
+  if (val < 0) {
+    throwUnexpectedResponse(operationId, `${entityName} field "${field}" must be non-negative.`);
+  }
+  return val;
+}
+
+function optionalNonNegativeNumber(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): number | undefined {
+  const val = obj[field];
+  if (val === undefined || val === null) {
+    return undefined;
+  }
+  if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+    throwUnexpectedResponse(operationId, `${entityName} field "${field}" must be a non-negative finite number.`);
+  }
+  return val;
+}
+
+function requireIsoTimestamp(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): string {
+  const val = requireNonEmptyString(obj, field, operationId, entityName);
+  if (Number.isNaN(Date.parse(val))) {
+    throwUnexpectedResponse(operationId, `${entityName} has invalid ISO timestamp field "${field}".`);
+  }
+  return val;
+}
+
+function optionalIsoTimestamp(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): string | undefined {
+  const val = obj[field];
+  if (val === undefined || val === null) {
+    return undefined;
+  }
+  if (typeof val !== 'string' || !val.trim() || Number.isNaN(Date.parse(val))) {
+    throwUnexpectedResponse(operationId, `${entityName} has invalid optional timestamp field "${field}".`);
+  }
+  return val.trim();
+}
+
+function requireEnum<T extends string>(
+  obj: Record<string, unknown>,
+  field: string,
+  allowed: ReadonlySet<T>,
+  operationId: string,
+  entityName: string
+): T {
+  const val = obj[field];
+  if (typeof val !== 'string' || !allowed.has(val as T)) {
+    throwUnexpectedResponse(operationId, `${entityName} has invalid enum value for "${field}".`);
+  }
+  return val as T;
+}
+
+function requireStringArray(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): string[] {
+  const val = obj[field];
+  if (!Array.isArray(val) || val.some((entry) => typeof entry !== 'string')) {
+    throwUnexpectedResponse(operationId, `${entityName} field "${field}" must be an array of strings.`);
+  }
+  return val.slice();
 }
 
 function decodeBase64UrlSegment(segment: string): string | null {
@@ -194,6 +405,18 @@ export function validateCitizenPermissions(raw: unknown): CitizenPermission[] {
   return validated;
 }
 
+export function validateVoidResponse(raw: unknown, operationId: string): void {
+  if (raw === undefined || raw === null) {
+    return;
+  }
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Void operation received unexpected non-object response payload.');
+  }
+  if ('error' in raw) {
+    throwUnexpectedResponse(operationId, 'Void operation payload unexpectedly contains an error object.');
+  }
+}
+
 export function validateAuthUserProfile(raw: unknown, operationId: string): AuthUserProfile {
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'User profile payload must be an object.');
@@ -226,10 +449,10 @@ export function validateAuthUserProfile(raw: unknown, operationId: string): Auth
     });
   }
 
-  const companyId =
-    typeof raw.companyId === 'string' && raw.companyId.trim() ? raw.companyId.trim() : undefined;
+  const companyIdRaw = optionalString(raw, 'companyId', operationId, 'AuthUserProfile');
+  const companyId = companyIdRaw && companyIdRaw.trim() ? companyIdRaw.trim() : undefined;
 
-  // Enforce strict authoritative Individual vs Company ownership isolation (Fix 02)
+  // Enforce strict authoritative Individual vs Company ownership isolation
   if (rawAccountType === 'COMPANY') {
     if (!companyId) {
       throw new ApiClientError({
@@ -269,17 +492,21 @@ export function validateAuthUserProfile(raw: unknown, operationId: string): Auth
     }
   }
 
+  const clientRef = optionalString(raw, 'clientReference', operationId, 'AuthUserProfile');
+  const fullNameBn = optionalString(raw, 'fullNameBn', operationId, 'AuthUserProfile');
+  const phone = optionalString(raw, 'phone', operationId, 'AuthUserProfile');
+  const companyName = optionalString(raw, 'companyName', operationId, 'AuthUserProfile');
+  const companyRegNumber = optionalString(raw, 'companyRegNumber', operationId, 'AuthUserProfile');
+  const representativeTitle = optionalString(raw, 'representativeTitle', operationId, 'AuthUserProfile');
+
   return {
     userId: raw.userId.trim(),
-    clientReference: typeof raw.clientReference === 'string' ? raw.clientReference.trim() : undefined,
+    clientReference: clientRef ? clientRef.trim() : undefined,
     accountType: rawAccountType as AccountType,
     fullNameEn: raw.fullNameEn.trim(),
-    fullNameBn:
-      typeof raw.fullNameBn === 'string' && raw.fullNameBn.trim()
-        ? raw.fullNameBn.trim()
-        : raw.fullNameEn.trim(),
+    fullNameBn: fullNameBn && fullNameBn.trim() ? fullNameBn.trim() : raw.fullNameEn.trim(),
     email: raw.email.trim(),
-    phone: typeof raw.phone === 'string' ? raw.phone.trim() : '',
+    phone: phone ? phone.trim() : '',
     emailVerified: Boolean(raw.emailVerified),
     phoneVerified: Boolean(raw.phoneVerified),
     accountActivated: Boolean(raw.accountActivated),
@@ -288,18 +515,9 @@ export function validateAuthUserProfile(raw: unknown, operationId: string): Auth
     ),
     permissions,
     companyId,
-    companyName:
-      rawAccountType === 'COMPANY' && typeof raw.companyName === 'string'
-        ? raw.companyName
-        : undefined,
-    companyRegNumber:
-      rawAccountType === 'COMPANY' && typeof raw.companyRegNumber === 'string'
-        ? raw.companyRegNumber
-        : undefined,
-    representativeTitle:
-      rawAccountType === 'COMPANY' && typeof raw.representativeTitle === 'string'
-        ? raw.representativeTitle
-        : undefined,
+    companyName: rawAccountType === 'COMPANY' ? companyName : undefined,
+    companyRegNumber: rawAccountType === 'COMPANY' ? companyRegNumber : undefined,
+    representativeTitle: rawAccountType === 'COMPANY' ? representativeTitle : undefined,
   };
 }
 
@@ -307,15 +525,9 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Authentication session payload must be an object.');
   }
-  if (typeof raw.accessToken !== 'string' || !raw.accessToken.trim()) {
-    throwUnexpectedResponse(operationId, 'Authentication session is missing accessToken.');
-  }
-  if (typeof raw.expiresAt !== 'string' || Number.isNaN(Date.parse(raw.expiresAt))) {
-    throwUnexpectedResponse(operationId, 'Authentication session is missing a valid ISO expiresAt timestamp.');
-  }
-  if (typeof raw.sessionId !== 'string' || !raw.sessionId.trim()) {
-    throwUnexpectedResponse(operationId, 'Authentication session is missing sessionId.');
-  }
+  const accessToken = requireNonEmptyString(raw, 'accessToken', operationId, 'AuthSession');
+  const expiresAt = requireIsoTimestamp(raw, 'expiresAt', operationId, 'AuthSession');
+  const sessionId = requireNonEmptyString(raw, 'sessionId', operationId, 'AuthSession');
 
   const user = validateAuthUserProfile(raw.user, operationId);
   const transport =
@@ -326,10 +538,10 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
       : 'REMOTE_GATEWAY';
 
   return {
-    sessionId: raw.sessionId.trim(),
-    accessToken: raw.accessToken.trim(),
-    refreshToken: typeof raw.refreshToken === 'string' ? raw.refreshToken : undefined,
-    expiresAt: raw.expiresAt,
+    sessionId,
+    accessToken,
+    refreshToken: optionalString(raw, 'refreshToken', operationId, 'AuthSession'),
+    expiresAt,
     restoredFromCookie: typeof raw.restoredFromCookie === 'boolean' ? raw.restoredFromCookie : undefined,
     authTransport: transport,
     user,
@@ -347,7 +559,7 @@ export function validateAuthRegisterResponse(
     userId: raw.userId.trim(),
     verificationRequired:
       typeof raw.verificationRequired === 'boolean' ? raw.verificationRequired : true,
-    devOtpHint: typeof raw.devOtpHint === 'string' ? raw.devOtpHint : undefined,
+    devOtpHint: optionalString(raw, 'devOtpHint', operationId, 'AuthRegisterResponse'),
   };
 }
 
@@ -364,7 +576,7 @@ export function validateAuthResendVerificationResponse(
       typeof raw.cooldownSeconds === 'number' && Number.isFinite(raw.cooldownSeconds)
         ? Math.max(0, raw.cooldownSeconds)
         : 60,
-    devOtpHint: typeof raw.devOtpHint === 'string' ? raw.devOtpHint : undefined,
+    devOtpHint: optionalString(raw, 'devOtpHint', operationId, 'AuthResendVerificationResponse'),
   };
 }
 
@@ -372,25 +584,32 @@ export function validateAuthRecoveryRequestResponse(
   raw: unknown,
   operationId: string
 ): AuthRecoveryRequestResponse {
-  if (
-    !isPlainObject(raw) ||
-    typeof raw.accepted !== 'boolean' ||
-    typeof raw.recoveryToken !== 'string' ||
-    typeof raw.expiresAt !== 'string' ||
-    Number.isNaN(Date.parse(raw.expiresAt))
-  ) {
-    throwUnexpectedResponse(operationId, 'Account recovery response is missing required fields.');
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Account recovery response must be an object.');
   }
+  const accepted = requireBoolean(raw, 'accepted', operationId, 'AuthRecoveryRequestResponse');
+  const recoveryToken = requireNonEmptyString(
+    raw,
+    'recoveryToken',
+    operationId,
+    'AuthRecoveryRequestResponse'
+  );
+  const expiresAt = requireIsoTimestamp(raw, 'expiresAt', operationId, 'AuthRecoveryRequestResponse');
+
   return {
-    accepted: raw.accepted,
-    recoveryToken: raw.recoveryToken,
-    expiresAt: raw.expiresAt,
+    accepted,
+    recoveryToken,
+    expiresAt,
     cooldownSeconds:
       typeof raw.cooldownSeconds === 'number' && Number.isFinite(raw.cooldownSeconds)
         ? Math.max(0, raw.cooldownSeconds)
         : 60,
-    devRecoveryOtpHint:
-      typeof raw.devRecoveryOtpHint === 'string' ? raw.devRecoveryOtpHint : undefined,
+    devRecoveryOtpHint: optionalString(
+      raw,
+      'devRecoveryOtpHint',
+      operationId,
+      'AuthRecoveryRequestResponse'
+    ),
   };
 }
 
@@ -429,8 +648,12 @@ export function validateClaimActivationResponse(
   }
   return {
     session: validateAuthSession(raw.session, operationId),
-    claimedApplicationId:
-      typeof raw.claimedApplicationId === 'string' ? raw.claimedApplicationId : undefined,
+    claimedApplicationId: optionalString(
+      raw,
+      'claimedApplicationId',
+      operationId,
+      'ClaimActivationResponse'
+    ),
   };
 }
 
@@ -438,30 +661,15 @@ export function validateDashboardSummary(raw: unknown, operationId: string): Das
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Dashboard summary payload must be an object.');
   }
-  const numericFields = [
-    'totalApplications',
-    'activeCount',
-    'draftCount',
-    'pendingPaymentCount',
-    'evidenceRequiredCount',
-    'releasedReportCount',
-  ] as const;
-  for (const field of numericFields) {
-    if (typeof raw[field] !== 'number' || !Number.isFinite(raw[field] as number)) {
-      throwUnexpectedResponse(operationId, `Dashboard summary is missing numeric field "${field}".`);
-    }
-  }
   return {
-    totalApplications: raw.totalApplications as number,
-    activeCount: raw.activeCount as number,
-    draftCount: raw.draftCount as number,
-    pendingPaymentCount: raw.pendingPaymentCount as number,
-    evidenceRequiredCount: raw.evidenceRequiredCount as number,
-    releasedReportCount: raw.releasedReportCount as number,
-    rosterCitizenCount:
-      typeof raw.rosterCitizenCount === 'number' ? raw.rosterCitizenCount : undefined,
-    claimedCitizenCount:
-      typeof raw.claimedCitizenCount === 'number' ? raw.claimedCitizenCount : undefined,
+    totalApplications: requireNonNegativeNumber(raw, 'totalApplications', operationId, 'DashboardSummary'),
+    activeCount: requireNonNegativeNumber(raw, 'activeCount', operationId, 'DashboardSummary'),
+    draftCount: requireNonNegativeNumber(raw, 'draftCount', operationId, 'DashboardSummary'),
+    pendingPaymentCount: requireNonNegativeNumber(raw, 'pendingPaymentCount', operationId, 'DashboardSummary'),
+    evidenceRequiredCount: requireNonNegativeNumber(raw, 'evidenceRequiredCount', operationId, 'DashboardSummary'),
+    releasedReportCount: requireNonNegativeNumber(raw, 'releasedReportCount', operationId, 'DashboardSummary'),
+    rosterCitizenCount: optionalNonNegativeNumber(raw, 'rosterCitizenCount', operationId, 'DashboardSummary'),
+    claimedCitizenCount: optionalNonNegativeNumber(raw, 'claimedCitizenCount', operationId, 'DashboardSummary'),
   };
 }
 
@@ -470,36 +678,61 @@ export interface HostedHelpNoticeItem {
   readonly title: string;
   readonly locale: string;
   readonly status: string;
+  readonly body?: string;
   readonly summary?: string;
+  readonly category?: string;
+  readonly publishedAt?: string;
 }
 
 export function validateHostedHelpResponse(
   raw: unknown,
   operationId: string
 ): { items: HostedHelpNoticeItem[]; total: number } {
-  if (!isPlainObject(raw) || !Array.isArray(raw.items) || typeof raw.total !== 'number') {
-    throwUnexpectedResponse(operationId, 'Public help response is missing items array or total.');
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) {
+    throwUnexpectedResponse(operationId, 'Public help response is missing items array.');
   }
+  const total = requireNonNegativeNumber(raw, 'total', operationId, 'HostedHelpResponse');
   const items: HostedHelpNoticeItem[] = [];
   for (const item of raw.items) {
-    if (
-      !isPlainObject(item) ||
-      typeof item.contentId !== 'string' ||
-      typeof item.title !== 'string' ||
-      typeof item.locale !== 'string' ||
-      typeof item.status !== 'string'
-    ) {
-      throwUnexpectedResponse(operationId, 'Public help notice item failed schema validation.');
+    if (!isPlainObject(item)) {
+      throwUnexpectedResponse(operationId, 'Public help notice item must be an object.');
     }
+    const contentId = requireNonEmptyString(item, 'contentId', operationId, 'HostedHelpNoticeItem');
+    const title = requireNonEmptyString(item, 'title', operationId, 'HostedHelpNoticeItem');
+    const locale = requireNonEmptyString(item, 'locale', operationId, 'HostedHelpNoticeItem');
+    const status = requireNonEmptyString(item, 'status', operationId, 'HostedHelpNoticeItem');
+    const body = optionalString(item, 'body', operationId, 'HostedHelpNoticeItem');
+    const summary = optionalString(item, 'summary', operationId, 'HostedHelpNoticeItem');
+    const category = optionalString(item, 'category', operationId, 'HostedHelpNoticeItem');
+    const publishedAt = optionalIsoTimestamp(item, 'publishedAt', operationId, 'HostedHelpNoticeItem');
     items.push({
-      contentId: item.contentId,
-      title: item.title,
-      locale: item.locale,
-      status: item.status,
-      summary: typeof item.summary === 'string' ? item.summary : undefined,
+      contentId,
+      title,
+      locale,
+      status,
+      body,
+      summary,
+      category,
+      publishedAt,
     });
   }
-  return { items, total: raw.total };
+  return { items, total };
+}
+
+function validateReferenceOption(
+  raw: unknown,
+  operationId: string,
+  entityName: string
+): ReferenceOption {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, `${entityName} item must be an object.`);
+  }
+  return {
+    code: requireNonEmptyString(raw, 'code', operationId, entityName),
+    labelEn: requireNonEmptyString(raw, 'labelEn', operationId, entityName),
+    labelBn: requireNonEmptyString(raw, 'labelBn', operationId, entityName),
+    labelSr: optionalString(raw, 'labelSr', operationId, entityName),
+  };
 }
 
 export function validateReferenceDataset(raw: unknown, operationId: string): ReferenceDataset {
@@ -519,24 +752,121 @@ export function validateReferenceDataset(raw: unknown, operationId: string): Ref
       throwUnexpectedResponse(operationId, `Reference dataset is missing array "${key}".`);
     }
   }
-  for (const div of raw.divisions as unknown[]) {
-    if (!isPlainObject(div) || typeof div.code !== 'string' || typeof div.nameEn !== 'string') {
-      throwUnexpectedResponse(operationId, 'Reference division entry failed validation.');
+
+  const divisionCodes = new Set<string>();
+  const divisions: ReferenceGeoDivision[] = (raw.divisions as unknown[]).map((div) => {
+    if (!isPlainObject(div)) {
+      throwUnexpectedResponse(operationId, 'Reference division entry must be an object.');
     }
-  }
-  for (const slot of raw.documentSlots as unknown[]) {
-    if (
-      !isPlainObject(slot) ||
-      typeof slot.slotCode !== 'string' ||
-      !VALID_DOCUMENT_SLOTS.has(slot.slotCode as DocumentSlotCode) ||
-      typeof slot.required !== 'boolean' ||
-      !Array.isArray(slot.acceptedMimeTypes) ||
-      typeof slot.maxSizeMb !== 'number'
-    ) {
-      throwUnexpectedResponse(operationId, 'Reference document slot failed validation.');
+    const entry: ReferenceGeoDivision = {
+      code: requireNonEmptyString(div, 'code', operationId, 'ReferenceGeoDivision'),
+      nameEn: requireNonEmptyString(div, 'nameEn', operationId, 'ReferenceGeoDivision'),
+      nameBn: requireNonEmptyString(div, 'nameBn', operationId, 'ReferenceGeoDivision'),
+      nameSr: optionalString(div, 'nameSr', operationId, 'ReferenceGeoDivision'),
+    };
+    divisionCodes.add(entry.code);
+    return entry;
+  });
+
+  const districtCodes = new Set<string>();
+  const districts: ReferenceGeoDistrict[] = (raw.districts as unknown[]).map((dist) => {
+    if (!isPlainObject(dist)) {
+      throwUnexpectedResponse(operationId, 'Reference district entry must be an object.');
     }
+    const divisionCode = requireNonEmptyString(dist, 'divisionCode', operationId, 'ReferenceGeoDistrict');
+    if (!divisionCodes.has(divisionCode)) {
+      throwUnexpectedResponse(
+        operationId,
+        `Reference district "${String(dist.code)}" references unknown divisionCode "${divisionCode}".`
+      );
+    }
+    const entry: ReferenceGeoDistrict = {
+      code: requireNonEmptyString(dist, 'code', operationId, 'ReferenceGeoDistrict'),
+      divisionCode,
+      nameEn: requireNonEmptyString(dist, 'nameEn', operationId, 'ReferenceGeoDistrict'),
+      nameBn: requireNonEmptyString(dist, 'nameBn', operationId, 'ReferenceGeoDistrict'),
+      nameSr: optionalString(dist, 'nameSr', operationId, 'ReferenceGeoDistrict'),
+    };
+    districtCodes.add(entry.code);
+    return entry;
+  });
+
+  const upazilas: ReferenceGeoUpazila[] = (raw.upazilas as unknown[]).map((upz) => {
+    if (!isPlainObject(upz)) {
+      throwUnexpectedResponse(operationId, 'Reference upazila entry must be an object.');
+    }
+    const districtCode = requireNonEmptyString(upz, 'districtCode', operationId, 'ReferenceGeoUpazila');
+    if (!districtCodes.has(districtCode)) {
+      throwUnexpectedResponse(
+        operationId,
+        `Reference upazila "${String(upz.code)}" references unknown districtCode "${districtCode}".`
+      );
+    }
+    return {
+      code: requireNonEmptyString(upz, 'code', operationId, 'ReferenceGeoUpazila'),
+      districtCode,
+      nameEn: requireNonEmptyString(upz, 'nameEn', operationId, 'ReferenceGeoUpazila'),
+      nameBn: requireNonEmptyString(upz, 'nameBn', operationId, 'ReferenceGeoUpazila'),
+      nameSr: optionalString(upz, 'nameSr', operationId, 'ReferenceGeoUpazila'),
+    };
+  });
+
+  let nationalities: ReferenceOption[] | undefined;
+  if (raw.nationalities !== undefined && raw.nationalities !== null) {
+    if (!Array.isArray(raw.nationalities)) {
+      throwUnexpectedResponse(operationId, 'Reference dataset field "nationalities" must be an array.');
+    }
+    nationalities = raw.nationalities.map((item) =>
+      validateReferenceOption(item, operationId, 'ReferenceNationality')
+    );
   }
-  return raw as unknown as ReferenceDataset;
+
+  const trades = (raw.trades as unknown[]).map((item) =>
+    validateReferenceOption(item, operationId, 'ReferenceTrade')
+  );
+  const serbiaCities = (raw.serbiaCities as unknown[]).map((item) =>
+    validateReferenceOption(item, operationId, 'ReferenceSerbiaCity')
+  );
+
+  const documentSlots: DocumentSlotDefinition[] = (raw.documentSlots as unknown[]).map((slot) => {
+    if (!isPlainObject(slot)) {
+      throwUnexpectedResponse(operationId, 'Reference document slot must be an object.');
+    }
+    const slotCode = requireEnum(slot, 'slotCode', VALID_DOCUMENT_SLOTS, operationId, 'DocumentSlotDefinition');
+    const required = requireBoolean(slot, 'required', operationId, 'DocumentSlotDefinition');
+    const acceptedMimeTypes = requireStringArray(
+      slot,
+      'acceptedMimeTypes',
+      operationId,
+      'DocumentSlotDefinition'
+    );
+    if (acceptedMimeTypes.length === 0 || acceptedMimeTypes.some((mime) => !mime.trim())) {
+      throwUnexpectedResponse(
+        operationId,
+        `DocumentSlotDefinition "${slotCode}" requires non-empty acceptedMimeTypes.`
+      );
+    }
+    const maxSizeMb = requireFiniteNumber(slot, 'maxSizeMb', operationId, 'DocumentSlotDefinition');
+    if (maxSizeMb <= 0) {
+      throwUnexpectedResponse(operationId, `DocumentSlotDefinition "${slotCode}" maxSizeMb must be positive.`);
+    }
+    return {
+      slotCode,
+      required,
+      acceptedMimeTypes,
+      maxSizeMb,
+    };
+  });
+
+  return {
+    divisions,
+    districts,
+    upazilas,
+    ...(nationalities !== undefined ? { nationalities } : {}),
+    trades,
+    serbiaCities,
+    documentSlots,
+  };
 }
 
 export function validateWellbeingArticles(
@@ -546,33 +876,53 @@ export function validateWellbeingArticles(
   // Support both PublishedWellbeingArticle[] and hosted /help { items, total } contract envelopes
   if (isPlainObject(raw) && Array.isArray(raw.items)) {
     const help = validateHostedHelpResponse(raw, operationId);
-    return help.items.map((item) => ({
-      articleId: item.contentId,
-      category: 'PRE_DEPARTURE',
-      updatedAt: new Date().toISOString(),
-      titleEn: item.title,
-      titleBn: item.title,
-      summaryEn: item.summary ?? '',
-      summaryBn: item.summary ?? '',
-      pointsEn: [],
-      pointsBn: [],
-    }));
+    return help.items.map((item) => {
+      const content = item.body ?? item.summary ?? '';
+      return {
+        articleId: item.contentId,
+        category: 'PRE_DEPARTURE' as const,
+        updatedAt: item.publishedAt ?? new Date().toISOString(),
+        titleEn: item.title,
+        titleBn: item.title,
+        summaryEn: content,
+        summaryBn: content,
+        pointsEn: [],
+        pointsBn: [],
+      };
+    });
   }
   if (!Array.isArray(raw)) {
     throwUnexpectedResponse(operationId, 'Wellbeing guidance response must be an array or notice collection.');
   }
-  for (const item of raw) {
-    if (
-      !isPlainObject(item) ||
-      typeof item.articleId !== 'string' ||
-      typeof item.titleEn !== 'string' ||
-      typeof item.summaryEn !== 'string' ||
-      !Array.isArray(item.pointsEn)
-    ) {
-      throwUnexpectedResponse(operationId, 'Wellbeing article item failed schema validation.');
+  return raw.map((item) => {
+    if (!isPlainObject(item)) {
+      throwUnexpectedResponse(operationId, 'Wellbeing article item must be an object.');
     }
-  }
-  return raw as readonly PublishedWellbeingArticle[];
+    const pointsSr =
+      item.pointsSr === undefined || item.pointsSr === null
+        ? undefined
+        : requireStringArray(item, 'pointsSr', operationId, 'PublishedWellbeingArticle');
+    return {
+      articleId: requireNonEmptyString(item, 'articleId', operationId, 'PublishedWellbeingArticle'),
+      category: requireEnum(
+        item,
+        'category',
+        VALID_WELLBEING_CATEGORIES,
+        operationId,
+        'PublishedWellbeingArticle'
+      ),
+      updatedAt: requireIsoTimestamp(item, 'updatedAt', operationId, 'PublishedWellbeingArticle'),
+      titleEn: requireNonEmptyString(item, 'titleEn', operationId, 'PublishedWellbeingArticle'),
+      titleBn: requireNonEmptyString(item, 'titleBn', operationId, 'PublishedWellbeingArticle'),
+      titleSr: optionalString(item, 'titleSr', operationId, 'PublishedWellbeingArticle'),
+      summaryEn: requireNonEmptyString(item, 'summaryEn', operationId, 'PublishedWellbeingArticle'),
+      summaryBn: requireNonEmptyString(item, 'summaryBn', operationId, 'PublishedWellbeingArticle'),
+      summarySr: optionalString(item, 'summarySr', operationId, 'PublishedWellbeingArticle'),
+      pointsEn: requireStringArray(item, 'pointsEn', operationId, 'PublishedWellbeingArticle'),
+      pointsBn: requireStringArray(item, 'pointsBn', operationId, 'PublishedWellbeingArticle'),
+      ...(pointsSr !== undefined ? { pointsSr } : {}),
+    };
+  });
 }
 
 export function validateCompanyRosterCitizen(
@@ -582,16 +932,26 @@ export function validateCompanyRosterCitizen(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Company roster citizen payload must be an object.');
   }
-  requireNonEmptyString(raw, 'citizenId', operationId, 'CompanyRosterCitizen');
-  requireNonEmptyString(raw, 'companyId', operationId, 'CompanyRosterCitizen');
-  requireNonEmptyString(raw, 'fullNameEn', operationId, 'CompanyRosterCitizen');
-  requireNonEmptyString(raw, 'passportNumber', operationId, 'CompanyRosterCitizen');
-  requireNonEmptyString(raw, 'email', operationId, 'CompanyRosterCitizen');
-  if (typeof raw.claimStatus !== 'string' || !VALID_CLAIM_STATUSES.has(raw.claimStatus as ClaimStatus)) {
-    throwUnexpectedResponse(operationId, 'CompanyRosterCitizen has invalid claimStatus.');
-  }
-  requireFiniteNumber(raw, 'activeApplicationCount', operationId, 'CompanyRosterCitizen');
-  return raw as unknown as CompanyRosterCitizen;
+  return {
+    citizenId: requireNonEmptyString(raw, 'citizenId', operationId, 'CompanyRosterCitizen'),
+    companyId: requireNonEmptyString(raw, 'companyId', operationId, 'CompanyRosterCitizen'),
+    fullNameEn: requireNonEmptyString(raw, 'fullNameEn', operationId, 'CompanyRosterCitizen'),
+    fullNameBn: requireString(raw, 'fullNameBn', operationId, 'CompanyRosterCitizen'),
+    passportNumber: requireNonEmptyString(raw, 'passportNumber', operationId, 'CompanyRosterCitizen'),
+    nidNumber: requireString(raw, 'nidNumber', operationId, 'CompanyRosterCitizen'),
+    phone: requireString(raw, 'phone', operationId, 'CompanyRosterCitizen'),
+    email: requireNonEmptyString(raw, 'email', operationId, 'CompanyRosterCitizen'),
+    tradeCategory: requireString(raw, 'tradeCategory', operationId, 'CompanyRosterCitizen'),
+    claimStatus: requireEnum(raw, 'claimStatus', VALID_CLAIM_STATUSES, operationId, 'CompanyRosterCitizen'),
+    claimCode: optionalString(raw, 'claimCode', operationId, 'CompanyRosterCitizen'),
+    activeApplicationCount: requireNonNegativeNumber(
+      raw,
+      'activeApplicationCount',
+      operationId,
+      'CompanyRosterCitizen'
+    ),
+    addedAt: requireIsoTimestamp(raw, 'addedAt', operationId, 'CompanyRosterCitizen'),
+  };
 }
 
 export function validateCompanyRosterList(
@@ -609,18 +969,35 @@ export function validatePaymentOrder(raw: unknown, operationId: string): Payment
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Payment order payload must be an object.');
   }
-  requireNonEmptyString(raw, 'paymentId', operationId, 'PaymentOrder');
-  requireNonEmptyString(raw, 'orderReference', operationId, 'PaymentOrder');
-  requireNonEmptyString(raw, 'applicationId', operationId, 'PaymentOrder');
-  requireFiniteNumber(raw, 'amountBdt', operationId, 'PaymentOrder');
-  requireFiniteNumber(raw, 'serviceFeeBdt', operationId, 'PaymentOrder');
   if (raw.currency !== 'BDT') {
     throwUnexpectedResponse(operationId, 'PaymentOrder currency must be BDT.');
   }
-  if (typeof raw.status !== 'string' || !VALID_PAYMENT_STATUSES.has(raw.status as PaymentStatus)) {
-    throwUnexpectedResponse(operationId, 'PaymentOrder has invalid status.');
-  }
-  return raw as unknown as PaymentOrder;
+  const amountBdt = requireNonNegativeNumber(raw, 'amountBdt', operationId, 'PaymentOrder');
+  const serviceFeeBdt = requireNonNegativeNumber(raw, 'serviceFeeBdt', operationId, 'PaymentOrder');
+  const verificationFeeBdt = requireNonNegativeNumber(
+    raw,
+    'verificationFeeBdt',
+    operationId,
+    'PaymentOrder'
+  );
+  const taxBdt = optionalNonNegativeNumber(raw, 'taxBdt', operationId, 'PaymentOrder');
+
+  return {
+    paymentId: requireNonEmptyString(raw, 'paymentId', operationId, 'PaymentOrder'),
+    orderReference: requireNonEmptyString(raw, 'orderReference', operationId, 'PaymentOrder'),
+    applicationId: requireNonEmptyString(raw, 'applicationId', operationId, 'PaymentOrder'),
+    amountBdt,
+    serviceFeeBdt,
+    verificationFeeBdt,
+    ...(taxBdt !== undefined ? { taxBdt } : {}),
+    currency: 'BDT',
+    status: requireEnum(raw, 'status', VALID_PAYMENT_STATUSES, operationId, 'PaymentOrder'),
+    createdAt: requireIsoTimestamp(raw, 'createdAt', operationId, 'PaymentOrder'),
+    expiresAt: requireIsoTimestamp(raw, 'expiresAt', operationId, 'PaymentOrder'),
+    paidAt: optionalIsoTimestamp(raw, 'paidAt', operationId, 'PaymentOrder'),
+    receiptNumber: optionalString(raw, 'receiptNumber', operationId, 'PaymentOrder'),
+    simulationNote: optionalString(raw, 'simulationNote', operationId, 'PaymentOrder'),
+  };
 }
 
 export function validateVerificationReport(
@@ -630,18 +1007,63 @@ export function validateVerificationReport(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Verification report payload must be an object.');
   }
-  requireNonEmptyString(raw, 'reportId', operationId, 'VerificationReport');
-  requireNonEmptyString(raw, 'applicationId', operationId, 'VerificationReport');
-  requireNonEmptyString(raw, 'applicationCode', operationId, 'VerificationReport');
-  requireNonEmptyString(raw, 'applicantNameEn', operationId, 'VerificationReport');
-  requireFiniteNumber(raw, 'version', operationId, 'VerificationReport');
-  if (typeof raw.status !== 'string' || !VALID_REPORT_STATUSES.has(raw.status as ReportStatus)) {
-    throwUnexpectedResponse(operationId, 'VerificationReport has invalid status.');
+  const version = requireFiniteNumber(raw, 'version', operationId, 'VerificationReport');
+  if (version < 1) {
+    throwUnexpectedResponse(operationId, 'VerificationReport version must be >= 1.');
   }
   if (!Array.isArray(raw.findings)) {
     throwUnexpectedResponse(operationId, 'VerificationReport is missing findings array.');
   }
-  return raw as unknown as VerificationReport;
+
+  const findings: VerificationReport['findings'][number][] = raw.findings.map((finding) => {
+    if (!isPlainObject(finding)) {
+      throwUnexpectedResponse(operationId, 'VerificationReport finding must be an object.');
+    }
+    return {
+      checkNameEn: requireNonEmptyString(finding, 'checkNameEn', operationId, 'VerificationFinding'),
+      checkNameBn: requireNonEmptyString(finding, 'checkNameBn', operationId, 'VerificationFinding'),
+      checkNameSr: optionalString(finding, 'checkNameSr', operationId, 'VerificationFinding'),
+      outcome: requireEnum(finding, 'outcome', VALID_REPORT_OUTCOMES, operationId, 'VerificationFinding'),
+      detailEn: requireNonEmptyString(finding, 'detailEn', operationId, 'VerificationFinding'),
+      detailBn: requireNonEmptyString(finding, 'detailBn', operationId, 'VerificationFinding'),
+      detailSr: optionalString(finding, 'detailSr', operationId, 'VerificationFinding'),
+    };
+  });
+
+  return {
+    reportId: requireNonEmptyString(raw, 'reportId', operationId, 'VerificationReport'),
+    applicationId: requireNonEmptyString(raw, 'applicationId', operationId, 'VerificationReport'),
+    applicationCode: requireNonEmptyString(raw, 'applicationCode', operationId, 'VerificationReport'),
+    applicantNameEn: requireNonEmptyString(raw, 'applicantNameEn', operationId, 'VerificationReport'),
+    applicantNameBn: requireString(raw, 'applicantNameBn', operationId, 'VerificationReport'),
+    version,
+    status: requireEnum(raw, 'status', VALID_REPORT_STATUSES, operationId, 'VerificationReport'),
+    issuedAt: requireIsoTimestamp(raw, 'issuedAt', operationId, 'VerificationReport'),
+    officeOrigin: requireEnum(raw, 'officeOrigin', VALID_OFFICE_ORIGINS, operationId, 'VerificationReport'),
+    verificationSummaryEn: requireNonEmptyString(
+      raw,
+      'verificationSummaryEn',
+      operationId,
+      'VerificationReport'
+    ),
+    verificationSummaryBn: requireNonEmptyString(
+      raw,
+      'verificationSummaryBn',
+      operationId,
+      'VerificationReport'
+    ),
+    verificationSummarySr: optionalString(
+      raw,
+      'verificationSummarySr',
+      operationId,
+      'VerificationReport'
+    ),
+    findings,
+    withdrawalNoticeEn: optionalString(raw, 'withdrawalNoticeEn', operationId, 'VerificationReport'),
+    withdrawalNoticeBn: optionalString(raw, 'withdrawalNoticeBn', operationId, 'VerificationReport'),
+    withdrawalNoticeSr: optionalString(raw, 'withdrawalNoticeSr', operationId, 'VerificationReport'),
+    downloadToken: requireNonEmptyString(raw, 'downloadToken', operationId, 'VerificationReport'),
+  };
 }
 
 export function validateVerificationReportList(
@@ -663,10 +1085,12 @@ export function validateAuthorizedReportDownload(
     throwUnexpectedResponse(operationId, 'Authorized report download payload must be an object.');
   }
   const report = validateVerificationReport(raw.report, operationId);
-  const grantExpiresAt = requireNonEmptyString(raw, 'grantExpiresAt', operationId, 'AuthorizedReportDownload');
-  if (Number.isNaN(Date.parse(grantExpiresAt))) {
-    throwUnexpectedResponse(operationId, 'AuthorizedReportDownload has invalid grantExpiresAt timestamp.');
-  }
+  const grantExpiresAt = requireIsoTimestamp(
+    raw,
+    'grantExpiresAt',
+    operationId,
+    'AuthorizedReportDownload'
+  );
   if (typeof raw.contentText !== 'string') {
     throwUnexpectedResponse(operationId, 'AuthorizedReportDownload is missing contentText.');
   }
@@ -684,20 +1108,202 @@ export function validateAuthorizedDocumentPreview(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Authorized document preview payload must be an object.');
   }
-  requireNonEmptyString(raw, 'documentId', operationId, 'AuthorizedDocumentPreview');
-  requireNonEmptyString(raw, 'applicationId', operationId, 'AuthorizedDocumentPreview');
-  requireNonEmptyString(raw, 'fileName', operationId, 'AuthorizedDocumentPreview');
-  const grantExpiresAt = requireNonEmptyString(raw, 'grantExpiresAt', operationId, 'AuthorizedDocumentPreview');
-  if (Number.isNaN(Date.parse(grantExpiresAt))) {
-    throwUnexpectedResponse(operationId, 'AuthorizedDocumentPreview has invalid grantExpiresAt timestamp.');
+  const version = requireFiniteNumber(raw, 'version', operationId, 'AuthorizedDocumentPreview');
+  if (version < 1) {
+    throwUnexpectedResponse(operationId, 'AuthorizedDocumentPreview version must be >= 1.');
   }
-  if (typeof raw.slotCode !== 'string' || !VALID_DOCUMENT_SLOTS.has(raw.slotCode as DocumentSlotCode)) {
-    throwUnexpectedResponse(operationId, 'AuthorizedDocumentPreview has invalid slotCode.');
+  return {
+    documentId: requireNonEmptyString(raw, 'documentId', operationId, 'AuthorizedDocumentPreview'),
+    applicationId: requireNonEmptyString(raw, 'applicationId', operationId, 'AuthorizedDocumentPreview'),
+    slotCode: requireEnum(raw, 'slotCode', VALID_DOCUMENT_SLOTS, operationId, 'AuthorizedDocumentPreview'),
+    fileName: requireNonEmptyString(raw, 'fileName', operationId, 'AuthorizedDocumentPreview'),
+    mimeType: requireNonEmptyString(raw, 'mimeType', operationId, 'AuthorizedDocumentPreview'),
+    fileSizeBytes: requireNonNegativeNumber(raw, 'fileSizeBytes', operationId, 'AuthorizedDocumentPreview'),
+    version,
+    status: requireEnum(raw, 'status', VALID_DOCUMENT_STATUSES, operationId, 'AuthorizedDocumentPreview'),
+    uploadedAt: requireIsoTimestamp(raw, 'uploadedAt', operationId, 'AuthorizedDocumentPreview'),
+    previewSummary: requireString(raw, 'previewSummary', operationId, 'AuthorizedDocumentPreview'),
+    grantExpiresAt: requireIsoTimestamp(raw, 'grantExpiresAt', operationId, 'AuthorizedDocumentPreview'),
+  };
+}
+
+export function validateApplicationFormData(raw: unknown, operationId: string): ApplicationFormData {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Application formData must be an object.');
   }
-  if (typeof raw.status !== 'string' || !VALID_DOCUMENT_STATUSES.has(raw.status as DocumentUploadStatus)) {
-    throwUnexpectedResponse(operationId, 'AuthorizedDocumentPreview has invalid status.');
+  if (!isPlainObject(raw.fm02) || !isPlainObject(raw.fm03) || !isPlainObject(raw.fm04) || !isPlainObject(raw.fm05) || !isPlainObject(raw.fm07)) {
+    throwUnexpectedResponse(operationId, 'Application formData must include fm02, fm03, fm04, fm05, and fm07 objects.');
   }
-  return raw as unknown as AuthorizedDocumentPreview;
+
+  const fm02: FM02PersonalInfo = {
+    fm02_full_name_en: requireString(raw.fm02, 'fm02_full_name_en', operationId, 'FM02PersonalInfo'),
+    fm02_full_name_bn: requireString(raw.fm02, 'fm02_full_name_bn', operationId, 'FM02PersonalInfo'),
+    fm02_father_name: requireString(raw.fm02, 'fm02_father_name', operationId, 'FM02PersonalInfo'),
+    fm02_mother_name: requireString(raw.fm02, 'fm02_mother_name', operationId, 'FM02PersonalInfo'),
+    fm02_date_of_birth: requireString(raw.fm02, 'fm02_date_of_birth', operationId, 'FM02PersonalInfo'),
+    fm02_gender: requireEnum(raw.fm02, 'fm02_gender', VALID_FM02_GENDERS, operationId, 'FM02PersonalInfo'),
+    fm02_marital_status: requireEnum(raw.fm02, 'fm02_marital_status', VALID_FM02_MARITAL, operationId, 'FM02PersonalInfo'),
+    fm02_nationality: requireString(raw.fm02, 'fm02_nationality', operationId, 'FM02PersonalInfo'),
+    fm02_nid_number: requireString(raw.fm02, 'fm02_nid_number', operationId, 'FM02PersonalInfo'),
+    fm02_birth_reg_number: requireString(raw.fm02, 'fm02_birth_reg_number', operationId, 'FM02PersonalInfo'),
+  };
+
+  const fm03: FM03PassportInfo = {
+    fm03_passport_number: requireString(raw.fm03, 'fm03_passport_number', operationId, 'FM03PassportInfo'),
+    fm03_passport_type: requireEnum(raw.fm03, 'fm03_passport_type', VALID_FM03_PASSPORT_TYPES, operationId, 'FM03PassportInfo'),
+    fm03_issue_date: requireString(raw.fm03, 'fm03_issue_date', operationId, 'FM03PassportInfo'),
+    fm03_expiry_date: requireString(raw.fm03, 'fm03_expiry_date', operationId, 'FM03PassportInfo'),
+    fm03_issuing_authority: requireString(raw.fm03, 'fm03_issuing_authority', operationId, 'FM03PassportInfo'),
+    fm03_place_of_issue: requireString(raw.fm03, 'fm03_place_of_issue', operationId, 'FM03PassportInfo'),
+    fm03_prior_schengen_serbia_travel: requireEnum(
+      raw.fm03,
+      'fm03_prior_schengen_serbia_travel',
+      VALID_FM03_YES_NO,
+      operationId,
+      'FM03PassportInfo'
+    ),
+    fm03_prior_travel_details: requireString(raw.fm03, 'fm03_prior_travel_details', operationId, 'FM03PassportInfo'),
+  };
+
+  const fm04: FM04ContactAddressInfo = {
+    fm04_mobile_number: requireString(raw.fm04, 'fm04_mobile_number', operationId, 'FM04ContactAddressInfo'),
+    fm04_alt_mobile: requireString(raw.fm04, 'fm04_alt_mobile', operationId, 'FM04ContactAddressInfo'),
+    fm04_email: requireString(raw.fm04, 'fm04_email', operationId, 'FM04ContactAddressInfo'),
+    fm04_emergency_contact_name: requireString(raw.fm04, 'fm04_emergency_contact_name', operationId, 'FM04ContactAddressInfo'),
+    fm04_emergency_contact_phone: requireString(raw.fm04, 'fm04_emergency_contact_phone', operationId, 'FM04ContactAddressInfo'),
+    fm04_present_division: requireString(raw.fm04, 'fm04_present_division', operationId, 'FM04ContactAddressInfo'),
+    fm04_present_district: requireString(raw.fm04, 'fm04_present_district', operationId, 'FM04ContactAddressInfo'),
+    fm04_present_upazila: requireString(raw.fm04, 'fm04_present_upazila', operationId, 'FM04ContactAddressInfo'),
+    fm04_present_address_line: requireString(raw.fm04, 'fm04_present_address_line', operationId, 'FM04ContactAddressInfo'),
+    fm04_present_postal_code: requireString(raw.fm04, 'fm04_present_postal_code', operationId, 'FM04ContactAddressInfo'),
+    fm04_same_as_present: requireBoolean(raw.fm04, 'fm04_same_as_present', operationId, 'FM04ContactAddressInfo'),
+    fm04_permanent_division: requireString(raw.fm04, 'fm04_permanent_division', operationId, 'FM04ContactAddressInfo'),
+    fm04_permanent_district: requireString(raw.fm04, 'fm04_permanent_district', operationId, 'FM04ContactAddressInfo'),
+    fm04_permanent_upazila: requireString(raw.fm04, 'fm04_permanent_upazila', operationId, 'FM04ContactAddressInfo'),
+    fm04_permanent_address_line: requireString(raw.fm04, 'fm04_permanent_address_line', operationId, 'FM04ContactAddressInfo'),
+    fm04_permanent_postal_code: requireString(raw.fm04, 'fm04_permanent_postal_code', operationId, 'FM04ContactAddressInfo'),
+  };
+
+  const fm05: FM05EmploymentInfo = {
+    fm05_education_level: requireEnum(raw.fm05, 'fm05_education_level', VALID_FM05_EDUCATION, operationId, 'FM05EmploymentInfo'),
+    fm05_primary_trade: requireString(raw.fm05, 'fm05_primary_trade', operationId, 'FM05EmploymentInfo'),
+    fm05_experience_years: requireString(raw.fm05, 'fm05_experience_years', operationId, 'FM05EmploymentInfo'),
+    fm05_current_occupation: requireString(raw.fm05, 'fm05_current_occupation', operationId, 'FM05EmploymentInfo'),
+    fm05_serbia_employer_name: requireString(raw.fm05, 'fm05_serbia_employer_name', operationId, 'FM05EmploymentInfo'),
+    fm05_serbia_employer_city: requireString(raw.fm05, 'fm05_serbia_employer_city', operationId, 'FM05EmploymentInfo'),
+    fm05_job_title_serbia: requireString(raw.fm05, 'fm05_job_title_serbia', operationId, 'FM05EmploymentInfo'),
+    fm05_contract_reference: requireString(raw.fm05, 'fm05_contract_reference', operationId, 'FM05EmploymentInfo'),
+    fm05_expected_monthly_salary_eur: requireString(raw.fm05, 'fm05_expected_monthly_salary_eur', operationId, 'FM05EmploymentInfo'),
+  };
+
+  const fm07: FM07DeclarationInfo = {
+    fm07_accuracy_confirmed: requireBoolean(raw.fm07, 'fm07_accuracy_confirmed', operationId, 'FM07DeclarationInfo'),
+    fm07_terms_accepted: requireBoolean(raw.fm07, 'fm07_terms_accepted', operationId, 'FM07DeclarationInfo'),
+    fm07_privacy_acknowledged: requireBoolean(raw.fm07, 'fm07_privacy_acknowledged', operationId, 'FM07DeclarationInfo'),
+  };
+
+  return { fm02, fm03, fm04, fm05, fm07 };
+}
+
+function validateApplicationDocument(raw: unknown, operationId: string): ApplicationDocument {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Application document item must be an object.');
+  }
+  const version = requireFiniteNumber(raw, 'version', operationId, 'ApplicationDocument');
+  if (version < 1) {
+    throwUnexpectedResponse(operationId, 'ApplicationDocument version must be >= 1.');
+  }
+  return {
+    documentId: requireNonEmptyString(raw, 'documentId', operationId, 'ApplicationDocument'),
+    slotCode: requireEnum(raw, 'slotCode', VALID_DOCUMENT_SLOTS, operationId, 'ApplicationDocument'),
+    fileName: requireNonEmptyString(raw, 'fileName', operationId, 'ApplicationDocument'),
+    mimeType: requireNonEmptyString(raw, 'mimeType', operationId, 'ApplicationDocument'),
+    fileSizeBytes: requireNonNegativeNumber(raw, 'fileSizeBytes', operationId, 'ApplicationDocument'),
+    status: requireEnum(raw, 'status', VALID_DOCUMENT_STATUSES, operationId, 'ApplicationDocument'),
+    uploadedAt: requireIsoTimestamp(raw, 'uploadedAt', operationId, 'ApplicationDocument'),
+    version,
+    rejectionReason: optionalString(raw, 'rejectionReason', operationId, 'ApplicationDocument'),
+    previewSummary: optionalString(raw, 'previewSummary', operationId, 'ApplicationDocument'),
+  };
+}
+
+function validateApplicationTimelineEvent(
+  raw: unknown,
+  operationId: string
+): ApplicationTimelineEvent {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Application timeline item must be an object.');
+  }
+  return {
+    eventId: requireNonEmptyString(raw, 'eventId', operationId, 'ApplicationTimelineEvent'),
+    timestamp: requireIsoTimestamp(raw, 'timestamp', operationId, 'ApplicationTimelineEvent'),
+    office: requireEnum(raw, 'office', VALID_TIMELINE_OFFICES, operationId, 'ApplicationTimelineEvent'),
+    titleEn: requireNonEmptyString(raw, 'titleEn', operationId, 'ApplicationTimelineEvent'),
+    titleBn: requireNonEmptyString(raw, 'titleBn', operationId, 'ApplicationTimelineEvent'),
+    titleSr: optionalString(raw, 'titleSr', operationId, 'ApplicationTimelineEvent'),
+    descriptionEn: requireNonEmptyString(raw, 'descriptionEn', operationId, 'ApplicationTimelineEvent'),
+    descriptionBn: requireNonEmptyString(raw, 'descriptionBn', operationId, 'ApplicationTimelineEvent'),
+    descriptionSr: optionalString(raw, 'descriptionSr', operationId, 'ApplicationTimelineEvent'),
+    statusAfter: requireEnum(
+      raw,
+      'statusAfter',
+      VALID_APPLICATION_STATUSES,
+      operationId,
+      'ApplicationTimelineEvent'
+    ),
+  };
+}
+
+function validateEvidenceRequestItem(
+  raw: unknown,
+  operationId: string,
+  expectedApplicationId: string
+): EvidenceRequestItem {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Evidence request item must be an object.');
+  }
+  const applicationId = requireNonEmptyString(raw, 'applicationId', operationId, 'EvidenceRequestItem');
+  if (applicationId !== expectedApplicationId) {
+    throwUnexpectedResponse(
+      operationId,
+      `EvidenceRequestItem applicationId "${applicationId}" does not match parent "${expectedApplicationId}".`
+    );
+  }
+  if (!Array.isArray(raw.requiredSlots)) {
+    throwUnexpectedResponse(operationId, 'EvidenceRequestItem is missing requiredSlots array.');
+  }
+  const requiredSlots: DocumentSlotCode[] = raw.requiredSlots.map((slot) => {
+    if (typeof slot !== 'string' || !VALID_DOCUMENT_SLOTS.has(slot as DocumentSlotCode)) {
+      throwUnexpectedResponse(operationId, 'EvidenceRequestItem contains invalid requiredSlot.');
+    }
+    return slot as DocumentSlotCode;
+  });
+
+  return {
+    requestId: requireNonEmptyString(raw, 'requestId', operationId, 'EvidenceRequestItem'),
+    applicationId,
+    createdAt: requireIsoTimestamp(raw, 'createdAt', operationId, 'EvidenceRequestItem'),
+    dueDate: requireIsoTimestamp(raw, 'dueDate', operationId, 'EvidenceRequestItem'),
+    office: requireEnum(raw, 'office', VALID_OFFICE_ORIGINS, operationId, 'EvidenceRequestItem'),
+    status: requireEnum(raw, 'status', VALID_EVIDENCE_STATUSES, operationId, 'EvidenceRequestItem'),
+    reasonEn: requireNonEmptyString(raw, 'reasonEn', operationId, 'EvidenceRequestItem'),
+    reasonBn: requireNonEmptyString(raw, 'reasonBn', operationId, 'EvidenceRequestItem'),
+    reasonSr: optionalString(raw, 'reasonSr', operationId, 'EvidenceRequestItem'),
+    requiredSlots,
+    allowReopenedCorrection: requireBoolean(
+      raw,
+      'allowReopenedCorrection',
+      operationId,
+      'EvidenceRequestItem'
+    ),
+    applicantResponseNote: optionalString(
+      raw,
+      'applicantResponseNote',
+      operationId,
+      'EvidenceRequestItem'
+    ),
+    respondedAt: optionalIsoTimestamp(raw, 'respondedAt', operationId, 'EvidenceRequestItem'),
+  };
 }
 
 export function validateCitizenApplication(
@@ -707,32 +1313,148 @@ export function validateCitizenApplication(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Citizen application payload must be an object.');
   }
-  requireNonEmptyString(raw, 'applicationId', operationId, 'CitizenApplication');
-  requireNonEmptyString(raw, 'applicationCode', operationId, 'CitizenApplication');
-  requireFiniteNumber(raw, 'revision', operationId, 'CitizenApplication');
-  requireNonEmptyString(raw, 'ownerUserId', operationId, 'CitizenApplication');
+  const applicationId = requireNonEmptyString(raw, 'applicationId', operationId, 'CitizenApplication');
+  const applicationCode = requireNonEmptyString(raw, 'applicationCode', operationId, 'CitizenApplication');
+  const revision = requireFiniteNumber(raw, 'revision', operationId, 'CitizenApplication');
+  if (revision < 1) {
+    throwUnexpectedResponse(operationId, 'CitizenApplication revision must be >= 1.');
+  }
+  const ownerUserId = requireNonEmptyString(raw, 'ownerUserId', operationId, 'CitizenApplication');
   if (raw.ownerAccountType !== 'INDIVIDUAL' && raw.ownerAccountType !== 'COMPANY') {
     throwUnexpectedResponse(operationId, 'CitizenApplication has invalid ownerAccountType.');
   }
-  if (typeof raw.status !== 'string' || !VALID_APPLICATION_STATUSES.has(raw.status as ApplicationStatus)) {
-    throwUnexpectedResponse(operationId, 'CitizenApplication has invalid status.');
+  const ownerAccountType: AccountType = raw.ownerAccountType;
+
+  const submittedByCompanyIdRaw = optionalString(
+    raw,
+    'submittedByCompanyId',
+    operationId,
+    'CitizenApplication'
+  );
+  const submittedByCompanyId =
+    submittedByCompanyIdRaw && submittedByCompanyIdRaw.trim()
+      ? submittedByCompanyIdRaw.trim()
+      : undefined;
+
+  if (ownerAccountType === 'COMPANY' && !submittedByCompanyId) {
+    throwUnexpectedResponse(
+      operationId,
+      'COMPANY-owned CitizenApplication is missing authoritative submittedByCompanyId.'
+    );
   }
-  if (typeof raw.paymentStatus !== 'string' || !VALID_PAYMENT_STATUSES.has(raw.paymentStatus as PaymentStatus)) {
-    throwUnexpectedResponse(operationId, 'CitizenApplication has invalid paymentStatus.');
+  if (ownerAccountType === 'INDIVIDUAL' && submittedByCompanyId) {
+    throwUnexpectedResponse(
+      operationId,
+      'INDIVIDUAL-owned CitizenApplication must not carry submittedByCompanyId.'
+    );
   }
-  if (typeof raw.citizenClaimStatus !== 'string' || !VALID_CLAIM_STATUSES.has(raw.citizenClaimStatus as ClaimStatus)) {
-    throwUnexpectedResponse(operationId, 'CitizenApplication has invalid citizenClaimStatus.');
-  }
-  if (!isPlainObject(raw.formData)) {
-    throwUnexpectedResponse(operationId, 'CitizenApplication is missing formData object.');
-  }
-  if (!Array.isArray(raw.documents) || !Array.isArray(raw.timeline) || !Array.isArray(raw.evidenceRequests) || !Array.isArray(raw.reports) || !Array.isArray(raw.allowedActions)) {
+
+  const submittedByCompanyName = optionalString(
+    raw,
+    'submittedByCompanyName',
+    operationId,
+    'CitizenApplication'
+  );
+  const citizenRosterId = optionalString(raw, 'citizenRosterId', operationId, 'CitizenApplication');
+  const citizenClaimStatus = requireEnum(
+    raw,
+    'citizenClaimStatus',
+    VALID_CLAIM_STATUSES,
+    operationId,
+    'CitizenApplication'
+  );
+  const status = requireEnum(raw, 'status', VALID_APPLICATION_STATUSES, operationId, 'CitizenApplication');
+  const paymentStatus = requireEnum(
+    raw,
+    'paymentStatus',
+    VALID_PAYMENT_STATUSES,
+    operationId,
+    'CitizenApplication'
+  );
+  const isLocked = requireBoolean(raw, 'isLocked', operationId, 'CitizenApplication');
+  const createdAt = requireIsoTimestamp(raw, 'createdAt', operationId, 'CitizenApplication');
+  const updatedAt = requireIsoTimestamp(raw, 'updatedAt', operationId, 'CitizenApplication');
+  const submittedAt = optionalIsoTimestamp(raw, 'submittedAt', operationId, 'CitizenApplication');
+
+  const formData = validateApplicationFormData(raw.formData, operationId);
+
+  if (
+    !Array.isArray(raw.documents) ||
+    !Array.isArray(raw.timeline) ||
+    !Array.isArray(raw.evidenceRequests) ||
+    !Array.isArray(raw.reports) ||
+    !Array.isArray(raw.allowedActions)
+  ) {
     throwUnexpectedResponse(operationId, 'CitizenApplication is missing required collection arrays.');
   }
+
+  const documents = raw.documents.map((doc) => validateApplicationDocument(doc, operationId));
+  const timeline = raw.timeline.map((evt) => validateApplicationTimelineEvent(evt, operationId));
+  const evidenceRequests = raw.evidenceRequests.map((req) =>
+    validateEvidenceRequestItem(req, operationId, applicationId)
+  );
+
+  let payment: PaymentOrder | undefined;
   if (raw.payment !== undefined && raw.payment !== null) {
-    validatePaymentOrder(raw.payment, operationId);
+    payment = validatePaymentOrder(raw.payment, operationId);
+    if (payment.applicationId !== applicationId) {
+      throwUnexpectedResponse(
+        operationId,
+        `CitizenApplication payment applicationId "${payment.applicationId}" does not match "${applicationId}".`
+      );
+    }
   }
-  return raw as unknown as CitizenApplication;
+
+  const reports = raw.reports.map((rep) => {
+    const validatedReport = validateVerificationReport(rep, operationId);
+    if (validatedReport.applicationId !== applicationId) {
+      throwUnexpectedResponse(
+        operationId,
+        `CitizenApplication report applicationId "${validatedReport.applicationId}" does not match "${applicationId}".`
+      );
+    }
+    return validatedReport;
+  });
+
+  const allowedActions: CitizenApplication['allowedActions'][number][] = raw.allowedActions.map(
+    (action) => {
+      if (
+        typeof action !== 'string' ||
+        !VALID_ALLOWED_ACTIONS.has(action as CitizenApplication['allowedActions'][number])
+      ) {
+        throwUnexpectedResponse(
+          operationId,
+          `CitizenApplication contains invalid allowedAction "${String(action)}".`
+        );
+      }
+      return action as CitizenApplication['allowedActions'][number];
+    }
+  );
+
+  return {
+    applicationId,
+    applicationCode,
+    revision,
+    ownerAccountType,
+    ownerUserId,
+    ...(submittedByCompanyId ? { submittedByCompanyId } : {}),
+    ...(submittedByCompanyName !== undefined ? { submittedByCompanyName } : {}),
+    ...(citizenRosterId !== undefined ? { citizenRosterId } : {}),
+    citizenClaimStatus,
+    status,
+    paymentStatus,
+    isLocked,
+    createdAt,
+    updatedAt,
+    ...(submittedAt !== undefined ? { submittedAt } : {}),
+    formData,
+    documents,
+    timeline,
+    evidenceRequests,
+    ...(payment !== undefined ? { payment } : {}),
+    reports,
+    allowedActions,
+  };
 }
 
 export function validateCitizenApplicationList(
@@ -750,20 +1472,21 @@ export function validateNotificationItem(raw: unknown, operationId: string): Not
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Notification payload must be an object.');
   }
-  requireNonEmptyString(raw, 'notificationId', operationId, 'NotificationItem');
-  requireNonEmptyString(raw, 'userId', operationId, 'NotificationItem');
-  requireNonEmptyString(raw, 'titleEn', operationId, 'NotificationItem');
-  requireNonEmptyString(raw, 'bodyEn', operationId, 'NotificationItem');
-  if (typeof raw.read !== 'boolean') {
-    throwUnexpectedResponse(operationId, 'NotificationItem is missing boolean read flag.');
-  }
-  if (
-    typeof raw.category !== 'string' ||
-    !VALID_NOTIFICATION_CATEGORIES.has(raw.category as NotificationItem['category'])
-  ) {
-    throwUnexpectedResponse(operationId, 'NotificationItem has invalid category.');
-  }
-  return raw as unknown as NotificationItem;
+  return {
+    notificationId: requireNonEmptyString(raw, 'notificationId', operationId, 'NotificationItem'),
+    userId: requireNonEmptyString(raw, 'userId', operationId, 'NotificationItem'),
+    createdAt: requireIsoTimestamp(raw, 'createdAt', operationId, 'NotificationItem'),
+    category: requireEnum(raw, 'category', VALID_NOTIFICATION_CATEGORIES, operationId, 'NotificationItem'),
+    titleEn: requireNonEmptyString(raw, 'titleEn', operationId, 'NotificationItem'),
+    titleBn: requireNonEmptyString(raw, 'titleBn', operationId, 'NotificationItem'),
+    titleSr: optionalString(raw, 'titleSr', operationId, 'NotificationItem'),
+    bodyEn: requireNonEmptyString(raw, 'bodyEn', operationId, 'NotificationItem'),
+    bodyBn: requireNonEmptyString(raw, 'bodyBn', operationId, 'NotificationItem'),
+    bodySr: optionalString(raw, 'bodySr', operationId, 'NotificationItem'),
+    read: requireBoolean(raw, 'read', operationId, 'NotificationItem'),
+    actionPath: optionalString(raw, 'actionPath', operationId, 'NotificationItem'),
+    relatedApplicationId: optionalString(raw, 'relatedApplicationId', operationId, 'NotificationItem'),
+  };
 }
 
 export function validateNotificationList(raw: unknown, operationId: string): NotificationItem[] {
