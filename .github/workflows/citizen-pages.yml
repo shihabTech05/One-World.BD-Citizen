@@ -15,12 +15,23 @@ jobs:
         with:
           fetch-depth: 0
       - name: Pre-release source recovery bundle and restore check
+        env:
+          PRE_RELEASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
-          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" 5b952d9a27df9fc200e701416be99a9e1cbedd63 --branches --tags
+          set -euo pipefail
+          tested_sha="$(git rev-parse HEAD)"
+          base_sha="$PRE_RELEASE_SHA"
+          if [ -z "$base_sha" ] || [ "$base_sha" = 0000000000000000000000000000000000000000 ]; then base_sha="$tested_sha"; fi
+          git cat-file -e "$base_sha^{commit}"
+          git update-ref refs/heads/owbd-recovery-pre-release "$base_sha"
+          git update-ref refs/heads/owbd-recovery-tested-head "$tested_sha"
+          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" --all
           git bundle verify "$RUNNER_TEMP/citizen-pre-release.bundle"
           git clone --no-checkout "$RUNNER_TEMP/citizen-pre-release.bundle" "$RUNNER_TEMP/restore-check"
-          git -C "$RUNNER_TEMP/restore-check" checkout --detach 5b952d9a27df9fc200e701416be99a9e1cbedd63
-          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "5b952d9a27df9fc200e701416be99a9e1cbedd63"
+          git -C "$RUNNER_TEMP/restore-check" checkout --detach "$base_sha"
+          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "$base_sha"
+          git -C "$RUNNER_TEMP/restore-check" checkout --detach "$tested_sha"
+          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "$tested_sha"
           git -C "$RUNNER_TEMP/restore-check" fsck --full
           (cd "$RUNNER_TEMP" && sha256sum citizen-pre-release.bundle > citizen-pre-release.bundle.sha256 && sha256sum -c citizen-pre-release.bundle.sha256)
       - uses: actions/upload-artifact@v4
@@ -51,6 +62,34 @@ jobs:
           find dist/assets -type f -name '*.js' | grep -q .
           cmp dist/index.html dist/404.html
           for route in wellbeing guidance auth/login auth/register auth/recovery auth/activate portal portal/individual portal/company portal/company/roster portal/applications portal/applications/new portal/reports portal/notifications portal/profile; do cmp dist/index.html "dist/$route/index.html"; done
+      - name: Public deployment security audit (block internal docs, secrets, SQL & sandbox artifacts)
+        run: |
+          set -e
+          if [ -d public/assets/aistudio ] || [ -d dist/assets/aistudio ]; then
+            echo "SECURITY FAIL: internal aistudio artifact directory detected" >&2
+            exit 1
+          fi
+          if find public dist -type f \( -iname '*ledger*' -o -iname '*.sql' -o -iname '*.bundle' \) | grep -q .; then
+            echo "SECURITY FAIL: internal ledger, SQL, or bundle file detected in public/ or dist/" >&2
+            exit 1
+          fi
+          if grep -rnEI '(sb_secret_[A-Za-z0-9_-]{6,}|dev-synthetic-pass|ariful\.islam@example\.test|rep@dhakatalent\.example\.test|nabila\.rahman@example\.test|/__dev_sandbox/session)' dist/; then
+            echo "SECURITY FAIL: forbidden secret or synthetic test credential found in dist/" >&2
+            exit 1
+          fi
+      - name: Verify release metadata and hosted acceptance release gate
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          grep -q '"version": "R3.2.1"' dist/release.json
+          grep -q '"revision": "B01-V1.4"' dist/release.json
+          if [ -z "$VITE_API_BASE_URL" ] || [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "RELEASE GATE STATUS: HOSTED_ACCEPTANCE_BLOCKED (production API / managed auth vars not provisioned; frontend build & local verification passed, complete hosted B01 functional acceptance NOT claimed)."
+          else
+            echo "RELEASE GATE STATUS: PRODUCTION_CONFIG_PRESENT (verify live hosted acceptance suite before sign-off)."
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
