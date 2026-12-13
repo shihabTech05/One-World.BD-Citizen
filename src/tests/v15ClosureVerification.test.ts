@@ -8,6 +8,7 @@ import {
   executeRemoteHttpRequest,
   unwrapApiResponseEnvelope,
 } from '../api/client/httpClient';
+import { completeManagedLogout, revokeManagedSessionGrants } from '../api/client/managedAuthClient';
 import { CITIZEN_API_OPERATIONS, ALL_BACKEND_HANDOFF_GAPS } from '../api/contracts/operations';
 import {
   validateCitizenApplication,
@@ -476,4 +477,42 @@ test('B01: successful provider and A78 reads do not certify unexecuted authentic
   assert.equal(r.exitCode, 1);
   const workflow = fs.readFileSync(path.join(WORKSPACE_ROOT,'.github/workflows/citizen-pages.yml'),'utf8');
   assert.match(workflow,/deploy_preview:\s*\n\s*if: false/);
+});
+
+
+test('B01 A77: scoped grant revocation precedes logout and a failed grant check never suppresses provider logout', async () => {
+  const calls: string[] = [];
+  await completeManagedLogout(async () => { calls.push('grants'); }, async () => { calls.push('provider'); });
+  assert.deepEqual(calls, ['grants','provider']);
+  calls.length = 0;
+  await assert.rejects(() => completeManagedLogout(
+    async () => { calls.push('grants'); throw new Error('transport'); },
+    async () => { calls.push('provider'); }
+  ), (error: unknown) => error instanceof ApiClientError && error.shape.code === 'UNAVAILABLE');
+  assert.deepEqual(calls, ['grants','provider']);
+});
+
+test('B01 A77: require actual grant revocation confirmation and never send token to non-production origins', async () => {
+  const cfg = { apiBaseUrl:'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api', supabaseAnonKey:'test-public' };
+  const meta = {contractVersion:'1.1',requestId:'synthetic-revoke',serverTime:'2026-12-13T00:00:00Z'};
+  let sent = 0;
+  await revokeManagedSessionGrants('test-token',cfg,async (input,init) => {
+    sent++;
+    assert.equal(String(input),cfg.apiBaseUrl+'/session/revoke-file-grants');
+    assert.equal(init?.method,'POST');
+    assert.equal(init?.body,'{}');
+    assert.equal(init?.redirect,'error');
+    assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer test-token');
+    return new Response(JSON.stringify({data:{accepted:true},meta}),{status:200});
+  });
+  assert.equal(sent,1);
+  for(const data of [{}, {accepted:false}, null]){
+    await assert.rejects(() => revokeManagedSessionGrants('test-token',cfg,async () =>
+      new Response(JSON.stringify({data,meta}),{status:200})));
+  }
+  await assert.rejects(() => revokeManagedSessionGrants('test-token',{...cfg,apiBaseUrl:cfg.apiBaseUrl+'-candidate'},async () => {
+    sent++;
+    throw new Error('must not call');
+  }));
+  assert.equal(sent,1);
 });
