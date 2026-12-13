@@ -2,9 +2,15 @@ import type { ApiErrorShape, AuthUserProfile, CitizenPermission } from '../../ap
 import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
 
 const CLIENT_REFERENCE_REGEX = /^(OWBD-[A-Z]{2,5}-[A-Z0-9]{3,12}|RL-\d{4}-\d{3,8})$/i;
+const CLAIM_OR_CLIENT_REFERENCE_REGEX =
+  /^(OWBD-[A-Z]{2,5}-[A-Z0-9]{3,12}|RL-\d{4}-\d{3,8}|CLM-[A-Z0-9]{2,10}-[A-Z0-9]{3,12}|CIT-ROS-[A-Z0-9-]{3,24})$/i;
 
 export function isValidClientReference(value: string): boolean {
   return CLIENT_REFERENCE_REGEX.test(value.trim());
+}
+
+export function isValidClaimOrClientReference(value: string): boolean {
+  return CLAIM_OR_CLIENT_REFERENCE_REGEX.test(value.trim());
 }
 
 export function isValidLoginIdentifier(value: string): boolean {

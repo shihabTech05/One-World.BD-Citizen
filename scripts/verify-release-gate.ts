@@ -187,81 +187,107 @@ export async function evaluateLiveReleaseGate(options: {
 
   // 2. Probe production owbd-api availability (HTTP 404 or missing VITE_API_BASE_URL is strictly BLOCKED, never PASS)
   const targetProdBase = runtimeConfig.apiBaseUrl || DEFAULT_PRODUCTION_API_URL;
-  try {
-    const prodRes = await fetchFn(`${targetProdBase}/help?locale=EN`, {
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!runtimeConfig.apiBaseUrl) {
-      hostedProductionApiAvailability = 'BLOCKED';
-      notes.push(
-        `VITE_API_BASE_URL not configured; default production probe (${targetProdBase}/help?locale=EN) returned HTTP ${prodRes.status}.`
-      );
-    } else if (prodRes.status === 200) {
-      const json = await prodRes.json();
-      const unwrapped = unwrapApiResponseEnvelope(json, 'OW_CIT_PUBLIC_001');
-      const validated = validateHostedHelpResponse(unwrapped, 'OW_CIT_PUBLIC_001');
-      hostedProductionApiAvailability = validated.items.length > 0 ? 'PASS' : 'FAIL';
-      notes.push(`Configured production API ${targetProdBase}/help?locale=EN returned 200 OK.`);
-    } else if (prodRes.status === 404) {
-      hostedProductionApiAvailability = 'BLOCKED';
-      notes.push(`Production API ${targetProdBase}/help?locale=EN returned HTTP 404 NOT_FOUND (never accepted as PASS).`);
-    } else {
-      hostedProductionApiAvailability = prodRes.status >= 500 ? 'FAIL' : 'BLOCKED';
-      notes.push(`Production API ${targetProdBase}/help?locale=EN returned HTTP ${prodRes.status}.`);
-    }
-  } catch (err) {
-    hostedProductionApiAvailability = runtimeConfig.apiBaseUrl ? 'FAIL' : 'BLOCKED';
-    notes.push(`Production API probe failed: ${err instanceof Error ? err.message : 'network error'}`);
-  }
-
-  // 3. Managed Auth + Session Restore & Logout require valid Supabase public config + verified live session probe
-  if (!runtimeConfig.managedAuthReady) {
-    hostedManagedAuthFlows = 'BLOCKED';
-    hostedSessionRestoreAndLogout = 'BLOCKED';
-    notes.push(
-      'Managed Auth prerequisites missing (VITE_SUPABASE_URL / publishable VITE_SUPABASE_ANON_KEY / active citizen accounts).'
-    );
-  } else if (hostedProductionApiAvailability !== 'PASS') {
-    hostedManagedAuthFlows = 'BLOCKED';
-    hostedSessionRestoreAndLogout = 'BLOCKED';
-    notes.push('Production owbd-api unavailable; managed Auth and session restoration acceptance remain BLOCKED.');
-  } else if (!env.OWBD_HOSTED_CITIZEN_TEST_TOKEN) {
-    hostedManagedAuthFlows = 'SKIPPED';
-    hostedSessionRestoreAndLogout = 'SKIPPED';
-    notes.push('No live citizen acceptance token supplied (OWBD_HOSTED_CITIZEN_TEST_TOKEN); certified release blocked.');
+  // Do not send credentials or certify a different origin or an acceptance-only API.
+  if (runtimeConfig.apiBaseUrl && runtimeConfig.apiBaseUrl !== DEFAULT_PRODUCTION_API_URL) {
+    hostedProductionApiAvailability = 'BLOCKED';
+    notes.push('Configured API is not the authoritative production owbd-api endpoint; certification denied.');
   } else {
     try {
-      const userRes = await fetchFn(`${runtimeConfig.supabaseUrl}/auth/v1/user`, {
-        headers: {
-          apikey: runtimeConfig.supabaseAnonKey,
-          Authorization: `Bearer ${env.OWBD_HOSTED_CITIZEN_TEST_TOKEN}`,
-        },
+      const prodRes = await fetchFn(`${targetProdBase}/help?locale=EN`, {
         signal: AbortSignal.timeout(6000),
+        redirect: 'error',
       });
-      const casesRes = await fetchFn(`${targetProdBase}/cases`, {
-        headers: {
-          apikey: runtimeConfig.supabaseAnonKey,
-          Authorization: `Bearer ${env.OWBD_HOSTED_CITIZEN_TEST_TOKEN}`,
-        },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (userRes.status === 200 && casesRes.status === 200) {
-        hostedManagedAuthFlows = 'PASS';
-        hostedSessionRestoreAndLogout = 'PASS';
-        notes.push('Live Managed Auth /auth/v1/user and authenticated /cases probe returned 200 OK.');
+      if (!runtimeConfig.apiBaseUrl) {
+        hostedProductionApiAvailability = 'BLOCKED';
+        notes.push(`VITE_API_BASE_URL not configured; production probe returned HTTP ${prodRes.status}.`);
+      } else if (prodRes.status === 200) {
+        const json = await prodRes.json();
+        const unwrapped = unwrapApiResponseEnvelope(json, 'OW_CIT_PUBLIC_001');
+        const validated = validateHostedHelpResponse(unwrapped, 'OW_CIT_PUBLIC_001');
+        hostedProductionApiAvailability = validated.items.length > 0 ? 'PASS' : 'FAIL';
+        notes.push('Authoritative production /help?locale=EN returned a valid response.');
       } else {
-        hostedManagedAuthFlows = userRes.status === 200 ? 'PASS' : 'FAIL';
-        hostedSessionRestoreAndLogout = casesRes.status === 200 ? 'PASS' : 'FAIL';
-        notes.push(
-          `Authenticated hosted probe failed (/auth/v1/user -> ${userRes.status}, /cases -> ${casesRes.status}).`
-        );
+        hostedProductionApiAvailability = prodRes.status >= 500 ? 'FAIL' : 'BLOCKED';
+        notes.push(`Production API returned HTTP ${prodRes.status}.`);
       }
-    } catch (err) {
+    } catch {
+      hostedProductionApiAvailability = runtimeConfig.apiBaseUrl ? 'FAIL' : 'BLOCKED';
+      notes.push('Production API probe failed.');
+    }
+  }
+
+  // 3. A bearer-token read is only a diagnostic, not managed-auth or lifecycle acceptance.
+  // Only call the exact approved provider and production origins; never forward a test token
+  // to an arbitrary configured host or follow a redirect.
+  if (
+    !runtimeConfig.managedAuthReady ||
+    runtimeConfig.supabaseUrl !== 'https://kxnwyeqyutuedowmrjll.supabase.co'
+  ) {
+    notes.push('Approved Supabase managed Auth configuration is missing.');
+  } else if (hostedProductionApiAvailability !== 'PASS') {
+    notes.push('Authoritative production API unavailable; authenticated acceptance remains BLOCKED.');
+  } else if (
+    typeof env.OWBD_HOSTED_CITIZEN_TEST_TOKEN !== 'string' ||
+    !env.OWBD_HOSTED_CITIZEN_TEST_TOKEN.trim()
+  ) {
+    hostedManagedAuthFlows = 'SKIPPED';
+    hostedSessionRestoreAndLogout = 'SKIPPED';
+    notes.push('No authorized live Citizen acceptance token supplied.');
+  } else {
+    try {
+      const headers = {
+        apikey: runtimeConfig.supabaseAnonKey,
+        Authorization: `Bearer ${env.OWBD_HOSTED_CITIZEN_TEST_TOKEN}`,
+      };
+      const userRes = await fetchFn(`${runtimeConfig.supabaseUrl}/auth/v1/user`, {
+        headers,
+        signal: AbortSignal.timeout(6000),
+        redirect: 'error',
+      });
+      const accessRes = await fetchFn(`${targetProdBase}/session/access`, {
+        headers,
+        signal: AbortSignal.timeout(6000),
+        redirect: 'error',
+      });
+      if (userRes.status !== 200 || accessRes.status !== 200) {
+        hostedManagedAuthFlows = 'FAIL';
+        hostedSessionRestoreAndLogout = 'FAIL';
+        notes.push(
+          `Authenticated diagnostic failed (provider=${userRes.status}, A78=${accessRes.status}).`
+        );
+      } else {
+        const user = await userRes.json();
+        const access = unwrapApiResponseEnvelope<unknown>(await accessRes.json(), 'A78');
+        const projection = access as Record<string, unknown> | null;
+        if (
+          !user ||
+          typeof user.id !== 'string' ||
+          !projection ||
+          typeof projection !== 'object' ||
+          Array.isArray(projection) ||
+          projection.subjectId !== user.id ||
+          !Array.isArray(projection.activeRoles) ||
+          !projection.activeRoles.includes('CITIZEN') ||
+          !Array.isArray(projection.allowedWorkspaces) ||
+          !projection.allowedWorkspaces.includes('CITIZEN')
+        ) {
+          hostedManagedAuthFlows = 'FAIL';
+          hostedSessionRestoreAndLogout = 'FAIL';
+          notes.push('A78 did not return a matching authorized Individual Citizen projection.');
+        } else {
+          notes.push(
+            'Provider and A78 returned a matching Citizen identity. This verifies a read only; enrollment, Company authorization, recovery, browser restoration and revocation still require executed lifecycle evidence.'
+          );
+          // Deliberately BLOCKED until the authorized lifecycle test runner executes the
+          // required positive and negative tests. Do not infer these from two GETs.
+          hostedManagedAuthFlows = 'BLOCKED';
+          hostedSessionRestoreAndLogout = 'BLOCKED';
+        }
+      }
+    } catch {
       hostedManagedAuthFlows = 'FAIL';
       hostedSessionRestoreAndLogout = 'FAIL';
-      notes.push(
-        `Authenticated hosted probe error: ${err instanceof Error ? err.message : 'network error'}`
-      );
+      notes.push('Authenticated diagnostic failed.');
     }
   }
 

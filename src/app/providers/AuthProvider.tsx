@@ -13,7 +13,11 @@ import {
   type SessionInvalidationReason,
 } from '../../api/client/httpClient';
 import { reportClientDiagnostic } from '../../api/contracts/runtimeValidators';
-import { citizenApi } from '../../api/endpoints/citizenApi';
+import {
+  citizenApi,
+  clearSessionAccountContext,
+  registerSessionAccountContext,
+} from '../../api/endpoints/citizenApi';
 import type { AuthSession, AuthUserProfile } from '../../api/contracts/types';
 import { appConfig } from '../configuration/env';
 import {
@@ -103,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       restoreControllerRef.current?.abort();
       restoreControllerRef.current = null;
 
+      clearSessionAccountContext();
       setSession(null);
       setAuthStatus(reason);
       setSessionInvalidationReason(reason);
@@ -141,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authEpochRef.current += 1;
         restoreControllerRef.current?.abort();
         restoreControllerRef.current = null;
+        clearSessionAccountContext();
         setSession(null);
         setAuthStatus('UNAUTHENTICATED');
         setSessionInvalidationReason(null);
@@ -189,6 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (isValidAuthenticatedSession(restored)) {
+        registerSessionAccountContext(restored);
         setSession(restored);
         setAuthStatus('AUTHENTICATED');
         setSessionInvalidationReason(null);
@@ -209,6 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               return;
             }
             if (isValidAuthenticatedSession(refreshed)) {
+              registerSessionAccountContext(refreshed);
               setSession(refreshed);
               setAuthStatus('AUTHENTICATED');
               setSessionInvalidationReason(null);
@@ -292,6 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             session.refreshToken
           );
           if (epochAtRefresh === authEpochRef.current && isValidAuthenticatedSession(refreshed)) {
+            registerSessionAccountContext(refreshed);
             setSession(refreshed);
             setAuthStatus('AUTHENTICATED');
             return;
@@ -355,6 +364,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Clear private server caches whenever account identity changes
       void queryClient.cancelQueries();
       queryClient.clear();
+      clearSessionAccountContext();
+      registerSessionAccountContext(nextSession);
       setSession(nextSession);
       setAuthStatus('AUTHENTICATED');
       setSessionInvalidationReason(null);
@@ -409,6 +420,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       serverRevoked = false;
       reportClientDiagnostic('Server-side session revocation failed during sign-out', error);
     } finally {
+      clearSessionAccountContext(token);
       setSession(null);
       setAuthStatus('UNAUTHENTICATED');
       setSessionInvalidationReason(null);

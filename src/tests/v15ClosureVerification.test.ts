@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ApiClientError,
+  buildContractRequestHeaders,
   executeRemoteHttpRequest,
   unwrapApiResponseEnvelope,
 } from '../api/client/httpClient';
+import { completeManagedLogout, revokeManagedSessionGrants } from '../api/client/managedAuthClient';
 import { CITIZEN_API_OPERATIONS, ALL_BACKEND_HANDOFF_GAPS } from '../api/contracts/operations';
 import {
   validateCitizenApplication,
@@ -423,4 +425,177 @@ test('V1.5 Fix 02 & Fix 03: release gate blocks certified production when hosted
   const a18Gap = ALL_BACKEND_HANDOFF_GAPS.find((g) => g.operationId === 'OW_CIT_CLAIM_002');
   assert.ok(a18Gap);
   assert.match(a18Gap.observedFailure, /401 UNAUTHENTICATED/i);
+});
+
+test('B01: public Supabase help does not send JSON as workspace context', () => {
+  const headers = buildContractRequestHeaders({
+    contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
+    baseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
+    hasBody: false,
+  });
+  assert.equal(headers['x-owbd-context'], undefined);
+  assert.equal(headers.Authorization, undefined);
+});
+
+test('B01: acceptance-only URL cannot receive hosted credentials or certify production', async () => {
+  const seen: string[] = [];
+  const r = await evaluateLiveReleaseGate({
+    channel: 'certified-production',
+    env: {
+      VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api-candidate',
+      VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'test-public-key',
+      OWBD_HOSTED_CITIZEN_TEST_TOKEN: 'test-only-token',
+    },
+    fetchImpl: async (input, init) => {
+      seen.push(String(input));
+      assert.equal(new Headers(init?.headers).has('authorization'), false);
+      return new Response(
+        JSON.stringify({
+          data: {
+            items: [
+              {
+                contentId: 'notice',
+                title: 'Test',
+                locale: 'EN',
+                status: 'PUBLISHED',
+                body: 'Test notice',
+                publishedAt: '2026-12-13T00:00:00Z',
+              },
+            ],
+            total: 1,
+          },
+          meta: {
+            contractVersion: '1.1',
+            requestId: 'mock-help',
+            serverTime: '2026-12-13T00:00:00Z',
+          },
+        }),
+        { status: 200 }
+      );
+    },
+  });
+  assert.equal(r.exitCode, 1);
+  assert.equal(r.report.checks.hostedProductionApiAvailability, 'BLOCKED');
+  assert.ok(seen.every((url) => url.includes('/owbd-api-acceptance/help')));
+});
+
+test('B01: successful provider and A78 reads do not certify unexecuted authentication lifecycle', async () => {
+  const r = await evaluateLiveReleaseGate({
+    channel: 'certified-production',
+    env: {
+      VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
+      VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'test-public-key',
+      OWBD_HOSTED_CITIZEN_TEST_TOKEN: 'test-only-token',
+    },
+    fetchImpl: async (input) => {
+      const url = String(input);
+      const data = url.endsWith('/auth/v1/user')
+        ? { id: 'synthetic-subject' }
+        : url.endsWith('/session/access')
+          ? {
+              data: {
+                subjectId: 'synthetic-subject',
+                activeRoles: ['CITIZEN'],
+                allowedWorkspaces: ['CITIZEN'],
+              },
+            }
+          : {
+              data: {
+                items: [
+                  {
+                    contentId: 'notice',
+                    title: 'Test',
+                    locale: 'EN',
+                    status: 'PUBLISHED',
+                    body: 'Test notice',
+                    publishedAt: '2026-12-13T00:00:00Z',
+                  },
+                ],
+                total: 1,
+              },
+              meta: {
+                contractVersion: '1.1',
+                requestId: 'mock-help',
+                serverTime: '2026-12-13T00:00:00Z',
+              },
+            };
+      return new Response(JSON.stringify(data), { status: 200 });
+    },
+  });
+  assert.equal(r.report.checks.hostedProductionApiAvailability, 'PASS');
+  assert.equal(r.report.checks.hostedManagedAuthFlows, 'BLOCKED');
+  assert.equal(r.report.checks.hostedSessionRestoreAndLogout, 'BLOCKED');
+  assert.equal(r.report.certifiedReleasePermitted, false);
+  assert.equal(r.exitCode, 1);
+  const workflow = fs.readFileSync(path.join(WORKSPACE_ROOT, '.github/workflows/citizen-pages.yml'), 'utf8');
+  assert.match(workflow, /deploy_preview:\s*\n\s*if: false/);
+});
+
+test('B01 A77: scoped grant revocation precedes logout and a failed grant check never suppresses provider logout', async () => {
+  const calls: string[] = [];
+  await completeManagedLogout(
+    async () => {
+      calls.push('grants');
+    },
+    async () => {
+      calls.push('provider');
+    }
+  );
+  assert.deepEqual(calls, ['grants', 'provider']);
+  calls.length = 0;
+  await assert.rejects(
+    () =>
+      completeManagedLogout(
+        async () => {
+          calls.push('grants');
+          throw new Error('transport');
+        },
+        async () => {
+          calls.push('provider');
+        }
+      ),
+    (error: unknown) => error instanceof ApiClientError && error.shape.code === 'UNAVAILABLE'
+  );
+  assert.deepEqual(calls, ['grants', 'provider']);
+});
+
+test('B01 A77: require actual grant revocation confirmation and never send token to non-production origins', async () => {
+  const cfg = {
+    apiBaseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
+    supabaseAnonKey: 'test-public',
+  };
+  const meta = {
+    contractVersion: '1.1',
+    requestId: 'synthetic-revoke',
+    serverTime: '2026-12-13T00:00:00Z',
+  };
+  let sent = 0;
+  await revokeManagedSessionGrants('test-token', cfg, async (input, init) => {
+    sent++;
+    assert.equal(String(input), cfg.apiBaseUrl + '/session/revoke-file-grants');
+    assert.equal(init?.method, 'POST');
+    assert.equal(init?.body, '{}');
+    assert.equal(init?.redirect, 'error');
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
+    return new Response(JSON.stringify({ data: { accepted: true }, meta }), { status: 200 });
+  });
+  assert.equal(sent, 1);
+  for (const data of [{}, { accepted: false }, null]) {
+    await assert.rejects(() =>
+      revokeManagedSessionGrants(
+        'test-token',
+        cfg,
+        async () => new Response(JSON.stringify({ data, meta }), { status: 200 })
+      )
+    );
+  }
+  await assert.rejects(() =>
+    revokeManagedSessionGrants('test-token', { ...cfg, apiBaseUrl: cfg.apiBaseUrl + '-candidate' }, async () => {
+      sent++;
+      throw new Error('must not call');
+    })
+  );
+  assert.equal(sent, 1);
 });

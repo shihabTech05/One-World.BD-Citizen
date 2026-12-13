@@ -355,20 +355,31 @@ test('CIT-02: HTTP client normalizes live contractVersion 1.1 envelopes, CORS he
     'EXPIRED'
   );
 
-  // Supabase Edge Function CORS header compliance (only allowlisted headers emitted)
+  // Supabase Edge Function CORS header compliance (only allowlisted headers emitted, exact INDIVIDUAL/COMPANY x-owbd-context)
   const supabaseHeaders = buildContractRequestHeaders({
     contract: CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
     baseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
     hasBody: true,
     accessToken: 'jwt-123',
+    accountContext: 'INDIVIDUAL',
     idempotencyKey: 'idem-1',
     supabaseAnonKey: 'anon-pub-key',
   });
   assert.equal(supabaseHeaders.Authorization, 'Bearer jwt-123');
   assert.equal(supabaseHeaders.apikey, 'anon-pub-key');
-  assert.ok(supabaseHeaders['x-owbd-context']?.includes('idem-1'));
+  assert.equal(supabaseHeaders['x-owbd-context'], 'INDIVIDUAL');
   assert.equal(supabaseHeaders['X-Operation-Id'], undefined);
   assert.equal(supabaseHeaders['X-Idempotency-Key'], undefined);
+
+  const supabaseCompanyHeaders = buildContractRequestHeaders({
+    contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
+    baseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
+    hasBody: false,
+    accessToken: 'jwt-comp-123',
+    accountContext: 'COMPANY',
+    supabaseAnonKey: 'anon-pub-key',
+  });
+  assert.equal(supabaseCompanyHeaders['x-owbd-context'], 'COMPANY');
 
   // Unconfigured remote API fails safely without network call
   await assert.rejects(

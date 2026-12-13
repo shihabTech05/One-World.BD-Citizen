@@ -1,8 +1,11 @@
 import { appConfig } from '../../app/configuration/env';
+import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
+import { isValidPassport } from '../../utilities/validation';
 import {
   detectSessionInvalidationFromError,
   executeRemoteHttpRequest,
   notifySessionInvalidated,
+  subscribeToSessionInvalidation,
   ApiClientError,
 } from '../client/httpClient';
 import { managedAuthClient } from '../client/managedAuthClient';
@@ -69,6 +72,41 @@ const SANDBOX_ENABLED =
 function isSupabaseEdgeApiBaseUrl(url: string): boolean {
   return /\.supabase\.co(\/|$)/i.test(url);
 }
+
+/**
+ * Strictly in-memory mapping from active bearer token to authoritative Citizen workspace context
+ * (`INDIVIDUAL` | `COMPANY`), derived exclusively from verified session/A78 responses.
+ */
+const sessionAccountContextRegistry = new Map<string, AccountType>();
+
+export function registerSessionAccountContext(
+  session: Pick<AuthSession, 'accessToken' | 'accountContext' | 'user'> | null | undefined
+): void {
+  if (!session?.accessToken) return;
+  const ctx = session.accountContext ?? session.user?.accountType;
+  if (ctx === 'INDIVIDUAL' || ctx === 'COMPANY') {
+    sessionAccountContextRegistry.set(session.accessToken, ctx);
+  }
+}
+
+export function getRegisteredSessionAccountContext(
+  accessToken: string | null | undefined
+): AccountType | undefined {
+  if (!accessToken) return undefined;
+  return sessionAccountContextRegistry.get(accessToken);
+}
+
+export function clearSessionAccountContext(accessToken?: string | null): void {
+  if (accessToken) {
+    sessionAccountContextRegistry.delete(accessToken);
+    return;
+  }
+  sessionAccountContextRegistry.clear();
+}
+
+subscribeToSessionInvalidation(() => {
+  sessionAccountContextRegistry.clear();
+});
 
 async function simulateLatency(signal?: AbortSignal): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -194,7 +232,11 @@ async function readSandboxHttpOnlyCookie(signal?: AbortSignal): Promise<AuthSess
 }
 
 export const citizenApi = {
-  async getReferenceDatasets(signal?: AbortSignal): Promise<ReferenceDataset> {
+  async getReferenceDatasets(
+    signal?: AbortSignal,
+    locale?: LanguageCode,
+    accessToken?: string | null
+  ): Promise<ReferenceDataset> {
     if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
@@ -204,6 +246,9 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<ReferenceDataset>({
       contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      query: { locale: (locale ?? 'en').toUpperCase() },
       signal,
       responseValidator: validateReferenceDataset,
     });
@@ -235,6 +280,7 @@ export const citizenApi = {
         CITIZEN_API_OPERATIONS.AUTH_LOGIN,
         () => devSandboxServer.login(identifier, payload.password)
       );
+      registerSessionAccountContext(session);
       await persistSandboxHttpOnlyCookie(session);
       return session;
     }
@@ -247,9 +293,11 @@ export const citizenApi = {
         identifier.includes('@') ||
         /^(\+880|0)1[3-9]\d{8}$/.test(identifier))
     ) {
-      return managedAuthClient.signInWithPassword(identifier, payload.password);
+      const session = await managedAuthClient.signInWithPassword(identifier, payload.password);
+      registerSessionAccountContext(session);
+      return session;
     }
-    return executeRemoteHttpRequest<AuthSession>({
+    const session = await executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGIN,
       body: {
         identifier,
@@ -258,6 +306,8 @@ export const citizenApi = {
       },
       responseValidator: validateAuthSession,
     });
+    registerSessionAccountContext(session);
+    return session;
   },
 
   async register(
@@ -297,17 +347,22 @@ export const citizenApi = {
         CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT,
         () => devSandboxServer.verifyContact(payload.email, payload.otpCode)
       );
+      registerSessionAccountContext(session);
       await persistSandboxHttpOnlyCookie(session);
       return session;
     }
     if (appConfig.managedAuthReady) {
-      return managedAuthClient.verifyContactOtp(payload.email, payload.otpCode);
+      const session = await managedAuthClient.verifyContactOtp(payload.email, payload.otpCode);
+      registerSessionAccountContext(session);
+      return session;
     }
-    return executeRemoteHttpRequest<AuthSession>({
+    const session = await executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT,
       body: payload,
       responseValidator: validateAuthSession,
     });
+    registerSessionAccountContext(session);
+    return session;
   },
 
   async resendVerification(
@@ -385,16 +440,20 @@ export const citizenApi = {
     if (SANDBOX_ENABLED) {
       await simulateLatency(signal);
       if (accessToken) {
-        return devSandboxServer.getSession(accessToken);
+        const session = devSandboxServer.getSession(accessToken);
+        registerSessionAccountContext(session);
+        return session;
       }
-      return readSandboxHttpOnlyCookie(signal);
+      const restored = await readSandboxHttpOnlyCookie(signal);
+      registerSessionAccountContext(restored);
+      return restored;
     }
     if (appConfig.configurationStatus !== 'CONFIGURED_REMOTE') {
       return null;
     }
-    // Reconciled Fix 03 session restoration:
+    // Reconciled session restoration:
     // - When Supabase Managed Auth is active (with or without Supabase Edge apiBaseUrl),
-    //   always validate via managedAuthClient (/auth/v1/user) instead of hitting an Edge Function.
+    //   always validate via managedAuthClient (/auth/v1/user + A78 /session/access).
     //   Never store bearer tokens in localStorage/sessionStorage or invent a fake cookie service.
     // - When an authoritative first-party HttpOnly cookie gateway is configured (non-Supabase
     //   apiBaseUrl with credentialsMode === 'include'), restore cleanly via cookie-authenticated GET.
@@ -402,16 +461,21 @@ export const citizenApi = {
       if (!accessToken) {
         return null;
       }
-      return managedAuthClient.getSession(accessToken, signal);
+      const session = await managedAuthClient.getSession(accessToken, signal);
+      registerSessionAccountContext(session);
+      return session;
     }
     try {
-      return await executeRemoteHttpRequest<AuthSession>({
+      const session = await executeRemoteHttpRequest<AuthSession>({
         contract: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION,
         accessToken,
+        accountContext: getRegisteredSessionAccountContext(accessToken),
         signal,
         suppressSessionInvalidation: true,
         responseValidator: validateAuthSession,
       });
+      registerSessionAccountContext(session);
+      return session;
     } catch (error) {
       if (
         error instanceof ApiClientError &&
@@ -435,6 +499,8 @@ export const citizenApi = {
         CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
         () => devSandboxServer.refreshSession(accessToken)
       );
+      clearSessionAccountContext(accessToken);
+      registerSessionAccountContext(refreshed);
       await persistSandboxHttpOnlyCookie(refreshed);
       return refreshed;
     }
@@ -447,14 +513,21 @@ export const citizenApi = {
           statusCode: 401,
         });
       }
-      return managedAuthClient.refreshSession(refreshToken);
+      const refreshed = await managedAuthClient.refreshSession(refreshToken);
+      clearSessionAccountContext(accessToken);
+      registerSessionAccountContext(refreshed);
+      return refreshed;
     }
-    return executeRemoteHttpRequest<AuthSession>({
+    const refreshed = await executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       suppressSessionInvalidation: true,
       responseValidator: validateAuthSession,
     });
+    clearSessionAccountContext(accessToken);
+    registerSessionAccountContext(refreshed);
+    return refreshed;
   },
 
   async claimAndActivateCitizen(
@@ -466,21 +539,45 @@ export const citizenApi = {
         CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
         () => devSandboxServer.claimAndActivateCitizen(payload)
       );
+      registerSessionAccountContext(result.session);
       await persistSandboxHttpOnlyCookie(result.session);
       return result;
     }
-    return executeRemoteHttpRequest({
+    const result = await executeRemoteHttpRequest({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
       body: payload,
       idempotencyKey,
       responseValidator: validateClaimActivationResponse,
     });
+    registerSessionAccountContext(result.session);
+    return result;
   },
 
   async recoverClaimActivation(
     payload: AuthClaimRecoveryRequest,
     idempotencyKey: string
   ): Promise<AuthClaimRecoveryResponse> {
+    const trimmedRef = payload.clientReference.trim();
+    if (!trimmedRef || !isValidClaimOrClientReference(trimmedRef)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid client or roster reference to request claim activation notice delivery.',
+        operationId: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER.operationId,
+        statusCode: 400,
+        fieldErrors: { clientReference: 'validation.loginIdentifier' },
+      });
+    }
+    const trimmedPassport = payload.passportNumber?.trim().toUpperCase();
+    if (trimmedPassport && !isValidPassport(trimmedPassport)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid passport number format when verifying claim recovery.',
+        operationId: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER.operationId,
+        statusCode: 400,
+        fieldErrors: { passportNumber: 'validation.passportFormat' },
+      });
+    }
+
     if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
@@ -491,10 +588,10 @@ export const citizenApi = {
     return executeRemoteHttpRequest<AuthClaimRecoveryResponse>({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
       body: {
-        clientRef: payload.clientReference.trim(),
-        clientReference: payload.clientReference.trim(),
+        clientRef: trimmedRef,
+        clientReference: trimmedRef,
         requestKey: idempotencyKey,
-        ...(payload.passportNumber ? { passportNumber: payload.passportNumber.trim().toUpperCase() } : {}),
+        ...(trimmedPassport ? { passportNumber: trimmedPassport } : {}),
       },
       idempotencyKey,
       responseValidator: validateAuthClaimRecoveryResponse,
@@ -502,22 +599,28 @@ export const citizenApi = {
   },
 
   async logout(accessToken: string | null): Promise<void> {
-    if (SANDBOX_ENABLED) {
-      devSandboxServer.logout(accessToken);
-      await clearSandboxHttpOnlyCookie();
-      return;
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+    try {
+      if (SANDBOX_ENABLED) {
+        devSandboxServer.logout(accessToken);
+        await clearSandboxHttpOnlyCookie();
+        return;
+      }
+      if (appConfig.managedAuthReady) {
+        await managedAuthClient.logout(accessToken);
+        return;
+      }
+      await executeRemoteHttpRequest<void>({
+        contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
+        accessToken,
+        accountContext,
+        suppressSessionInvalidation: true,
+        expectVoid: true,
+        responseValidator: validateVoidResponse,
+      });
+    } finally {
+      clearSessionAccountContext(accessToken);
     }
-    if (appConfig.managedAuthReady) {
-      await managedAuthClient.logout(accessToken);
-      return;
-    }
-    await executeRemoteHttpRequest<void>({
-      contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
-      accessToken,
-      suppressSessionInvalidation: true,
-      expectVoid: true,
-      responseValidator: validateVoidResponse,
-    });
   },
 
   async getDashboardSummary(
@@ -534,6 +637,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<DashboardSummary>({
       contract: CITIZEN_API_OPERATIONS.DASHBOARD_GET_SUMMARY,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       signal,
       responseValidator: validateDashboardSummary,
     });
@@ -553,6 +657,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CompanyRosterCitizen[]>({
       contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       signal,
       responseValidator: validateCompanyRosterList,
     });
@@ -580,6 +685,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CompanyRosterCitizen>({
       contract: CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       body: payload,
       idempotencyKey,
       responseValidator: validateCompanyRosterCitizen,
@@ -600,6 +706,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication[]>({
       contract: CITIZEN_API_OPERATIONS.APP_LIST,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       signal,
       responseValidator: validateCitizenApplicationList,
     });
@@ -620,6 +727,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       signal,
       responseValidator: validateCitizenApplication,
@@ -640,6 +748,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       body: payload,
       idempotencyKey,
       responseValidator: validateCitizenApplication,
@@ -661,6 +770,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       body: { formData },
       expectedRevision,
@@ -683,6 +793,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_CANCEL_DRAFT,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       expectedRevision,
       idempotencyKey,
@@ -714,6 +825,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.DOC_UPLOAD,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId, slotCode },
       body: fileMeta,
       expectedRevision,
@@ -743,6 +855,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.DOC_REMOVE,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId, documentId },
       expectedRevision,
       responseValidator: validateCitizenApplication,
@@ -765,6 +878,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<AuthorizedDocumentPreview>({
       contract: CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId, documentId },
       signal,
       responseValidator: validateAuthorizedDocumentPreview,
@@ -794,6 +908,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SUBMIT,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       body: { formData },
       expectedRevision,
@@ -816,6 +931,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<PaymentOrder>({
       contract: CITIZEN_API_OPERATIONS.PAY_CREATE_ORDER,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       idempotencyKey,
       responseValidator: validatePaymentOrder,
@@ -837,6 +953,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { paymentId },
       body: { outcome },
       idempotencyKey,
@@ -859,6 +976,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<PaymentOrder>({
       contract: CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       signal,
       responseValidator: validatePaymentOrder,
@@ -890,6 +1008,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId, requestId },
       body: { responseNote },
       expectedRevision,
@@ -923,6 +1042,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
       body: { formData, correctionNote },
       expectedRevision,
@@ -945,6 +1065,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<VerificationReport[]>({
       contract: CITIZEN_API_OPERATIONS.REPORT_LIST,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       signal,
       responseValidator: validateVerificationReportList,
     });
@@ -965,6 +1086,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<AuthorizedReportDownload>({
       contract: CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { reportId },
       signal,
       responseValidator: validateAuthorizedReportDownload,
@@ -985,6 +1107,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<NotificationItem[]>({
       contract: CITIZEN_API_OPERATIONS.NOTIF_LIST,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       signal,
       responseValidator: validateNotificationList,
     });
@@ -1003,6 +1126,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<NotificationItem>({
       contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { notificationId },
       responseValidator: validateNotificationItem,
     });
@@ -1019,6 +1143,7 @@ export const citizenApi = {
     await executeRemoteHttpRequest<void>({
       contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       expectVoid: true,
       responseValidator: validateVoidResponse,
     });
@@ -1043,6 +1168,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<AuthUserProfile>({
       contract: CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
       accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
       body: payload,
       responseValidator: validateAuthUserProfile,
     });

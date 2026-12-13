@@ -18,6 +18,7 @@ import type {
   CitizenApplication,
   CitizenPermission,
   ClaimStatus,
+  CompanyAccessRecord,
   CompanyRosterCitizen,
   DashboardSummary,
   DocumentSlotCode,
@@ -39,6 +40,7 @@ import type {
   ReferenceGeoUpazila,
   ReferenceOption,
   ReportStatus,
+  SessionAccessProjection,
   VerificationReport,
 } from './types';
 
@@ -405,6 +407,218 @@ export function validateCitizenPermissions(raw: unknown): CitizenPermission[] {
   return validated;
 }
 
+const VALID_ACCESS_ACCOUNT_STATUSES = new Set<
+  NonNullable<SessionAccessProjection['accountStatus']>
+>(['ACTIVE', 'SUSPENDED', 'INACTIVE', 'REVOKED', 'LOCKED']);
+
+const VALID_COMPANY_ACCESS_STATUSES = new Set<CompanyAccessRecord['status']>([
+  'ACTIVE',
+  'SUSPENDED',
+  'REVOKED',
+  'INACTIVE',
+]);
+
+function validateStrictPermissionArray(
+  raw: unknown,
+  operationId: string,
+  entityName: string
+): CitizenPermission[] {
+  if (!Array.isArray(raw)) {
+    throwUnexpectedResponse(operationId, `${entityName} field "permissions" must be an array.`);
+  }
+  const validated: CitizenPermission[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !VALID_PERMISSIONS.has(item as CitizenPermission)) {
+      throwUnexpectedResponse(
+        operationId,
+        `${entityName} contains invalid permission "${String(item)}".`
+      );
+    }
+    const perm = item as CitizenPermission;
+    if (!validated.includes(perm)) {
+      validated.push(perm);
+    }
+  }
+  return validated;
+}
+
+function validateNonEmptyUpperStringArray(
+  obj: Record<string, unknown>,
+  field: string,
+  operationId: string,
+  entityName: string
+): string[] {
+  const val = obj[field];
+  if (!Array.isArray(val)) {
+    throwUnexpectedResponse(operationId, `${entityName} is missing required array "${field}".`);
+  }
+  const normalized: string[] = [];
+  for (const entry of val) {
+    if (typeof entry !== 'string' || !entry.trim()) {
+      throwUnexpectedResponse(
+        operationId,
+        `${entityName} field "${field}" must contain only non-empty strings.`
+      );
+    }
+    const upper = entry.trim().toUpperCase();
+    if (!normalized.includes(upper)) {
+      normalized.push(upper);
+    }
+  }
+  return normalized;
+}
+
+function validateCompanyAccessRecord(
+  raw: unknown,
+  operationId: string
+): CompanyAccessRecord {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'SessionAccessProjection companyAccess entry must be an object.');
+  }
+  const companyId = requireNonEmptyString(raw, 'companyId', operationId, 'CompanyAccessRecord');
+  const rawStatus = requireNonEmptyString(raw, 'status', operationId, 'CompanyAccessRecord').toUpperCase();
+  if (!VALID_COMPANY_ACCESS_STATUSES.has(rawStatus as CompanyAccessRecord['status'])) {
+    throwUnexpectedResponse(
+      operationId,
+      `CompanyAccessRecord has invalid status "${rawStatus}".`
+    );
+  }
+  const permissions =
+    raw.permissions === undefined || raw.permissions === null
+      ? undefined
+      : validateStrictPermissionArray(raw.permissions, operationId, 'CompanyAccessRecord');
+
+  const companyName = optionalString(raw, 'companyName', operationId, 'CompanyAccessRecord');
+  const companyRegNumber = optionalString(raw, 'companyRegNumber', operationId, 'CompanyAccessRecord');
+  const representativeTitle = optionalString(raw, 'representativeTitle', operationId, 'CompanyAccessRecord');
+  const role = optionalString(raw, 'role', operationId, 'CompanyAccessRecord');
+
+  return {
+    companyId,
+    status: rawStatus as CompanyAccessRecord['status'],
+    ...(companyName && companyName.trim() ? { companyName: companyName.trim() } : {}),
+    ...(companyRegNumber && companyRegNumber.trim()
+      ? { companyRegNumber: companyRegNumber.trim() }
+      : {}),
+    ...(representativeTitle && representativeTitle.trim()
+      ? { representativeTitle: representativeTitle.trim() }
+      : {}),
+    ...(role && role.trim() ? { role: role.trim().toUpperCase() } : {}),
+    ...(permissions !== undefined ? { permissions } : {}),
+  };
+}
+
+/**
+ * Deeply validates the authoritative A78 `/session/access` projection payload.
+ * Rejects malformed nested fields, invalid enums, or unrecognized permission strings.
+ */
+export function validateSessionAccessProjection(
+  raw: unknown,
+  operationId: string
+): SessionAccessProjection {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A78 session access projection must be an object.');
+  }
+  const subjectId = requireNonEmptyString(raw, 'subjectId', operationId, 'SessionAccessProjection');
+  const activeRoles = validateNonEmptyUpperStringArray(
+    raw,
+    'activeRoles',
+    operationId,
+    'SessionAccessProjection'
+  );
+  const allowedWorkspaces = validateNonEmptyUpperStringArray(
+    raw,
+    'allowedWorkspaces',
+    operationId,
+    'SessionAccessProjection'
+  );
+
+  let accountStatus: SessionAccessProjection['accountStatus'];
+  if (raw.accountStatus !== undefined && raw.accountStatus !== null) {
+    if (typeof raw.accountStatus !== 'string' || !raw.accountStatus.trim()) {
+      throwUnexpectedResponse(operationId, 'SessionAccessProjection accountStatus must be a non-empty string.');
+    }
+    const upperStatus = raw.accountStatus.trim().toUpperCase();
+    if (
+      !VALID_ACCESS_ACCOUNT_STATUSES.has(
+        upperStatus as NonNullable<SessionAccessProjection['accountStatus']>
+      )
+    ) {
+      throwUnexpectedResponse(
+        operationId,
+        `SessionAccessProjection has invalid accountStatus "${upperStatus}".`
+      );
+    }
+    accountStatus = upperStatus as NonNullable<SessionAccessProjection['accountStatus']>;
+  }
+
+  let isActive: boolean | undefined;
+  if (raw.isActive !== undefined && raw.isActive !== null) {
+    if (typeof raw.isActive !== 'boolean') {
+      throwUnexpectedResponse(operationId, 'SessionAccessProjection isActive must be a boolean.');
+    }
+    isActive = raw.isActive;
+  }
+
+  let accountType: AccountType | undefined;
+  if (raw.accountType !== undefined && raw.accountType !== null) {
+    if (typeof raw.accountType !== 'string') {
+      throwUnexpectedResponse(operationId, 'SessionAccessProjection accountType must be a string.');
+    }
+    const upperType = raw.accountType.trim().toUpperCase();
+    if (upperType !== 'INDIVIDUAL' && upperType !== 'COMPANY') {
+      throwUnexpectedResponse(
+        operationId,
+        `SessionAccessProjection has invalid accountType "${upperType}".`
+      );
+    }
+    accountType = upperType;
+  }
+
+  const permissions =
+    raw.permissions === undefined || raw.permissions === null
+      ? undefined
+      : validateStrictPermissionArray(raw.permissions, operationId, 'SessionAccessProjection');
+
+  const companyIdRaw = optionalString(raw, 'companyId', operationId, 'SessionAccessProjection');
+  const companyNameRaw = optionalString(raw, 'companyName', operationId, 'SessionAccessProjection');
+  const companyRegNumberRaw = optionalString(raw, 'companyRegNumber', operationId, 'SessionAccessProjection');
+  const representativeTitleRaw = optionalString(raw, 'representativeTitle', operationId, 'SessionAccessProjection');
+  const clientReferenceRaw = optionalString(raw, 'clientReference', operationId, 'SessionAccessProjection');
+
+  let companyAccess: CompanyAccessRecord[] | undefined;
+  if (raw.companyAccess !== undefined && raw.companyAccess !== null) {
+    if (!Array.isArray(raw.companyAccess)) {
+      throwUnexpectedResponse(operationId, 'SessionAccessProjection companyAccess must be an array.');
+    }
+    companyAccess = raw.companyAccess.map((entry) =>
+      validateCompanyAccessRecord(entry, operationId)
+    );
+  }
+
+  return {
+    subjectId,
+    activeRoles,
+    allowedWorkspaces,
+    ...(accountStatus !== undefined ? { accountStatus } : {}),
+    ...(isActive !== undefined ? { isActive } : {}),
+    ...(accountType !== undefined ? { accountType } : {}),
+    ...(permissions !== undefined ? { permissions } : {}),
+    ...(companyIdRaw && companyIdRaw.trim() ? { companyId: companyIdRaw.trim() } : {}),
+    ...(companyNameRaw && companyNameRaw.trim() ? { companyName: companyNameRaw.trim() } : {}),
+    ...(companyRegNumberRaw && companyRegNumberRaw.trim()
+      ? { companyRegNumber: companyRegNumberRaw.trim() }
+      : {}),
+    ...(representativeTitleRaw && representativeTitleRaw.trim()
+      ? { representativeTitle: representativeTitleRaw.trim() }
+      : {}),
+    ...(clientReferenceRaw && clientReferenceRaw.trim()
+      ? { clientReference: clientReferenceRaw.trim() }
+      : {}),
+    ...(companyAccess !== undefined ? { companyAccess } : {}),
+  };
+}
+
 export function validateVoidResponse(raw: unknown, operationId: string): void {
   if (raw === undefined || raw === null) {
     return;
@@ -537,6 +751,15 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
       ? raw.authTransport
       : 'REMOTE_GATEWAY';
 
+  if (raw.accountContext !== undefined && raw.accountContext !== null) {
+    if (raw.accountContext !== user.accountType) {
+      throwUnexpectedResponse(
+        operationId,
+        'AuthSession accountContext does not match authoritative user.accountType.'
+      );
+    }
+  }
+
   return {
     sessionId,
     accessToken,
@@ -544,6 +767,7 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
     expiresAt,
     restoredFromCookie: typeof raw.restoredFromCookie === 'boolean' ? raw.restoredFromCookie : undefined,
     authTransport: transport,
+    accountContext: user.accountType,
     user,
   };
 }

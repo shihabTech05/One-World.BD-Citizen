@@ -50,11 +50,13 @@ export interface ApiOperationContract {
 
 /**
  * Centralized Citizen-applicable operation registry reconciled against:
- * 1) Canonical Backend Implementation Ledger (Supabase kxnwyeqyutuedowmrjll, Rev13 checkpoint: A01-A86 + OW13)
+ * 1) Canonical Backend Implementation Ledger (Supabase kxnwyeqyutuedowmrjll, Rev13/Rev29 checkpoints: A01-A86 + OW13)
  * 2) Live hosted HTTP probes (2026-12-13):
  *    - owbd-api (production): HTTP 404 NOT_FOUND (not yet deployed)
  *    - owbd-api-acceptance (v3): GET /help?locale=EN|BN 200 OK (contractVersion 1.1); GET /help?locale=SR 422 VALIDATION_FAILED; GET /reference/options 403 FORBIDDEN
- *    - owbd-api-candidate (v15): GET /help?locale=EN 200 OK; OPTIONS 204 (ACAO *, ACAH authorization,apikey,content-type,x-client-info,x-owbd-context); GET /cases 401 UNAUTHENTICATED
+ *    - owbd-api-candidate (v15): GET /help?locale=EN 200 OK; OPTIONS 204 (ACAO *, ACAH authorization,apikey,content-type,x-client-info,x-owbd-context);
+ *      `x-owbd-context` accepts `INDIVIDUAL` | `COMPANY` (rejects JSON metadata with HTTP 400 VALIDATION_FAILED);
+ *      GET /cases, GET /session/access, POST /session/revoke-file-grants, POST /activation/claim, POST /activation/recovery -> 401 UNAUTHENTICATED
  *    - /auth/v1/* (Supabase Managed Auth): active, requires publishable apikey header
  *
  * Admin-only, internal worker (A13/A43/A55/A81/A82), and service-only operations remain excluded from the Citizen portal.

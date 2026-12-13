@@ -21,6 +21,7 @@ import {
 } from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
+import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
@@ -93,8 +94,10 @@ export function ActivateClaimPage() {
     }
 
     const nextFieldErrors: Record<string, string> = {};
-    if (claimCode.trim().length < 4) {
+    if (!claimCode.trim()) {
       nextFieldErrors.claimCode = dict.validation.required;
+    } else if (!isValidClaimOrClientReference(claimCode)) {
+      nextFieldErrors.claimCode = dict.validation.loginIdentifier;
     }
     if (!passportNumber.trim()) {
       nextFieldErrors.passportNumber = dict.validation.required;
@@ -161,8 +164,12 @@ export function ActivateClaimPage() {
       return;
     }
 
-    if (recoveryClientRef.trim().length < 4) {
+    if (!recoveryClientRef.trim()) {
       setRecoveryError(dict.validation.required);
+      return;
+    }
+    if (!isValidClaimOrClientReference(recoveryClientRef)) {
+      setRecoveryError(dict.validation.loginIdentifier);
       return;
     }
     if (recoveryPassport.trim() && !isValidPassport(recoveryPassport)) {

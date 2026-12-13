@@ -52,6 +52,32 @@ export type CitizenPermission =
   | 'VIEW_VERIFICATION_REPORTS'
   | 'RESPOND_EVIDENCE';
 
+export interface CompanyAccessRecord {
+  readonly companyId: string;
+  readonly companyName?: string;
+  readonly companyRegNumber?: string;
+  readonly representativeTitle?: string;
+  readonly role?: string;
+  readonly status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'INACTIVE';
+  readonly permissions?: readonly CitizenPermission[];
+}
+
+export interface SessionAccessProjection {
+  readonly subjectId: string;
+  readonly activeRoles: readonly string[];
+  readonly allowedWorkspaces: readonly string[];
+  readonly accountStatus?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE' | 'REVOKED' | 'LOCKED';
+  readonly isActive?: boolean;
+  readonly accountType?: AccountType;
+  readonly permissions?: readonly CitizenPermission[];
+  readonly companyId?: string;
+  readonly companyName?: string;
+  readonly companyRegNumber?: string;
+  readonly representativeTitle?: string;
+  readonly clientReference?: string;
+  readonly companyAccess?: readonly CompanyAccessRecord[];
+}
+
 export interface AuthSession {
   readonly sessionId: string;
   readonly accessToken: string;
@@ -59,6 +85,7 @@ export interface AuthSession {
   readonly expiresAt: string;
   readonly restoredFromCookie?: boolean;
   readonly authTransport?: 'MANAGED_SUPABASE' | 'REMOTE_GATEWAY' | 'DEV_SANDBOX';
+  readonly accountContext?: AccountType;
   readonly user: AuthUserProfile;
 }
 

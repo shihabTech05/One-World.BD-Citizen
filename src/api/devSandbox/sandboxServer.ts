@@ -7,8 +7,10 @@ import {
   deriveAllowedActions,
   isEditableStatus,
 } from '../client/applicationRules';
+import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import {
   createEmptyApplicationForm,
+  isValidPassport,
   validateFullApplication,
 } from '../../utilities/validation';
 import type {
@@ -93,6 +95,7 @@ class DevelopmentSandboxServer {
   private applications: CitizenApplication[];
   private notifications: NotificationItem[];
   private idempotencyLedger: Map<string, unknown>;
+  private claimRecoveryCooldowns: Map<string, number>;
 
   constructor() {
     this.users = new Map(Object.entries(SYNTHETIC_USERS));
@@ -106,6 +109,7 @@ class DevelopmentSandboxServer {
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
+    this.claimRecoveryCooldowns = new Map();
   }
 
   public reset(): void {
@@ -120,6 +124,7 @@ class DevelopmentSandboxServer {
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
+    this.claimRecoveryCooldowns = new Map();
   }
 
   private resolveUserByIdentifier(identifier: string): AuthUserProfile | undefined {
@@ -646,18 +651,42 @@ class DevelopmentSandboxServer {
     }
 
     const clientRef = payload.clientReference.trim().toUpperCase();
-    if (!clientRef || clientRef.length < 4) {
+    if (!clientRef || !isValidClaimOrClientReference(clientRef)) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
         message: 'Provide a valid client or roster reference to request claim activation notice delivery.',
         operationId: 'OW_CIT_CLAIM_002',
         statusCode: 400,
-        fieldErrors: { clientReference: 'validation.required' },
+        fieldErrors: { clientReference: 'validation.loginIdentifier' },
       });
     }
 
-    // Anti-enumeration: always return neutral accepted response even if reference is unknown or already claimed
     const passportUpper = payload.passportNumber?.trim().toUpperCase();
+    if (passportUpper && !isValidPassport(passportUpper)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid passport number format when verifying claim recovery.',
+        operationId: 'OW_CIT_CLAIM_002',
+        statusCode: 400,
+        fieldErrors: { passportNumber: 'validation.passportFormat' },
+      });
+    }
+
+    const nowMs = Date.now();
+    const cooldownUntilMs = this.claimRecoveryCooldowns.get(clientRef) ?? 0;
+    if (cooldownUntilMs > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((cooldownUntilMs - nowMs) / 1000));
+      throw new ApiClientError({
+        code: 'RATE_LIMITED',
+        message: 'Claim activation recovery was recently requested. Wait before retrying.',
+        operationId: 'OW_CIT_CLAIM_002',
+        statusCode: 429,
+        retryAfterSeconds,
+      });
+    }
+    this.claimRecoveryCooldowns.set(clientRef, nowMs + 30_000);
+
+    // Anti-enumeration: always return neutral accepted response even if reference is unknown or already claimed
     const matched = this.roster.find(
       (item) =>
         (item.claimCode?.toUpperCase() === clientRef ||

@@ -1,5 +1,5 @@
 import { appConfig } from '../../app/configuration/env';
-import type { ApiErrorCode, ApiErrorShape } from '../contracts/types';
+import type { AccountType, ApiErrorCode, ApiErrorShape } from '../contracts/types';
 import type { ApiOperationContract } from '../contracts/operations';
 
 export type SessionInvalidationReason = 'EXPIRED' | 'REVOKED';
@@ -37,6 +37,8 @@ export interface RequestOptions<TBody = unknown, TResponse = unknown> {
   readonly query?: Record<string, string | undefined>;
   readonly body?: TBody;
   readonly accessToken?: string | null;
+  /** Authoritative Citizen workspace context (INDIVIDUAL or COMPANY) for authenticated backend calls. */
+  readonly accountContext?: AccountType;
   readonly idempotencyKey?: string;
   readonly expectedRevision?: number;
   readonly signal?: AbortSignal;
@@ -340,13 +342,16 @@ export function detectSessionInvalidationFromError(
  * Live Supabase Edge Functions (kxnwyeqyutuedowmrjll) expose:
  *   Access-Control-Allow-Origin: *
  *   Access-Control-Allow-Headers: authorization, apikey, content-type, x-client-info, x-owbd-context
- * Sending non-allowlisted custom headers (or credentials: 'include' against ACAO: *) breaks browser preflights.
+ * And strictly validate `x-owbd-context` as the workspace context enum (`INDIVIDUAL` or `COMPANY`),
+ * rejecting arbitrary JSON objects with HTTP 400 VALIDATION_FAILED.
+ * Public unauthenticated endpoints omit `x-owbd-context`.
  */
 export function buildContractRequestHeaders(options: {
   contract: ApiOperationContract;
   baseUrl: string;
   hasBody: boolean;
   accessToken?: string | null;
+  accountContext?: AccountType;
   idempotencyKey?: string;
   expectedRevision?: number;
   supabaseAnonKey?: string;
@@ -355,15 +360,14 @@ export function buildContractRequestHeaders(options: {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
-    'x-owbd-context': JSON.stringify({
-      op: options.contract.ledgerOperationId,
-      ref: options.contract.authoritativeRef,
-      ...(options.idempotencyKey ? { requestKey: options.idempotencyKey } : {}),
-      ...(options.expectedRevision !== undefined
-        ? { expectedVersion: options.expectedRevision }
-        : {}),
-    }),
   };
+
+  if (
+    options.contract.authRequired &&
+    (options.accountContext === 'INDIVIDUAL' || options.accountContext === 'COMPANY')
+  ) {
+    headers['x-owbd-context'] = options.accountContext;
+  }
 
   if (options.supabaseAnonKey) {
     headers.apikey = options.supabaseAnonKey;
@@ -391,6 +395,19 @@ export function buildContractRequestHeaders(options: {
 }
 
 const inFlightRequests = new Map<string, Promise<unknown>>();
+const validatorIdentities = new WeakMap<Function, number>();
+let nextValidatorIdentity = 1;
+
+function responseValidatorIdentity(
+  validator: ((raw: unknown, operationId: string) => unknown) | undefined
+): number | null {
+  if (!validator) return null;
+  const existing = validatorIdentities.get(validator);
+  if (existing !== undefined) return existing;
+  const id = nextValidatorIdentity++;
+  validatorIdentities.set(validator, id);
+  return id;
+}
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -622,6 +639,7 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     baseUrl: targetBaseUrl,
     hasBody: options.body !== undefined,
     accessToken: options.accessToken,
+    accountContext: options.accountContext,
     idempotencyKey: options.idempotencyKey,
     expectedRevision: options.expectedRevision,
     supabaseAnonKey: appConfig.supabaseAnonKey || undefined,
@@ -630,11 +648,12 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   const isSupabaseEdge = /\.supabase\.co(\/|$)/i.test(targetBaseUrl);
   const credentialsMode: RequestCredentials = isSupabaseEdge ? 'omit' : appConfig.credentialsMode;
 
-  // Share only identical requests from the same authorization context. A different
-  // bearer token, path, payload or revision must reach the server independently.
-  // Never coalesce requests with independent cancellation or validation callbacks.
+  // Share only identical requests from the same authorization context, workspace context,
+  // and response validator contract. Different bearer tokens, contexts, payloads, revisions,
+  // or validators must never share results.
   const eligibleForSharing =
-    !options.signal && !options.responseValidator &&
+    !options.signal &&
+    Boolean(options.responseValidator || options.expectVoid) &&
     (options.contract.method === 'GET' || Boolean(options.idempotencyKey));
   const dedupeKey = eligibleForSharing
     ? JSON.stringify([
@@ -642,10 +661,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
         options.contract.method,
         url,
         options.accessToken || null,
+        options.accountContext ?? null,
         options.idempotencyKey ?? null,
         options.expectedRevision ?? null,
         options.body === undefined ? null : JSON.stringify(options.body),
         Boolean(options.suppressSessionInvalidation),
+        responseValidatorIdentity(options.responseValidator),
+        Boolean(options.expectVoid),
       ])
     : null;
 
