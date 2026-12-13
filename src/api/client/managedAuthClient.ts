@@ -14,7 +14,7 @@ import type {
   AuthSession,
   AuthUserProfile,
 } from '../contracts/types';
-import { ApiClientError, normalizeApiErrorEnvelope } from './httpClient';
+import { ApiClientError, normalizeApiErrorEnvelope, unwrapApiResponseEnvelope } from './httpClient';
 
 interface SupabaseUserPayload {
   id: string;
@@ -408,6 +408,68 @@ async function callSupabaseAuth(options: {
 }
 
 /**
+ * A77: revoke the current session's private file grants before managed logout.
+ * Always attempt provider logout; an unconfirmed grant revocation is not success.
+ */
+export async function completeManagedLogout(
+  revokeGrants: () => Promise<void>,
+  providerLogout: () => Promise<void>
+): Promise<void> {
+  let grantsConfirmed = false;
+  try {
+    await revokeGrants();
+    grantsConfirmed = true;
+  } catch {
+    // Provider logout must still execute even if grant revocation fails.
+  }
+  await providerLogout();
+  if (!grantsConfirmed) {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Server-side file grant revocation was not confirmed.',
+      operationId: CITIZEN_API_OPERATIONS.AUTH_LOGOUT.operationId,
+      statusCode: 503,
+    });
+  }
+}
+
+export async function revokeManagedSessionGrants(
+  accessToken: string,
+  config: Pick<typeof appConfig, 'apiBaseUrl' | 'supabaseAnonKey'>,
+  fetchImpl: typeof fetch = fetch
+): Promise<void> {
+  // Never send a user's access token to an acceptance-only endpoint or unapproved host.
+  const productionBase = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
+  const operationId = CITIZEN_API_OPERATIONS.AUTH_LOGOUT.operationId;
+  if (config.apiBaseUrl !== productionBase || !config.supabaseAnonKey) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED', message: 'Authoritative grant revocation API is unavailable.',
+      operationId, statusCode: 503,
+    });
+  }
+  const response = await fetchImpl(`${productionBase}/session/revoke-file-grants`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json',
+      apikey: config.supabaseAnonKey, Authorization: `Bearer ${accessToken}` },
+    body: '{}', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(6000),
+  });
+  if (response.status !== 200) {
+    throw new ApiClientError({code:'UNAVAILABLE', message:'File grant revocation was not confirmed.',
+      operationId, statusCode: response.status});
+  }
+  const raw: unknown = await response.json();
+  if (!isPlainObject(raw) || !('data' in raw) || !isPlainObject(raw.meta)) {
+    throw new ApiClientError({code:'UNEXPECTED_RESPONSE', message:'Invalid grant revocation envelope.',
+      operationId, statusCode: 502});
+  }
+  const data = unwrapApiResponseEnvelope<unknown>(raw, operationId);
+  if (!isPlainObject(data) || data.accepted !== true) {
+    throw new ApiClientError({code:'UNEXPECTED_RESPONSE', message:'Grant revocation was not confirmed.',
+      operationId, statusCode: 502});
+  }
+}
+
+/**
  * Centralized Supabase Managed Auth adapter for B01 operations A73, A74, A75, and A77.
  * Strictly uses public publishable/anon key + user JWT Bearer headers (never service-role keys),
  * never fabricates local permissions or estimated expiry timestamps, and keeps tokens strictly in memory.
@@ -668,11 +730,16 @@ export const managedAuthClient = {
 
   async logout(accessToken: string | null): Promise<void> {
     if (!accessToken) return;
-    await callSupabaseAuth({
-      contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
-      path: '/auth/v1/logout?scope=global',
-      method: 'POST',
-      accessToken,
-    });
+    await completeManagedLogout(
+      () => revokeManagedSessionGrants(accessToken, appConfig),
+      async () => {
+        await callSupabaseAuth({
+          contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
+          path: '/auth/v1/logout?scope=global',
+          method: 'POST',
+          accessToken,
+        });
+      }
+    );
   },
 };
