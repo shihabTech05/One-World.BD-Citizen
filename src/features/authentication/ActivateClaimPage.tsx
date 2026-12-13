@@ -30,9 +30,20 @@ export function ActivateClaimPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const apiMisconfigured =
+    !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    if (apiMisconfigured) {
+      setErrorMessage(
+        appConfig.configurationStatus === 'INVALID_API_URL'
+          ? dict.auth.apiConfigInvalidBody
+          : dict.auth.apiConfigMissingBody
+      );
+      return;
+    }
     if (!claimCode.trim() || !passportNumber.trim() || !otpCode.trim()) {
       setErrorMessage(dict.validation.required);
       return;
@@ -67,6 +78,17 @@ export function ActivateClaimPage() {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
             {dict.auth.activateSubtitle}
           </Typography>
+
+          {apiMisconfigured && (
+            <Alert severity="error" sx={{ mb: 2.5 }}>
+              <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
+              <Typography variant="body2">
+                {appConfig.configurationStatus === 'INVALID_API_URL'
+                  ? dict.auth.apiConfigInvalidBody
+                  : dict.auth.apiConfigMissingBody}
+              </Typography>
+            </Alert>
+          )}
 
           {appConfig.useDevSandbox && (
             <Alert severity="info" sx={{ mb: 2.5 }}>
@@ -114,7 +136,12 @@ export function ActivateClaimPage() {
                 slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
                 onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               />
-              <Button type="submit" variant="contained" size="large" disabled={submitting}>
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                disabled={submitting || apiMisconfigured}
+              >
                 {dict.auth.activateBtn}
               </Button>
               <MuiLink component={RouterLink} to="/auth/login" variant="body2" underline="hover">

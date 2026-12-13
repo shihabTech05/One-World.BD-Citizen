@@ -41,15 +41,26 @@ export type EvidenceRequestStatus = 'OPEN' | 'SUBMITTED' | 'RESOLVED';
 
 export type ClaimStatus = 'UNCLAIMED' | 'PENDING_VERIFICATION' | 'CLAIMED';
 
+export type CitizenPermission =
+  | 'CITIZEN_PORTAL_ACCESS'
+  | 'MANAGE_INDIVIDUAL_APPLICATIONS'
+  | 'MANAGE_COMPANY_ROSTER'
+  | 'SUBMIT_ROSTER_APPLICATIONS'
+  | 'SIMULATE_PAYMENT'
+  | 'VIEW_VERIFICATION_REPORTS'
+  | 'RESPOND_EVIDENCE';
+
 export interface AuthSession {
   readonly sessionId: string;
   readonly accessToken: string;
   readonly expiresAt: string;
+  readonly restoredFromCookie?: boolean;
   readonly user: AuthUserProfile;
 }
 
 export interface AuthUserProfile {
   readonly userId: string;
+  readonly clientReference?: string;
   readonly accountType: AccountType;
   readonly fullNameEn: string;
   readonly fullNameBn: string;
@@ -59,10 +70,35 @@ export interface AuthUserProfile {
   readonly phoneVerified: boolean;
   readonly accountActivated: boolean;
   readonly preferredLanguage: LanguageCode;
+  readonly permissions?: readonly CitizenPermission[];
   readonly companyId?: string;
   readonly companyName?: string;
   readonly companyRegNumber?: string;
   readonly representativeTitle?: string;
+}
+
+export interface AuthLoginPayload {
+  readonly identifier: string;
+  readonly email?: string;
+  readonly password: string;
+}
+
+export interface AuthRecoveryRequestResponse {
+  readonly accepted: boolean;
+  readonly recoveryToken: string;
+  readonly expiresAt: string;
+  readonly cooldownSeconds: number;
+  readonly devRecoveryOtpHint?: string;
+}
+
+export interface AuthRecoveryConfirmResponse {
+  readonly recovered: boolean;
+}
+
+export interface AuthResendVerificationResponse {
+  readonly sent: boolean;
+  readonly cooldownSeconds: number;
+  readonly devOtpHint?: string;
 }
 
 export interface CompanyRosterCitizen {
@@ -342,20 +378,29 @@ export interface PublishedWellbeingArticle {
   readonly pointsBn: readonly string[];
 }
 
+export type ApiErrorCode =
+  | 'UNAUTHORIZED'
+  | 'SESSION_EXPIRED'
+  | 'SESSION_REVOKED'
+  | 'CONTACT_VERIFICATION_REQUIRED'
+  | 'RECOVERY_INVALID_OR_EXPIRED'
+  | 'RATE_LIMITED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'CONFLICT_REVISION'
+  | 'DUPLICATE_PAYMENT'
+  | 'DUPLICATE_APPLICATION'
+  | 'VALIDATION_ERROR'
+  | 'STATE_TRANSITION_DENIED'
+  | 'BACKEND_UNCONFIGURED'
+  | 'NETWORK_ERROR';
+
 export interface ApiErrorShape {
-  readonly code:
-    | 'UNAUTHORIZED'
-    | 'FORBIDDEN'
-    | 'NOT_FOUND'
-    | 'CONFLICT_REVISION'
-    | 'DUPLICATE_PAYMENT'
-    | 'DUPLICATE_APPLICATION'
-    | 'VALIDATION_ERROR'
-    | 'STATE_TRANSITION_DENIED'
-    | 'BACKEND_UNCONFIGURED'
-    | 'NETWORK_ERROR';
+  readonly code: ApiErrorCode;
   readonly message: string;
   readonly operationId: string;
   readonly statusCode: number;
   readonly fieldErrors?: Record<string, string>;
+  readonly requestId?: string;
+  readonly retryAfterSeconds?: number;
 }

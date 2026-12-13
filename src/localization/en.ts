@@ -149,8 +149,15 @@ export const en = {
     loginTitle: 'Sign In to One World.BD',
     loginSubtitle: 'Access your Individual or Authorized Company Citizen account.',
     emailLabel: 'Email Address',
+    loginIdentifierLabel: 'Email, Verified Mobile, or Client Reference',
+    loginIdentifierHelper:
+      'Use your registered email, +8801XXXXXXXXX mobile number, or OWBD client reference.',
     passwordLabel: 'Password',
     signInBtn: 'Sign In',
+    sessionExpiredNotice: 'Your session expired. Please sign in again to continue.',
+    sessionRevokedNotice: 'Your session access was revoked or ended. Please sign in again.',
+    verificationRequiredNotice:
+      'Contact verification is required before signing in. Verify your contact OTP or claim your account.',
     noAccount: 'Need a Citizen account?',
     createAccountLink: 'Register here',
     forgotPasswordLink: 'Account recovery',
@@ -159,6 +166,7 @@ export const en = {
     devAccountsHint:
       'Development sandbox only. Use one of these synthetic accounts to test Individual isolation, Company roster workflows, or Citizen claim activation.',
     useIndividualDev: 'Fill Individual Applicant (Ariful Islam)',
+    useIndividualRefDev: 'Fill Client Reference (OWBD-CIT-10421)',
     useCompanyDev: 'Fill Company Representative (Dhaka Talent Global)',
     registerTitle: 'Create Citizen Account',
     registerSubtitle: 'Enroll as an Individual Applicant or Authorized Company Representative.',
@@ -174,11 +182,27 @@ export const en = {
     verifySubtitle: 'Enter the 6-digit verification code sent to your registered contact.',
     otpLabel: '6-Digit Verification Code',
     verifyBtn: 'Verify & Activate Account',
+    resendOtpBtn: 'Resend Verification Code',
+    resendOtpWait: 'Resend available in',
+    otpResentSuccess: 'A new verification code has been issued to your registered contact.',
     recoveryTitle: 'Account Recovery',
     recoverySubtitle: 'Enter your registered email address to request managed recovery instructions.',
-    recoveryBtn: 'Request Recovery Instructions',
+    recoveryIdentifierSubtitle:
+      'Enter your registered email, verified mobile number, or client reference to begin managed account recovery.',
+    recoveryBtn: 'Request Recovery Code',
     recoverySuccess:
       'If an active Citizen account matches that email, managed recovery instructions have been issued by the authentication service.',
+    recoveryNeutralNotice:
+      'If an active Citizen account matches that identifier, a single-use 6-digit recovery code has been issued. Enter the code below before it expires.',
+    recoveryCodeLabel: '6-Digit Recovery Code',
+    newPasswordLabel: 'New Password (minimum 8 characters)',
+    confirmPasswordLabel: 'Confirm New Password',
+    recoveryExpiresIn: 'Code expires in',
+    recoveryConfirmBtn: 'Confirm & Reset Password',
+    recoveryResendBtn: 'Request New Recovery Code',
+    recoveryCompletedTitle: 'Account Recovery Completed',
+    recoveryCompletedBody:
+      'Your credentials have been updated and prior active sessions were revoked. Sign in with your new password.',
     activateTitle: 'Post-Payment Activation & Citizen Claim',
     activateSubtitle:
       'Claim an individual application submitted by an authorized company using your claim code and passport number.',
@@ -186,6 +210,11 @@ export const en = {
     passportLabel: 'Passport Number',
     activateBtn: 'Verify & Claim Account',
     devClaimHint: 'Dev sandbox pending claim: Code CLM-2026-9910 · Passport E07219482 · OTP 123456',
+    apiConfigErrorTitle: 'Authoritative API Configuration Required',
+    apiConfigMissingBody:
+      'No authorized Citizen API URL is configured for this environment. Development sandbox fallback is disabled.',
+    apiConfigInvalidBody:
+      'The configured Citizen API URL does not satisfy security requirements. Contact your administrator.',
   },
   dashboard: {
     individualTitle: 'Individual Citizen Dashboard',
@@ -477,6 +506,11 @@ export const en = {
     invalidFileType: 'Unsupported file format. Upload PDF, JPG, or PNG.',
     fileTooLarge: 'File exceeds the maximum allowed size for this slot.',
     passwordMin: 'Password must be at least 6 characters.',
+    loginIdentifier:
+      'Enter a valid email address, Bangladesh mobile number, or client reference (e.g., OWBD-CIT-10421).',
+    passwordMin8: 'New password must be at least 8 characters.',
+    passwordMismatch: 'Password confirmation does not match.',
+    recoveryCodeFormat: 'Enter the 6-digit numeric recovery code.',
   },
 } as const;
 

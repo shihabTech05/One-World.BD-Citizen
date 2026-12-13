@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -19,6 +19,8 @@ import {
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import type { AccountType } from '../../api/contracts/types';
+import { appConfig } from '../../app/configuration/env';
+import { getDefaultPortalHome } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
@@ -45,12 +47,34 @@ export function RegisterPage() {
   const [representativeTitle, setRepresentativeTitle] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [devOtpHint, setDevOtpHint] = useState<string | undefined>();
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resentNotice, setResentNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const apiMisconfigured =
+    !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (apiMisconfigured) {
+      setErrorMessage(
+        appConfig.configurationStatus === 'INVALID_API_URL'
+          ? dict.auth.apiConfigInvalidBody
+          : dict.auth.apiConfigMissingBody
+      );
+      return;
+    }
 
     if (fullNameEn.trim().length < 3) {
       setErrorMessage(dict.validation.requiredMin3);
@@ -89,7 +113,9 @@ export function RegisterPage() {
         },
         createIdempotencyKey('reg')
       );
-      setDevOtpHint(res.devOtpHint);
+      setDevOtpHint(appConfig.useDevSandbox ? res.devOtpHint : undefined);
+      setResendCooldown(30);
+      setResentNotice(false);
       setStep('VERIFY');
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
@@ -105,10 +131,28 @@ export function RegisterPage() {
     try {
       const session = await citizenApi.verifyContact({ email, otpCode });
       setAuthenticatedSession(session);
-      navigate(
-        session.user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual',
-        { replace: true }
+      navigate(getDefaultPortalHome(session.user), { replace: true });
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setErrorMessage(null);
+    setResentNotice(false);
+    setSubmitting(true);
+    try {
+      const res = await citizenApi.resendVerification(
+        { email },
+        createIdempotencyKey('resend-otp')
       );
+      if (appConfig.useDevSandbox && res.devOtpHint) {
+        setDevOtpHint(res.devOtpHint);
+      }
+      setResendCooldown(res.cooldownSeconds || 30);
+      setResentNotice(true);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
     } finally {
@@ -120,6 +164,17 @@ export function RegisterPage() {
     <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
       <Card variant="outlined">
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          {apiMisconfigured && (
+            <Alert severity="error" sx={{ mb: 2.5 }}>
+              <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
+              <Typography variant="body2">
+                {appConfig.configurationStatus === 'INVALID_API_URL'
+                  ? dict.auth.apiConfigInvalidBody
+                  : dict.auth.apiConfigMissingBody}
+              </Typography>
+            </Alert>
+          )}
+
           {step === 'FORM' ? (
             <>
               <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
@@ -221,7 +276,13 @@ export function RegisterPage() {
                     </>
                   )}
 
-                  <Button type="submit" variant="contained" size="large" fullWidth disabled={submitting}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    fullWidth
+                    disabled={submitting || apiMisconfigured}
+                  >
                     {dict.auth.registerBtn}
                   </Button>
                 </Stack>
@@ -242,9 +303,15 @@ export function RegisterPage() {
                 {dict.auth.verifySubtitle} ({email})
               </Typography>
 
-              {devOtpHint && (
+              {appConfig.useDevSandbox && devOtpHint && (
                 <Alert severity="info" sx={{ mb: 2.5 }}>
                   Dev Sandbox OTP Code: <strong>{devOtpHint}</strong>
+                </Alert>
+              )}
+
+              {resentNotice && (
+                <Alert severity="success" sx={{ mb: 2.5 }}>
+                  {dict.auth.otpResentSuccess}
                 </Alert>
               )}
 
@@ -264,8 +331,25 @@ export function RegisterPage() {
                     slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
-                  <Button type="submit" variant="contained" size="large" fullWidth disabled={submitting}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    fullWidth
+                    disabled={submitting || apiMisconfigured}
+                  >
                     {dict.auth.verifyBtn}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    fullWidth
+                    disabled={submitting || resendCooldown > 0 || apiMisconfigured}
+                    onClick={handleResendOtp}
+                  >
+                    {resendCooldown > 0
+                      ? `${dict.auth.resendOtpWait} ${resendCooldown}s`
+                      : dict.auth.resendOtpBtn}
                   </Button>
                   <Button variant="text" onClick={() => setStep('FORM')}>
                     {dict.common.back}

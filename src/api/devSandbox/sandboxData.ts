@@ -189,6 +189,7 @@ export const SYNTHETIC_WELLBEING_ARTICLES: readonly PublishedWellbeingArticle[] 
 export const SYNTHETIC_USERS: Record<string, AuthUserProfile> = {
   'usr-ind-001': {
     userId: 'usr-ind-001',
+    clientReference: 'OWBD-CIT-10421',
     accountType: 'INDIVIDUAL',
     fullNameEn: 'Ariful Islam Chowdhury',
     fullNameBn: 'আরিফুল ইসলাম চৌধুরী',
@@ -198,9 +199,17 @@ export const SYNTHETIC_USERS: Record<string, AuthUserProfile> = {
     phoneVerified: true,
     accountActivated: true,
     preferredLanguage: 'en',
+    permissions: [
+      'CITIZEN_PORTAL_ACCESS',
+      'MANAGE_INDIVIDUAL_APPLICATIONS',
+      'SIMULATE_PAYMENT',
+      'VIEW_VERIFICATION_REPORTS',
+      'RESPOND_EVIDENCE',
+    ],
   },
   'usr-comp-001': {
     userId: 'usr-comp-001',
+    clientReference: 'OWBD-ORG-4418',
     accountType: 'COMPANY',
     fullNameEn: 'Farhana Yasmin',
     fullNameBn: 'ফারহানা ইয়াসমিন',
@@ -210,6 +219,14 @@ export const SYNTHETIC_USERS: Record<string, AuthUserProfile> = {
     phoneVerified: true,
     accountActivated: true,
     preferredLanguage: 'en',
+    permissions: [
+      'CITIZEN_PORTAL_ACCESS',
+      'MANAGE_COMPANY_ROSTER',
+      'SUBMIT_ROSTER_APPLICATIONS',
+      'SIMULATE_PAYMENT',
+      'VIEW_VERIFICATION_REPORTS',
+      'RESPOND_EVIDENCE',
+    ],
     companyId: 'comp-dtg-01',
     companyName: 'Dhaka Talent Global Ltd.',
     companyRegNumber: 'RL-2026-4418',
@@ -217,6 +234,7 @@ export const SYNTHETIC_USERS: Record<string, AuthUserProfile> = {
   },
   'usr-ind-002': {
     userId: 'usr-ind-002',
+    clientReference: 'OWBD-CIT-12480',
     accountType: 'INDIVIDUAL',
     fullNameEn: 'Nabila Rahman',
     fullNameBn: 'নাবিলা রহমান',
@@ -226,6 +244,7 @@ export const SYNTHETIC_USERS: Record<string, AuthUserProfile> = {
     phoneVerified: false,
     accountActivated: false,
     preferredLanguage: 'en',
+    permissions: ['CITIZEN_PORTAL_ACCESS'],
   },
 };
 

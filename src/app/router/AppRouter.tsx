@@ -1,11 +1,12 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Box, Container } from '@mui/material';
 import { useAuth } from '../providers/AuthProvider';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { PortalLayout } from '../layouts/PortalLayout';
 import { LoadingSkeleton } from '../../design-system/components/FeedbackStates';
 import type { AccountType } from '../../api/contracts/types';
+import { getDefaultPortalHome, sanitizeInternalRedirect } from '../configuration/sessionRules';
 
 // Route-level lazy loading
 const PublicHomePage = lazy(() =>
@@ -93,27 +94,40 @@ function RequireAuth({
   allowedAccountType?: AccountType;
   children: React.ReactNode;
 }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isRestoringSession, sessionInvalidationReason, user } = useAuth();
+  const location = useLocation();
+
+  if (isRestoringSession) {
+    return <RouteFallback />;
+  }
+
   if (!isAuthenticated || !user) {
-    return <Navigate to="/auth/login" replace />;
+    const requested = sanitizeInternalRedirect(
+      `${location.pathname}${location.search}`,
+      '/portal'
+    );
+    const reasonParam = sessionInvalidationReason
+      ? `?reason=${sessionInvalidationReason.toLowerCase()}`
+      : '';
+    return (
+      <Navigate
+        to={`/auth/login${reasonParam}`}
+        replace
+        state={{ from: requested }}
+      />
+    );
   }
   if (allowedAccountType && user.accountType !== allowedAccountType) {
-    const correctHome =
-      user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
-    return <Navigate to={correctHome} replace />;
+    return <Navigate to={getDefaultPortalHome(user)} replace />;
   }
   return <>{children}</>;
 }
 
 function PortalIndexRedirect() {
-  const { user } = useAuth();
+  const { user, isRestoringSession } = useAuth();
+  if (isRestoringSession) return <RouteFallback />;
   if (!user) return <Navigate to="/auth/login" replace />;
-  return (
-    <Navigate
-      to={user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual'}
-      replace
-    />
-  );
+  return <Navigate to={getDefaultPortalHome(user)} replace />;
 }
 
 export function AppRouter() {

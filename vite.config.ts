@@ -1,14 +1,166 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import type { IncomingMessage, ServerResponse } from 'http';
+import {defineConfig, type Plugin} from 'vite';
+
+interface DevSandboxCookieSession {
+  sessionId: string;
+  accessToken: string;
+  expiresAt: string;
+  revoked?: boolean;
+  user: Record<string, unknown>;
+}
+
+const DEV_SESSION_COOKIE_NAME = 'owbd_dev_sid';
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const parsed: Record<string, string> = {};
+  if (!cookieHeader) return parsed;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      parsed[k] = decodeURIComponent(v);
+    }
+  }
+  return parsed;
+}
+
+function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += String(chunk);
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(payload));
+}
+
+/**
+ * Strictly dev-only (`apply: 'serve'`) HttpOnly cookie session bridge so browser reloads
+ * and direct protected route visits restore the synthetic dev-sandbox session without
+ * storing bearer tokens or passwords in localStorage/sessionStorage.
+ * Completely excluded from production `vite build` bundles.
+ */
+function devSandboxSessionBridgePlugin(): Plugin {
+  const store = new Map<string, DevSandboxCookieSession>();
+  return {
+    name: 'dev-sandbox-httponly-session-bridge',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__dev_sandbox/session', async (req, res) => {
+        const method = (req.method ?? 'GET').toUpperCase();
+        const cookies = parseCookies(req.headers.cookie);
+        const sid = cookies[DEV_SESSION_COOKIE_NAME];
+
+        if (method === 'GET') {
+          if (!sid || !store.has(sid)) {
+            sendJson(res, 200, { authenticated: false, session: null });
+            return;
+          }
+          const entry = store.get(sid)!;
+          if (entry.revoked) {
+            store.delete(sid);
+            res.setHeader(
+              'Set-Cookie',
+              `${DEV_SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+            );
+            sendJson(res, 200, {
+              authenticated: false,
+              reason: 'REVOKED',
+              session: null,
+            });
+            return;
+          }
+          if (Date.parse(entry.expiresAt) <= Date.now()) {
+            store.delete(sid);
+            res.setHeader(
+              'Set-Cookie',
+              `${DEV_SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+            );
+            sendJson(res, 200, {
+              authenticated: false,
+              reason: 'EXPIRED',
+              session: null,
+            });
+            return;
+          }
+          sendJson(res, 200, {
+            authenticated: true,
+            session: { ...entry, restoredFromCookie: true },
+          });
+          return;
+        }
+
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          if (body.action === 'revoke') {
+            if (sid && store.has(sid)) {
+              const existing = store.get(sid)!;
+              store.set(sid, { ...existing, revoked: true });
+            }
+            sendJson(res, 200, { revoked: true });
+            return;
+          }
+          if (!body.accessToken || !body.user || !body.expiresAt || !body.sessionId) {
+            sendJson(res, 400, { code: 'VALIDATION_ERROR', message: 'Invalid session payload.' });
+            return;
+          }
+          const newSid = crypto.randomBytes(24).toString('hex');
+          store.set(newSid, {
+            sessionId: String(body.sessionId),
+            accessToken: String(body.accessToken),
+            expiresAt: String(body.expiresAt),
+            user: body.user as Record<string, unknown>,
+          });
+          res.setHeader(
+            'Set-Cookie',
+            `${DEV_SESSION_COOKIE_NAME}=${encodeURIComponent(newSid)}; HttpOnly; SameSite=Lax; Path=/`
+          );
+          sendJson(res, 200, { stored: true });
+          return;
+        }
+
+        if (method === 'DELETE') {
+          if (sid) {
+            store.delete(sid);
+          }
+          res.setHeader(
+            'Set-Cookie',
+            `${DEV_SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+          );
+          sendJson(res, 200, { cleared: true });
+          return;
+        }
+
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', message: 'Unsupported method.' });
+      });
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      devSandboxSessionBridgePlugin(),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

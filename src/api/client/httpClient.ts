@@ -1,6 +1,25 @@
 import { appConfig } from '../../app/configuration/env';
-import type { ApiErrorShape } from '../contracts/types';
+import type { ApiErrorCode, ApiErrorShape } from '../contracts/types';
 import type { ApiOperationContract } from '../contracts/operations';
+
+export type SessionInvalidationReason = 'EXPIRED' | 'REVOKED';
+
+type SessionInvalidationListener = (reason: SessionInvalidationReason) => void;
+
+const sessionInvalidationListeners = new Set<SessionInvalidationListener>();
+
+export function subscribeToSessionInvalidation(listener: SessionInvalidationListener): () => void {
+  sessionInvalidationListeners.add(listener);
+  return () => {
+    sessionInvalidationListeners.delete(listener);
+  };
+}
+
+export function notifySessionInvalidated(reason: SessionInvalidationReason): void {
+  for (const listener of sessionInvalidationListeners) {
+    listener(reason);
+  }
+}
 
 export class ApiClientError extends Error {
   public readonly shape: ApiErrorShape;
@@ -49,6 +68,116 @@ export function resolveEndpointPath(
   return resolved;
 }
 
+const KNOWN_ERROR_CODES = new Set<ApiErrorCode>([
+  'UNAUTHORIZED',
+  'SESSION_EXPIRED',
+  'SESSION_REVOKED',
+  'CONTACT_VERIFICATION_REQUIRED',
+  'RECOVERY_INVALID_OR_EXPIRED',
+  'RATE_LIMITED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'CONFLICT_REVISION',
+  'DUPLICATE_PAYMENT',
+  'DUPLICATE_APPLICATION',
+  'VALIDATION_ERROR',
+  'STATE_TRANSITION_DENIED',
+  'BACKEND_UNCONFIGURED',
+  'NETWORK_ERROR',
+]);
+
+export function normalizeApiErrorEnvelope(
+  rawBody: unknown,
+  statusCode: number,
+  operationId: string
+): ApiErrorShape {
+  const obj = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as Record<string, unknown>;
+  const nested =
+    obj.error && typeof obj.error === 'object' ? (obj.error as Record<string, unknown>) : obj;
+
+  const rawCode = typeof nested.code === 'string' ? nested.code.toUpperCase() : '';
+  const code: ApiErrorCode = KNOWN_ERROR_CODES.has(rawCode as ApiErrorCode)
+    ? (rawCode as ApiErrorCode)
+    : statusCode === 401
+      ? 'UNAUTHORIZED'
+      : statusCode === 403
+        ? 'FORBIDDEN'
+        : statusCode === 404
+          ? 'NOT_FOUND'
+          : statusCode === 409
+            ? 'CONFLICT_REVISION'
+            : statusCode === 429
+              ? 'RATE_LIMITED'
+              : statusCode >= 400 && statusCode < 500
+                ? 'VALIDATION_ERROR'
+                : 'NETWORK_ERROR';
+
+  const message =
+    (typeof nested.message === 'string' && nested.message.trim()) ||
+    (typeof obj.message === 'string' && obj.message.trim()) ||
+    (typeof obj.detail === 'string' && obj.detail.trim()) ||
+    `Request failed (${statusCode})`;
+
+  const rawFieldErrors = nested.fieldErrors ?? nested.errors;
+  const fieldErrors =
+    rawFieldErrors && typeof rawFieldErrors === 'object' && !Array.isArray(rawFieldErrors)
+      ? Object.fromEntries(
+          Object.entries(rawFieldErrors as Record<string, unknown>).map(([k, v]) => [k, String(v)])
+        )
+      : undefined;
+
+  const requestId =
+    typeof nested.requestId === 'string'
+      ? nested.requestId
+      : typeof obj.requestId === 'string'
+        ? obj.requestId
+        : undefined;
+
+  const retryAfterSeconds =
+    typeof nested.retryAfterSeconds === 'number' ? nested.retryAfterSeconds : undefined;
+
+  return {
+    code,
+    message,
+    operationId,
+    statusCode,
+    fieldErrors,
+    requestId,
+    retryAfterSeconds,
+  };
+}
+
+export function unwrapApiResponseEnvelope<T>(rawBody: unknown): T {
+  if (
+    rawBody &&
+    typeof rawBody === 'object' &&
+    !Array.isArray(rawBody) &&
+    'data' in rawBody &&
+    Object.keys(rawBody as Record<string, unknown>).every(
+      (k) => k === 'data' || k === 'meta' || k === 'requestId'
+    )
+  ) {
+    return (rawBody as { data: T }).data;
+  }
+  return rawBody as T;
+}
+
+export function detectSessionInvalidationFromError(
+  contract: ApiOperationContract,
+  shape: ApiErrorShape
+): SessionInvalidationReason | null {
+  if (!contract.authRequired) {
+    return null;
+  }
+  if (shape.code === 'SESSION_REVOKED') {
+    return 'REVOKED';
+  }
+  if (shape.code === 'SESSION_EXPIRED' || shape.code === 'UNAUTHORIZED' || shape.statusCode === 401) {
+    return 'EXPIRED';
+  }
+  return null;
+}
+
 export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   options: RequestOptions<TBody>
 ): Promise<TResponse> {
@@ -56,9 +185,28 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     throw new ApiClientError({
       code: 'BACKEND_UNCONFIGURED',
       message:
+        appConfig.configurationIssue ??
         'Authoritative Citizen API base URL (VITE_API_BASE_URL) is not configured for this environment.',
       operationId: options.contract.operationId,
       statusCode: 503,
+    });
+  }
+
+  if (options.contract.requiresIdempotency && !options.idempotencyKey) {
+    throw new ApiClientError({
+      code: 'VALIDATION_ERROR',
+      message: 'Idempotency key is required for this operation.',
+      operationId: options.contract.operationId,
+      statusCode: 400,
+    });
+  }
+
+  if (options.contract.requiresRevisionCheck && options.expectedRevision === undefined) {
+    throw new ApiClientError({
+      code: 'VALIDATION_ERROR',
+      message: 'Expected record revision is required for this operation.',
+      operationId: options.contract.operationId,
+      statusCode: 400,
     });
   }
 
@@ -68,6 +216,7 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Operation-Id': options.contract.operationId,
+    'X-Authoritative-Ref': options.contract.authoritativeRef,
   };
 
   if (options.body !== undefined) {
@@ -87,32 +236,43 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     const response = await fetch(url, {
       method: options.contract.method,
       headers,
+      credentials: 'include',
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
     });
 
     if (!response.ok) {
-      let errorPayload: Partial<ApiErrorShape> = {};
+      let rawErrorPayload: unknown = {};
       try {
-        errorPayload = (await response.json()) as Partial<ApiErrorShape>;
+        rawErrorPayload = await response.json();
       } catch {
         // Ignore non-JSON error body
       }
-      throw new ApiClientError({
-        code: errorPayload.code ?? (response.status === 401 ? 'UNAUTHORIZED' : response.status === 403 ? 'FORBIDDEN' : 'NETWORK_ERROR'),
-        message: errorPayload.message ?? `Request failed (${response.status})`,
-        operationId: options.contract.operationId,
-        statusCode: response.status,
-        fieldErrors: errorPayload.fieldErrors,
-      });
+      const normalized = normalizeApiErrorEnvelope(
+        rawErrorPayload,
+        response.status,
+        options.contract.operationId
+      );
+      const invalidationReason = detectSessionInvalidationFromError(options.contract, normalized);
+      if (invalidationReason) {
+        notifySessionInvalidated(invalidationReason);
+      }
+      throw new ApiClientError(normalized);
     }
 
     if (response.status === 204) {
       return undefined as TResponse;
     }
 
-    return (await response.json()) as TResponse;
+    const parsedBody = await response.json();
+    return unwrapApiResponseEnvelope<TResponse>(parsedBody);
   } catch (error) {
+    if (
+      (error instanceof DOMException && error.name === 'AbortError') ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
+      throw error;
+    }
     if (error instanceof ApiClientError) {
       throw error;
     }

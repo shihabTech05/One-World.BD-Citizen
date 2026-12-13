@@ -15,9 +15,13 @@ import type {
   AccountType,
   ApplicationDocument,
   ApplicationFormData,
+  AuthRecoveryConfirmResponse,
+  AuthRecoveryRequestResponse,
+  AuthResendVerificationResponse,
   AuthSession,
   AuthUserProfile,
   CitizenApplication,
+  CitizenPermission,
   CompanyRosterCitizen,
   DashboardSummary,
   DocumentSlotCode,
@@ -37,6 +41,40 @@ import {
   SYNTHETIC_WELLBEING_ARTICLES,
 } from './sandboxData';
 
+interface RecoveryChallengeRecord {
+  readonly recoveryToken: string;
+  readonly targetUserId: string | null;
+  readonly otpCode: string;
+  readonly expiresAtMs: number;
+  attemptsRemaining: number;
+  used: boolean;
+}
+
+const DEFAULT_INDIVIDUAL_PERMISSIONS: readonly CitizenPermission[] = [
+  'CITIZEN_PORTAL_ACCESS',
+  'MANAGE_INDIVIDUAL_APPLICATIONS',
+  'SIMULATE_PAYMENT',
+  'VIEW_VERIFICATION_REPORTS',
+  'RESPOND_EVIDENCE',
+];
+
+const DEFAULT_COMPANY_PERMISSIONS: readonly CitizenPermission[] = [
+  'CITIZEN_PORTAL_ACCESS',
+  'MANAGE_COMPANY_ROSTER',
+  'SUBMIT_ROSTER_APPLICATIONS',
+  'SIMULATE_PAYMENT',
+  'VIEW_VERIFICATION_REPORTS',
+  'RESPOND_EVIDENCE',
+];
+
+function normalizePhone(phone: string): string {
+  const compact = phone.replace(/[\s-]/g, '');
+  if (compact.startsWith('01') && compact.length === 11) {
+    return `+88${compact}`;
+  }
+  return compact;
+}
+
 /**
  * In-memory development sandbox adapter simulating authoritative Citizen API contracts.
  * - Never persists business records to localStorage.
@@ -44,7 +82,10 @@ import {
  */
 class DevelopmentSandboxServer {
   private users: Map<string, AuthUserProfile>;
+  private userSecrets: Map<string, string>;
   private sessions: Map<string, AuthSession>;
+  private revokedTokens: Set<string>;
+  private recoveryChallenges: Map<string, RecoveryChallengeRecord>;
   private roster: CompanyRosterCitizen[];
   private applications: CitizenApplication[];
   private notifications: NotificationItem[];
@@ -52,7 +93,12 @@ class DevelopmentSandboxServer {
 
   constructor() {
     this.users = new Map(Object.entries(SYNTHETIC_USERS));
+    this.userSecrets = new Map(
+      Object.keys(SYNTHETIC_USERS).map((id) => [id, 'dev-synthetic-pass'])
+    );
     this.sessions = new Map();
+    this.revokedTokens = new Set();
+    this.recoveryChallenges = new Map();
     this.roster = createInitialSandboxRoster();
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
@@ -61,11 +107,68 @@ class DevelopmentSandboxServer {
 
   public reset(): void {
     this.users = new Map(Object.entries(SYNTHETIC_USERS));
+    this.userSecrets = new Map(
+      Object.keys(SYNTHETIC_USERS).map((id) => [id, 'dev-synthetic-pass'])
+    );
     this.sessions = new Map();
+    this.revokedTokens = new Set();
+    this.recoveryChallenges = new Map();
     this.roster = createInitialSandboxRoster();
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
+  }
+
+  private resolveUserByIdentifier(identifier: string): AuthUserProfile | undefined {
+    const raw = identifier.trim();
+    const lower = raw.toLowerCase();
+    const upper = raw.toUpperCase();
+    const normalizedPhone = normalizePhone(raw);
+
+    return Array.from(this.users.values()).find(
+      (candidate) =>
+        candidate.email.toLowerCase() === lower ||
+        normalizePhone(candidate.phone) === normalizedPhone ||
+        candidate.clientReference?.toUpperCase() === upper ||
+        candidate.companyRegNumber?.toUpperCase() === upper
+    );
+  }
+
+  private createSessionForUser(user: AuthUserProfile, ttlMs = 8 * 60 * 60 * 1000): AuthSession {
+    const token = `dev-token-${user.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const session: AuthSession = {
+      sessionId: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      accessToken: token,
+      expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+      user,
+    };
+    this.sessions.set(token, session);
+    return session;
+  }
+
+  public restoreSessionRecord(session: AuthSession): void {
+    if (!session?.accessToken || !session?.user?.userId) return;
+    if (this.revokedTokens.has(session.accessToken)) return;
+    if (Date.parse(session.expiresAt) <= Date.now()) return;
+    if (!this.users.has(session.user.userId)) {
+      this.users.set(session.user.userId, session.user);
+    }
+    this.sessions.set(session.accessToken, session);
+  }
+
+  public revokeSession(token: string): void {
+    this.revokedTokens.add(token);
+    this.sessions.delete(token);
+  }
+
+  public expireSessionForTesting(token: string): void {
+    const existing = this.sessions.get(token);
+    if (existing) {
+      this.sessions.set(token, {
+        ...existing,
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      });
+    }
   }
 
   private requireAuth(token: string | null | undefined, operationId: string): AuthUserProfile {
@@ -77,11 +180,28 @@ class DevelopmentSandboxServer {
         statusCode: 401,
       });
     }
+    if (this.revokedTokens.has(token)) {
+      throw new ApiClientError({
+        code: 'SESSION_REVOKED',
+        message: 'Your session access was revoked. Please sign in again.',
+        operationId,
+        statusCode: 403,
+      });
+    }
     const session = this.sessions.get(token);
     if (!session) {
       throw new ApiClientError({
         code: 'UNAUTHORIZED',
         message: 'Session expired or invalid. Please sign in again.',
+        operationId,
+        statusCode: 401,
+      });
+    }
+    if (Date.parse(session.expiresAt) <= Date.now()) {
+      this.sessions.delete(token);
+      throw new ApiClientError({
+        code: 'SESSION_EXPIRED',
+        message: 'Your session has expired. Please sign in again.',
         operationId,
         statusCode: 401,
       });
@@ -141,36 +261,48 @@ class DevelopmentSandboxServer {
     return SYNTHETIC_WELLBEING_ARTICLES;
   }
 
-  public login(email: string, password: string): AuthSession {
-    const normalized = email.trim().toLowerCase();
-    if (!normalized || password.trim().length < 6) {
+  public login(identifier: string, password: string): AuthSession {
+    const trimmedIdentifier = identifier.trim();
+    if (!trimmedIdentifier || password.trim().length < 6) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
-        message: 'Enter a valid email address and password (minimum 6 characters).',
+        message: 'Enter a valid email, mobile number, or client reference and password (minimum 6 characters).',
         operationId: 'OW_CIT_AUTH_001',
         statusCode: 400,
       });
     }
-    const user = Array.from(this.users.values()).find(
-      (candidate) => candidate.email.toLowerCase() === normalized
-    );
+    const user = this.resolveUserByIdentifier(trimmedIdentifier);
     if (!user) {
       throw new ApiClientError({
         code: 'UNAUTHORIZED',
-        message: 'Invalid email or password for synthetic test environment.',
+        message: 'Invalid credentials for synthetic test environment.',
         operationId: 'OW_CIT_AUTH_001',
         statusCode: 401,
       });
     }
-    const token = `dev-token-${user.userId}-${Date.now()}`;
-    const session: AuthSession = {
-      sessionId: `sess-${Date.now()}`,
-      accessToken: token,
-      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
-      user,
-    };
-    this.sessions.set(token, session);
-    return session;
+    const storedSecret = this.userSecrets.get(user.userId);
+    // Allow either the account's password (after recovery/registration) or standard demo convenience password unless changed via recovery
+    const passwordMatches =
+      storedSecret === password ||
+      (storedSecret === 'dev-synthetic-pass' && password === 'CitizenDemo1!') ||
+      (storedSecret === 'dev-synthetic-pass' && password === 'CompanyDemo1!');
+    if (!passwordMatches) {
+      throw new ApiClientError({
+        code: 'UNAUTHORIZED',
+        message: 'Invalid credentials for synthetic test environment.',
+        operationId: 'OW_CIT_AUTH_001',
+        statusCode: 401,
+      });
+    }
+    if (!user.accountActivated) {
+      throw new ApiClientError({
+        code: 'CONTACT_VERIFICATION_REQUIRED',
+        message: 'Contact verification is required before signing in. Verify your contact or activate your claim.',
+        operationId: 'OW_CIT_AUTH_001',
+        statusCode: 403,
+      });
+    }
+    return this.createSessionForUser(user);
   }
 
   public register(payload: {
@@ -201,6 +333,10 @@ class DevelopmentSandboxServer {
     const userId = `usr-${payload.accountType === 'COMPANY' ? 'comp' : 'ind'}-${Date.now()}`;
     const newUser: AuthUserProfile = {
       userId,
+      clientReference:
+        payload.accountType === 'COMPANY'
+          ? `OWBD-ORG-${Math.floor(5000 + Math.random() * 4999)}`
+          : `OWBD-CIT-${Math.floor(20000 + Math.random() * 79999)}`,
       accountType: payload.accountType,
       fullNameEn: payload.fullNameEn.trim(),
       fullNameBn: payload.fullNameBn.trim() || payload.fullNameEn.trim(),
@@ -210,6 +346,10 @@ class DevelopmentSandboxServer {
       phoneVerified: false,
       accountActivated: false,
       preferredLanguage: 'en',
+      permissions:
+        payload.accountType === 'COMPANY'
+          ? DEFAULT_COMPANY_PERMISSIONS
+          : DEFAULT_INDIVIDUAL_PERMISSIONS,
       ...(payload.accountType === 'COMPANY'
         ? {
             companyId: `comp-${Date.now()}`,
@@ -220,6 +360,7 @@ class DevelopmentSandboxServer {
         : {}),
     };
     this.users.set(userId, newUser);
+    this.userSecrets.set(userId, payload.password);
     return { userId, verificationRequired: true, devOtpHint: '123456' };
   }
 
@@ -249,27 +390,140 @@ class DevelopmentSandboxServer {
       accountActivated: true,
     };
     this.users.set(user.userId, updated);
-    const token = `dev-token-${updated.userId}-${Date.now()}`;
-    const session: AuthSession = {
-      sessionId: `sess-${Date.now()}`,
-      accessToken: token,
-      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
-      user: updated,
-    };
-    this.sessions.set(token, session);
-    return session;
+    return this.createSessionForUser(updated);
   }
 
-  public requestRecovery(email: string): { accepted: boolean } {
-    if (!email.trim().includes('@')) {
+  public resendVerification(identifier: string): AuthResendVerificationResponse {
+    if (!identifier.trim()) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
-        message: 'Provide a valid registered email address.',
+        message: 'Contact identifier is required.',
+        operationId: 'OW_CIT_AUTH_008',
+        statusCode: 400,
+      });
+    }
+    return {
+      sent: true,
+      cooldownSeconds: 30,
+      devOtpHint: '123456',
+    };
+  }
+
+  public requestRecovery(
+    identifier: string,
+    ttlMs = 10 * 60 * 1000
+  ): AuthRecoveryRequestResponse {
+    const trimmed = identifier.trim();
+    if (!trimmed) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide your registered email, verified mobile number, or client reference.',
         operationId: 'OW_CIT_AUTH_004',
         statusCode: 400,
       });
     }
-    return { accepted: true };
+    const matched = this.resolveUserByIdentifier(trimmed);
+    const eligibleUser = matched && matched.accountActivated ? matched : null;
+    const recoveryToken = `rec-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const expiresAtMs = Date.now() + ttlMs;
+
+    // Store challenge regardless of match so response shape and timing stay uniform (anti-enumeration)
+    this.recoveryChallenges.set(recoveryToken, {
+      recoveryToken,
+      targetUserId: eligibleUser ? eligibleUser.userId : null,
+      otpCode: '654321',
+      expiresAtMs,
+      attemptsRemaining: 5,
+      used: false,
+    });
+
+    return {
+      accepted: true,
+      recoveryToken,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      cooldownSeconds: 30,
+      devRecoveryOtpHint: '654321',
+    };
+  }
+
+  public confirmRecovery(
+    payload: {
+      identifier: string;
+      recoveryToken: string;
+      recoveryCode: string;
+      newPassword: string;
+    },
+    idempotencyKey?: string
+  ): AuthRecoveryConfirmResponse {
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as AuthRecoveryConfirmResponse;
+    }
+
+    if (payload.newPassword.trim().length < 8) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'New password must be at least 8 characters.',
+        operationId: 'OW_CIT_AUTH_007',
+        statusCode: 400,
+      });
+    }
+
+    const challenge = this.recoveryChallenges.get(payload.recoveryToken);
+    const neutralFail = () =>
+      new ApiClientError({
+        code: 'RECOVERY_INVALID_OR_EXPIRED',
+        message:
+          'Recovery verification could not be completed. The code may be invalid or expired; request a new recovery code.',
+        operationId: 'OW_CIT_AUTH_007',
+        statusCode: 400,
+      });
+
+    if (!challenge || challenge.used) {
+      throw neutralFail();
+    }
+    if (Date.now() > challenge.expiresAtMs) {
+      challenge.used = true;
+      throw neutralFail();
+    }
+    if (challenge.attemptsRemaining <= 0) {
+      throw new ApiClientError({
+        code: 'RATE_LIMITED',
+        message:
+          'Maximum verification attempts reached for this recovery request. Request a new recovery code.',
+        operationId: 'OW_CIT_AUTH_007',
+        statusCode: 429,
+        retryAfterSeconds: 30,
+      });
+    }
+
+    challenge.attemptsRemaining -= 1;
+
+    // Never reveal whether targetUserId was null (unknown/unactivated account) vs wrong code
+    if (!challenge.targetUserId || payload.recoveryCode.trim() !== challenge.otpCode) {
+      throw neutralFail();
+    }
+
+    const expectedUser = this.resolveUserByIdentifier(payload.identifier);
+    if (!expectedUser || expectedUser.userId !== challenge.targetUserId) {
+      throw neutralFail();
+    }
+
+    challenge.used = true;
+    this.userSecrets.set(expectedUser.userId, payload.newPassword);
+
+    // Revoke existing active sessions for the recovered account
+    for (const [tok, sess] of this.sessions.entries()) {
+      if (sess.user.userId === expectedUser.userId) {
+        this.revokedTokens.add(tok);
+        this.sessions.delete(tok);
+      }
+    }
+
+    const result: AuthRecoveryConfirmResponse = { recovered: true };
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, result);
+    }
+    return result;
   }
 
   public claimAndActivateCitizen(payload: {
@@ -318,9 +572,11 @@ class DevelopmentSandboxServer {
           emailVerified: true,
           phoneVerified: true,
           accountActivated: true,
+          permissions: DEFAULT_INDIVIDUAL_PERMISSIONS,
         }
       : {
           userId: `usr-ind-claimed-${Date.now()}`,
+          clientReference: `OWBD-CIT-${Math.floor(20000 + Math.random() * 79999)}`,
           accountType: 'INDIVIDUAL',
           fullNameEn: rosterCitizen.fullNameEn,
           fullNameBn: rosterCitizen.fullNameBn,
@@ -330,8 +586,12 @@ class DevelopmentSandboxServer {
           phoneVerified: true,
           accountActivated: true,
           preferredLanguage: 'en',
+          permissions: DEFAULT_INDIVIDUAL_PERMISSIONS,
         };
     this.users.set(citizenUser.userId, citizenUser);
+    if (!this.userSecrets.has(citizenUser.userId)) {
+      this.userSecrets.set(citizenUser.userId, 'dev-synthetic-pass');
+    }
 
     let claimedAppId: string | undefined;
     this.applications = this.applications.map((app) => {
@@ -370,14 +630,7 @@ class DevelopmentSandboxServer {
       return app;
     });
 
-    const token = `dev-token-${citizenUser.userId}-${Date.now()}`;
-    const session: AuthSession = {
-      sessionId: `sess-${Date.now()}`,
-      accessToken: token,
-      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
-      user: citizenUser,
-    };
-    this.sessions.set(token, session);
+    const session = this.createSessionForUser(citizenUser);
     return { session, claimedApplicationId: claimedAppId };
   }
 
@@ -387,9 +640,18 @@ class DevelopmentSandboxServer {
     return { ...existing, user };
   }
 
+  public refreshSession(token: string | null | undefined): AuthSession {
+    const user = this.requireAuth(token, 'OW_CIT_AUTH_009');
+    if (token) {
+      this.sessions.delete(token);
+    }
+    return this.createSessionForUser(user);
+  }
+
   public logout(token: string | null | undefined): void {
     if (token) {
       this.sessions.delete(token);
+      this.revokedTokens.add(token);
     }
   }
 

@@ -12,29 +12,58 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
+import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
+import {
+  isValidLoginIdentifier,
+  resolvePostAuthDestination,
+} from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
-import { isValidEmail } from '../../utilities/validation';
 
 export function LoginPage() {
   const { dict } = useLocalization();
-  const { setAuthenticatedSession } = useAuth();
+  const {
+    setAuthenticatedSession,
+    sessionInvalidationReason,
+    clearSessionInvalidationNotice,
+  } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [verificationRequiredError, setVerificationRequiredError] = useState(false);
+
+  const apiMisconfigured =
+    !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
+
+  const searchReason = new URLSearchParams(location.search).get('reason')?.toUpperCase();
+  const activeInvalidationReason =
+    sessionInvalidationReason ??
+    (searchReason === 'EXPIRED' || searchReason === 'REVOKED' ? searchReason : null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setVerificationRequiredError(false);
+    clearSessionInvalidationNotice();
 
-    if (!isValidEmail(email)) {
-      setErrorMessage(dict.validation.emailFormat);
+    if (apiMisconfigured) {
+      setErrorMessage(
+        appConfig.configurationStatus === 'INVALID_API_URL'
+          ? dict.auth.apiConfigInvalidBody
+          : dict.auth.apiConfigMissingBody
+      );
+      return;
+    }
+
+    if (!isValidLoginIdentifier(identifier)) {
+      setErrorMessage(dict.validation.loginIdentifier);
       return;
     }
     if (password.trim().length < 6) {
@@ -44,14 +73,21 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      const session = await citizenApi.login({ email, password });
+      const session = await citizenApi.login({
+        identifier: identifier.trim(),
+        ...(identifier.includes('@') ? { email: identifier.trim() } : {}),
+        password,
+      });
       setAuthenticatedSession(session);
-      navigate(
-        session.user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual',
-        { replace: true }
-      );
+      const requestedFrom = (location.state as { from?: string } | null)?.from;
+      navigate(resolvePostAuthDestination(session.user, requestedFrom), { replace: true });
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      if (err instanceof ApiClientError && err.shape.code === 'CONTACT_VERIFICATION_REQUIRED') {
+        setVerificationRequiredError(true);
+        setErrorMessage(dict.auth.verificationRequiredNotice);
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -68,9 +104,35 @@ export function LoginPage() {
             {dict.auth.loginSubtitle}
           </Typography>
 
+          {apiMisconfigured && (
+            <Alert severity="error" sx={{ mb: 2.5 }}>
+              <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
+              <Typography variant="body2">
+                {appConfig.configurationStatus === 'INVALID_API_URL'
+                  ? dict.auth.apiConfigInvalidBody
+                  : dict.auth.apiConfigMissingBody}
+              </Typography>
+            </Alert>
+          )}
+
+          {activeInvalidationReason && !errorMessage && (
+            <Alert severity="warning" sx={{ mb: 2.5 }}>
+              {activeInvalidationReason === 'REVOKED'
+                ? dict.auth.sessionRevokedNotice
+                : dict.auth.sessionExpiredNotice}
+            </Alert>
+          )}
+
           {errorMessage && (
             <Alert severity="error" sx={{ mb: 2.5 }}>
-              {errorMessage}
+              <Box>{errorMessage}</Box>
+              {verificationRequiredError && (
+                <Box sx={{ mt: 1 }}>
+                  <MuiLink component={RouterLink} to="/auth/activate" underline="hover" sx={{ fontWeight: 600 }}>
+                    {dict.auth.claimLink}
+                  </MuiLink>
+                </Box>
+              )}
             </Alert>
           )}
 
@@ -78,12 +140,13 @@ export function LoginPage() {
             <Stack spacing={2.25}>
               <TextField
                 id="login-email"
-                label={dict.auth.emailLabel}
-                type="email"
-                autoComplete="email"
+                label={dict.auth.loginIdentifierLabel}
+                helperText={dict.auth.loginIdentifierHelper}
+                type="text"
+                autoComplete="username"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
               />
               <TextField
                 id="login-password"
@@ -94,13 +157,19 @@ export function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              <Button type="submit" variant="contained" size="large" fullWidth disabled={submitting}>
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={submitting || apiMisconfigured}
+              >
                 {submitting ? dict.common.loading : dict.auth.signInBtn}
               </Button>
             </Stack>
           </Box>
 
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: "space-between",  mt: 2.5 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: 'space-between', mt: 2.5 }}>
             <MuiLink component={RouterLink} to="/auth/recovery" variant="body2" underline="hover">
               {dict.auth.forgotPasswordLink}
             </MuiLink>
@@ -142,9 +211,10 @@ export function LoginPage() {
                   variant="outlined"
                   fullWidth
                   onClick={() => {
-                    setEmail('ariful.islam@example.test');
+                    setIdentifier('ariful.islam@example.test');
                     setPassword('dev-synthetic-pass');
                     setErrorMessage(null);
+                    setVerificationRequiredError(false);
                   }}
                 >
                   {dict.auth.useIndividualDev}
@@ -154,9 +224,23 @@ export function LoginPage() {
                   variant="outlined"
                   fullWidth
                   onClick={() => {
-                    setEmail('rep@dhakatalent.example.test');
+                    setIdentifier('OWBD-CIT-10421');
                     setPassword('dev-synthetic-pass');
                     setErrorMessage(null);
+                    setVerificationRequiredError(false);
+                  }}
+                >
+                  {dict.auth.useIndividualRefDev}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  fullWidth
+                  onClick={() => {
+                    setIdentifier('rep@dhakatalent.example.test');
+                    setPassword('dev-synthetic-pass');
+                    setErrorMessage(null);
+                    setVerificationRequiredError(false);
                   }}
                 >
                   {dict.auth.useCompanyDev}
