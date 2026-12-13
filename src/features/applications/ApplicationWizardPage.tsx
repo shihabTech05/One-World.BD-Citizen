@@ -1,0 +1,622 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Snackbar,
+  Stack,
+  Step,
+  StepLabel,
+  Stepper,
+  Typography,
+} from '@mui/material';
+import { SaveOutlined as SaveOutlinedIcon } from '@mui/icons-material';
+import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
+import { ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
+import { SendOutlined as SendOutlinedIcon } from '@mui/icons-material';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { citizenApi } from '../../api/endpoints/citizenApi';
+import { ApiClientError } from '../../api/client/httpClient';
+import type {
+  ApplicationFormData,
+  CitizenApplication,
+  DocumentSlotCode,
+} from '../../api/contracts/types';
+import { useAuth } from '../../app/providers/AuthProvider';
+import { useLocalization } from '../../localization/i18n';
+import {
+  createEmptyApplicationForm,
+  validateFM02,
+  validateFM03,
+  validateFM04,
+  validateFM05,
+  validateFM06Documents,
+  validateFullApplication,
+} from '../../utilities/validation';
+import { createIdempotencyKey, toLocaleDigits } from '../../utilities/format';
+import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
+import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
+import { DocumentUploader } from '../../design-system/components/DocumentUploader';
+import { StatusChip } from '../../design-system/components/StatusChip';
+import { FM02PersonalStep } from './wizard/FM02PersonalStep';
+import { FM03PassportStep } from './wizard/FM03PassportStep';
+import { FM04ContactAddressStep } from './wizard/FM04ContactAddressStep';
+import { FM05EmploymentStep } from './wizard/FM05EmploymentStep';
+import { FM07ReviewSubmitStep } from './wizard/FM07ReviewSubmitStep';
+
+export function ApplicationWizardPage() {
+  const { applicationId } = useParams<{ applicationId?: string }>();
+  const [searchParams] = useSearchParams();
+  const citizenRosterId = searchParams.get('citizenId') ?? undefined;
+  const { user, accessToken } = useAuth();
+  const { dict, language } = useLocalization();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [activeStep, setActiveStep] = useState(0);
+  const [draftApp, setDraftApp] = useState<CitizenApplication | null>(null);
+  const [formData, setFormData] = useState<ApplicationFormData>(createEmptyApplicationForm);
+  const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [revisionConflict, setRevisionConflict] = useState(false);
+  const [uploadingSlot, setUploadingSlot] = useState<DocumentSlotCode | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const draftInitRequestedRef = useRef(false);
+  const hydratedAppIdRef = useRef<string | null>(null);
+
+  const refQuery = useQuery({
+    queryKey: ['reference-datasets'],
+    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal),
+  });
+
+  const existingAppQuery = useQuery({
+    queryKey: ['application-detail', applicationId],
+    queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
+    enabled: Boolean(accessToken && applicationId),
+  });
+
+  const createDraftMutation = useMutation({
+    mutationFn: () =>
+      citizenApi.createDraft(
+        accessToken,
+        { citizenRosterId },
+        createIdempotencyKey('draft')
+      ),
+    onSuccess: (created) => {
+      hydratedAppIdRef.current = created.applicationId;
+      setDraftApp(created);
+      setFormData(created.formData);
+      queryClient.setQueryData(['application-detail', created.applicationId], created);
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      navigate(`/portal/applications/${created.applicationId}/edit`, { replace: true });
+    },
+    onError: (err) => {
+      setBannerError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    },
+  });
+
+  // Hydrate formData only once when opening an existing application by ID
+  useEffect(() => {
+    if (existingAppQuery.data && hydratedAppIdRef.current !== existingAppQuery.data.applicationId) {
+      hydratedAppIdRef.current = existingAppQuery.data.applicationId;
+      setDraftApp(existingAppQuery.data);
+      setFormData(existingAppQuery.data.formData);
+      setRevisionConflict(false);
+    }
+  }, [existingAppQuery.data]);
+
+  // Create new server-persisted draft when landing on /portal/applications/new
+  useEffect(() => {
+    if (!applicationId && accessToken && !draftInitRequestedRef.current) {
+      if (user?.accountType === 'COMPANY' && !citizenRosterId) {
+        return;
+      }
+      draftInitRequestedRef.current = true;
+      createDraftMutation.mutate();
+    }
+  }, [applicationId, accessToken, user?.accountType, citizenRosterId]);
+
+  const handleApiError = (err: unknown) => {
+    if (err instanceof ApiClientError && err.shape.code === 'CONFLICT_REVISION') {
+      setRevisionConflict(true);
+    }
+    setBannerError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+  };
+
+  const saveDraftMutation = useMutation({
+    mutationFn: () => {
+      if (!draftApp) throw new Error('Draft not initialized');
+      return citizenApi.saveDraft(accessToken, draftApp.applicationId, formData, draftApp.revision);
+    },
+    onSuccess: (updated) => {
+      setDraftApp(updated);
+      setRevisionConflict(false);
+      setBannerError(null);
+      setToastMessage(`${dict.wizard.draftSavedToast} (${dict.common.revisionLabel} ${updated.revision})`);
+      queryClient.setQueryData(['application-detail', updated.applicationId], updated);
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+    },
+    onError: handleApiError,
+  });
+
+  const cancelDraftMutation = useMutation({
+    mutationFn: () => {
+      if (!draftApp) throw new Error('Draft not initialized');
+      return citizenApi.cancelDraft(
+        accessToken,
+        draftApp.applicationId,
+        draftApp.revision,
+        createIdempotencyKey('cancel')
+      );
+    },
+    onSuccess: () => {
+      setConfirmCancelOpen(false);
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      navigate(user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual', {
+        replace: true,
+      });
+    },
+    onError: handleApiError,
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: () => {
+      if (!draftApp) throw new Error('Draft not initialized');
+      return citizenApi.submitApplication(
+        accessToken,
+        draftApp.applicationId,
+        formData,
+        draftApp.revision,
+        createIdempotencyKey(`submit-${draftApp.applicationId}`)
+      );
+    },
+    onSuccess: (submitted) => {
+      setConfirmSubmitOpen(false);
+      setDraftApp(submitted);
+      queryClient.setQueryData(['application-detail', submitted.applicationId], submitted);
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      navigate(`/portal/applications/${submitted.applicationId}/payment`, { replace: true });
+    },
+    onError: (err) => {
+      setConfirmSubmitOpen(false);
+      if (err instanceof ApiClientError && err.shape.fieldErrors) {
+        setStepErrors(err.shape.fieldErrors);
+      }
+      handleApiError(err);
+    },
+  });
+
+  const handleUploadDoc = async (
+    slotCode: DocumentSlotCode,
+    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number }
+  ) => {
+    if (!draftApp) return;
+    setUploadingSlot(slotCode);
+    setBannerError(null);
+    try {
+      const updated = await citizenApi.uploadDocument(
+        accessToken,
+        draftApp.applicationId,
+        slotCode,
+        fileMeta,
+        draftApp.revision,
+        createIdempotencyKey(`doc-${slotCode}`)
+      );
+      setDraftApp(updated);
+      setStepErrors((prev) => {
+        const next = { ...prev };
+        delete next[slotCode];
+        return next;
+      });
+      queryClient.setQueryData(['application-detail', updated.applicationId], updated);
+    } catch (err) {
+      handleApiError(err);
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleRemoveDoc = async (documentId: string) => {
+    if (!draftApp) return;
+    setBannerError(null);
+    try {
+      const updated = await citizenApi.removeDocument(
+        accessToken,
+        draftApp.applicationId,
+        documentId,
+        draftApp.revision
+      );
+      setDraftApp(updated);
+      queryClient.setQueryData(['application-detail', updated.applicationId], updated);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const steps = [
+    dict.wizard.stepFM02,
+    dict.wizard.stepFM03,
+    dict.wizard.stepFM04,
+    dict.wizard.stepFM05,
+    dict.wizard.stepFM06,
+    dict.wizard.stepFM07,
+  ];
+
+  const validateCurrentStep = (): boolean => {
+    const dataset = refQuery.data;
+    let errors: Record<string, string> = {};
+    if (activeStep === 0) errors = validateFM02(formData.fm02);
+    else if (activeStep === 1) errors = validateFM03(formData.fm03);
+    else if (activeStep === 2) errors = validateFM04(formData.fm04);
+    else if (activeStep === 3) errors = validateFM05(formData.fm05);
+    else if (activeStep === 4 && dataset) {
+      errors = validateFM06Documents(draftApp?.documents ?? [], dataset.documentSlots);
+    } else if (activeStep === 5 && dataset) {
+      errors = validateFullApplication(formData, draftApp?.documents ?? [], dataset.documentSlots);
+    }
+
+    setStepErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const handleNext = async () => {
+    setBannerError(null);
+    if (!validateCurrentStep()) return;
+    if (draftApp && !draftApp.isLocked) {
+      try {
+        await saveDraftMutation.mutateAsync();
+      } catch {
+        return;
+      }
+    }
+    setActiveStep((prev) => Math.min(prev + 1, steps.length - 1));
+  };
+
+  const handleRequestSubmit = () => {
+    setBannerError(null);
+    if (!validateCurrentStep()) return;
+    setConfirmSubmitOpen(true);
+  };
+
+  const dashboardHome =
+    user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+
+  // Guard: Company user attempting /portal/applications/new without selecting a roster citizen
+  if (!applicationId && user?.accountType === 'COMPANY' && !citizenRosterId) {
+    return (
+      <Box>
+        <PageHeader
+          title={dict.wizard.title}
+          breadcrumbs={[
+            { label: dict.nav.portal, to: dashboardHome },
+            { label: dict.nav.newApplication },
+          ]}
+        />
+        <Alert
+          severity="info"
+          action={
+            <Button variant="contained" size="small" onClick={() => navigate('/portal/company/roster')}>
+              {dict.dashboard.manageRoster}
+            </Button>
+          }
+        >
+          {language === 'bn'
+            ? 'কোম্পানি প্রতিনিধি হিসেবে নতুন আবেদন শুরু করতে প্রথমে অনুমোদিত নাগরিক রোস্টার থেকে নাগরিক নির্বাচন করুন।'
+            : 'As an Authorized Company Representative, select a citizen from your Authorized Roster to start an individual FM02–FM07 application.'}
+        </Alert>
+      </Box>
+    );
+  }
+
+  if (
+    refQuery.isLoading ||
+    (applicationId && existingAppQuery.isLoading) ||
+    createDraftMutation.isPending
+  ) {
+    return <LoadingSkeleton rows={6} />;
+  }
+
+  if (refQuery.error || existingAppQuery.error || !refQuery.data) {
+    const errObj = (refQuery.error ?? existingAppQuery.error) as Error | null;
+    return (
+      <ErrorState
+        message={errObj?.message ?? dict.common.somethingWentWrong}
+        onRetry={() => {
+          refQuery.refetch();
+          if (applicationId) existingAppQuery.refetch();
+        }}
+      />
+    );
+  }
+
+  const isReadOnly = Boolean(draftApp?.isLocked && draftApp.status !== 'REOPENED_FOR_CORRECTION');
+
+  return (
+    <Box>
+      <PageHeader
+        title={dict.wizard.title}
+        subtitle={
+          draftApp
+            ? `${draftApp.applicationCode} · ${dict.common.revisionLabel} ${toLocaleDigits(draftApp.revision, language)}`
+            : dict.wizard.subtitle
+        }
+        breadcrumbs={[
+          { label: dict.nav.portal, to: dashboardHome },
+          { label: dict.nav.applications, to: '/portal/applications' },
+          { label: draftApp?.applicationCode ?? dict.nav.newApplication },
+        ]}
+        actions={
+          draftApp && (
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
+              <StatusChip status={draftApp.status} />
+              {draftApp.status === 'DRAFT' && (
+                <>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<SaveOutlinedIcon />}
+                    disabled={saveDraftMutation.isPending}
+                    onClick={() => saveDraftMutation.mutate()}
+                  >
+                    {dict.common.saveDraft}
+                  </Button>
+                  <Button
+                    variant="text"
+                    color="error"
+                    size="small"
+                    onClick={() => setConfirmCancelOpen(true)}
+                  >
+                    {dict.wizard.cancelDraftBtn}
+                  </Button>
+                </>
+              )}
+            </Stack>
+          )
+        }
+      />
+
+      {draftApp?.submittedByCompanyName && (
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          {dict.wizard.companyBehalfBanner}{' '}
+          <strong>
+            {language === 'bn'
+              ? formData.fm02.fm02_full_name_bn || formData.fm02.fm02_full_name_en
+              : formData.fm02.fm02_full_name_en}
+          </strong>{' '}
+          ({draftApp.submittedByCompanyName})
+        </Alert>
+      )}
+
+      {isReadOnly && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2.5 }}
+          action={
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => navigate(`/portal/applications/${draftApp!.applicationId}`)}
+            >
+              {dict.common.view}
+            </Button>
+          }
+        >
+          {dict.wizard.lockedNotice}
+        </Alert>
+      )}
+
+      {revisionConflict && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2.5 }}
+          action={
+            <Button
+              size="small"
+              color="inherit"
+              onClick={() => {
+                hydratedAppIdRef.current = null;
+                existingAppQuery.refetch();
+              }}
+            >
+              {dict.wizard.reloadLatest}
+            </Button>
+          }
+        >
+          <strong>{dict.wizard.conflictTitle}:</strong> {dict.wizard.conflictBody}
+        </Alert>
+      )}
+
+      {bannerError && (
+        <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setBannerError(null)}>
+          {bannerError}
+        </Alert>
+      )}
+
+      {/* Stepper */}
+      <Card variant="outlined" sx={{ mb: 3 }}>
+        <CardContent sx={{ py: 2.25, overflowX: 'auto' }}>
+          <Stepper activeStep={activeStep} alternativeLabel sx={{ minWidth: 560 }}>
+            {steps.map((label, idx) => (
+              <Step key={label} completed={idx < activeStep}>
+                <StepLabel
+                  onClick={() => {
+                    if (idx <= activeStep) {
+                      setActiveStep(idx);
+                      setStepErrors({});
+                    }
+                  }}
+                  sx={{ cursor: idx <= activeStep ? 'pointer' : 'default' }}
+                >
+                  {label}
+                </StepLabel>
+              </Step>
+            ))}
+          </Stepper>
+        </CardContent>
+      </Card>
+
+      {/* Active Step Body */}
+      <Card variant="outlined">
+        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+          {activeStep === 0 && (
+            <FM02PersonalStep
+              value={formData.fm02}
+              errors={stepErrors}
+              disabled={isReadOnly}
+              onChange={(fm02) => setFormData((prev) => ({ ...prev, fm02 }))}
+            />
+          )}
+
+          {activeStep === 1 && (
+            <FM03PassportStep
+              value={formData.fm03}
+              errors={stepErrors}
+              disabled={isReadOnly}
+              onChange={(fm03) => setFormData((prev) => ({ ...prev, fm03 }))}
+            />
+          )}
+
+          {activeStep === 2 && (
+            <FM04ContactAddressStep
+              value={formData.fm04}
+              dataset={refQuery.data}
+              errors={stepErrors}
+              disabled={isReadOnly}
+              onChange={(fm04) => setFormData((prev) => ({ ...prev, fm04 }))}
+            />
+          )}
+
+          {activeStep === 3 && (
+            <FM05EmploymentStep
+              value={formData.fm05}
+              dataset={refQuery.data}
+              errors={stepErrors}
+              disabled={isReadOnly}
+              onChange={(fm05) => setFormData((prev) => ({ ...prev, fm05 }))}
+            />
+          )}
+
+          {activeStep === 4 && (
+            <Box>
+              <Typography variant="h6">{dict.wizard.fm06.heading}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2.5 }}>
+                {dict.wizard.fm06.subtitle}
+              </Typography>
+              <DocumentUploader
+                slots={refQuery.data.documentSlots}
+                documents={draftApp?.documents ?? []}
+                readOnly={isReadOnly}
+                fieldErrors={stepErrors}
+                uploadingSlot={uploadingSlot}
+                onUpload={handleUploadDoc}
+                onRemove={handleRemoveDoc}
+              />
+            </Box>
+          )}
+
+          {activeStep === 5 && (
+            <FM07ReviewSubmitStep
+              formData={formData}
+              documents={draftApp?.documents ?? []}
+              dataset={refQuery.data}
+              errors={stepErrors}
+              disabled={isReadOnly}
+              onJumpToStep={(idx) => {
+                setActiveStep(idx);
+                setStepErrors({});
+              }}
+              onChangeDeclaration={(fm07) => setFormData((prev) => ({ ...prev, fm07 }))}
+            />
+          )}
+
+          {/* Step Footer Controls */}
+          <Stack
+            direction={{ xs: 'column-reverse', sm: 'row' }}
+            spacing={1.5}
+            sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: "space-between",  mt: 4, pt: 3, borderTop: '1px solid', borderColor: 'divider' }}
+          >
+            <Button
+              variant="outlined"
+              startIcon={<ArrowBackIcon />}
+              disabled={activeStep === 0}
+              onClick={() => {
+                setStepErrors({});
+                setActiveStep((prev) => Math.max(0, prev - 1));
+              }}
+            >
+              {dict.common.back}
+            </Button>
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+              {!isReadOnly && (
+                <Button
+                  variant="outlined"
+                  startIcon={<SaveOutlinedIcon />}
+                  disabled={saveDraftMutation.isPending}
+                  onClick={() => saveDraftMutation.mutate()}
+                >
+                  {dict.common.saveDraft}
+                </Button>
+              )}
+
+              {activeStep < steps.length - 1 ? (
+                <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={handleNext}>
+                  {dict.common.next}
+                </Button>
+              ) : (
+                !isReadOnly && (
+                  <Button
+                    variant="contained"
+                    endIcon={<SendOutlinedIcon />}
+                    disabled={submitMutation.isPending}
+                    onClick={handleRequestSubmit}
+                  >
+                    {dict.common.submit}
+                  </Button>
+                )
+              )}
+            </Stack>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={confirmSubmitOpen}
+        title={dict.wizard.submitConfirmTitle}
+        description={dict.wizard.submitConfirmBody}
+        confirmLabel={dict.common.submit}
+        loading={submitMutation.isPending}
+        onConfirm={() => submitMutation.mutate()}
+        onClose={() => setConfirmSubmitOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmCancelOpen}
+        title={dict.wizard.cancelDraftConfirmTitle}
+        description={dict.wizard.cancelDraftConfirmBody}
+        confirmLabel={dict.wizard.cancelDraftBtn}
+        confirmColor="error"
+        loading={cancelDraftMutation.isPending}
+        onConfirm={() => cancelDraftMutation.mutate()}
+        onClose={() => setConfirmCancelOpen(false)}
+      />
+
+      <Snackbar
+        open={Boolean(toastMessage)}
+        autoHideDuration={3000}
+        onClose={() => setToastMessage(null)}
+        message={toastMessage}
+      />
+    </Box>
+  );
+}

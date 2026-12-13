@@ -1,0 +1,1225 @@
+import { ApiClientError } from '../client/httpClient';
+import {
+  canAccountAccessApplication,
+  canCancelApplication,
+  canInitiatePayment,
+  checkRevisionConcurrency,
+  deriveAllowedActions,
+  isEditableStatus,
+} from '../client/applicationRules';
+import {
+  createEmptyApplicationForm,
+  validateFullApplication,
+} from '../../utilities/validation';
+import type {
+  AccountType,
+  ApplicationDocument,
+  ApplicationFormData,
+  AuthSession,
+  AuthUserProfile,
+  CitizenApplication,
+  CompanyRosterCitizen,
+  DashboardSummary,
+  DocumentSlotCode,
+  LanguageCode,
+  NotificationItem,
+  PaymentOrder,
+  PublishedWellbeingArticle,
+  ReferenceDataset,
+  VerificationReport,
+} from '../contracts/types';
+import {
+  createInitialSandboxApplications,
+  createInitialSandboxNotifications,
+  createInitialSandboxRoster,
+  SYNTHETIC_REFERENCE_DATASET,
+  SYNTHETIC_USERS,
+  SYNTHETIC_WELLBEING_ARTICLES,
+} from './sandboxData';
+
+/**
+ * In-memory development sandbox adapter simulating authoritative Citizen API contracts.
+ * - Never persists business records to localStorage.
+ * - Enforces account-scoped isolation, revision concurrency, idempotency, and duplicate payment guards.
+ */
+class DevelopmentSandboxServer {
+  private users: Map<string, AuthUserProfile>;
+  private sessions: Map<string, AuthSession>;
+  private roster: CompanyRosterCitizen[];
+  private applications: CitizenApplication[];
+  private notifications: NotificationItem[];
+  private idempotencyLedger: Map<string, unknown>;
+
+  constructor() {
+    this.users = new Map(Object.entries(SYNTHETIC_USERS));
+    this.sessions = new Map();
+    this.roster = createInitialSandboxRoster();
+    this.applications = createInitialSandboxApplications();
+    this.notifications = createInitialSandboxNotifications();
+    this.idempotencyLedger = new Map();
+  }
+
+  public reset(): void {
+    this.users = new Map(Object.entries(SYNTHETIC_USERS));
+    this.sessions = new Map();
+    this.roster = createInitialSandboxRoster();
+    this.applications = createInitialSandboxApplications();
+    this.notifications = createInitialSandboxNotifications();
+    this.idempotencyLedger = new Map();
+  }
+
+  private requireAuth(token: string | null | undefined, operationId: string): AuthUserProfile {
+    if (!token) {
+      throw new ApiClientError({
+        code: 'UNAUTHORIZED',
+        message: 'Authentication required. Please sign in to continue.',
+        operationId,
+        statusCode: 401,
+      });
+    }
+    const session = this.sessions.get(token);
+    if (!session) {
+      throw new ApiClientError({
+        code: 'UNAUTHORIZED',
+        message: 'Session expired or invalid. Please sign in again.',
+        operationId,
+        statusCode: 401,
+      });
+    }
+    const latestUser = this.users.get(session.user.userId);
+    if (!latestUser) {
+      throw new ApiClientError({
+        code: 'UNAUTHORIZED',
+        message: 'Account record not found.',
+        operationId,
+        statusCode: 401,
+      });
+    }
+    return latestUser;
+  }
+
+  private findAuthorizedApp(
+    user: AuthUserProfile,
+    applicationId: string,
+    operationId: string
+  ): { app: CitizenApplication; index: number } {
+    const index = this.applications.findIndex((item) => item.applicationId === applicationId);
+    if (index === -1) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Application record not found.',
+        operationId,
+        statusCode: 404,
+      });
+    }
+    const app = this.applications[index];
+    if (!canAccountAccessApplication(user, app)) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'You do not have authorization to access this application record.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+    return { app, index };
+  }
+
+  private pushNotification(item: Omit<NotificationItem, 'notificationId' | 'createdAt' | 'read'>): void {
+    this.notifications.unshift({
+      ...item,
+      notificationId: `ntf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+      read: false,
+    });
+  }
+
+  public getReferenceDatasets(): ReferenceDataset {
+    return SYNTHETIC_REFERENCE_DATASET;
+  }
+
+  public getWellbeingArticles(): readonly PublishedWellbeingArticle[] {
+    return SYNTHETIC_WELLBEING_ARTICLES;
+  }
+
+  public login(email: string, password: string): AuthSession {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized || password.trim().length < 6) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid email address and password (minimum 6 characters).',
+        operationId: 'OW_CIT_AUTH_001',
+        statusCode: 400,
+      });
+    }
+    const user = Array.from(this.users.values()).find(
+      (candidate) => candidate.email.toLowerCase() === normalized
+    );
+    if (!user) {
+      throw new ApiClientError({
+        code: 'UNAUTHORIZED',
+        message: 'Invalid email or password for synthetic test environment.',
+        operationId: 'OW_CIT_AUTH_001',
+        statusCode: 401,
+      });
+    }
+    const token = `dev-token-${user.userId}-${Date.now()}`;
+    const session: AuthSession = {
+      sessionId: `sess-${Date.now()}`,
+      accessToken: token,
+      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
+      user,
+    };
+    this.sessions.set(token, session);
+    return session;
+  }
+
+  public register(payload: {
+    accountType: AccountType;
+    fullNameEn: string;
+    fullNameBn: string;
+    email: string;
+    phone: string;
+    password: string;
+    companyName?: string;
+    companyRegNumber?: string;
+    representativeTitle?: string;
+  }): { userId: string; verificationRequired: boolean; devOtpHint: string } {
+    const normalizedEmail = payload.email.trim().toLowerCase();
+    const existing = Array.from(this.users.values()).find(
+      (u) => u.email.toLowerCase() === normalizedEmail
+    );
+    if (existing) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'An account with this email already exists.',
+        operationId: 'OW_CIT_AUTH_002',
+        statusCode: 409,
+        fieldErrors: { email: 'validation.emailExists' },
+      });
+    }
+
+    const userId = `usr-${payload.accountType === 'COMPANY' ? 'comp' : 'ind'}-${Date.now()}`;
+    const newUser: AuthUserProfile = {
+      userId,
+      accountType: payload.accountType,
+      fullNameEn: payload.fullNameEn.trim(),
+      fullNameBn: payload.fullNameBn.trim() || payload.fullNameEn.trim(),
+      email: normalizedEmail,
+      phone: payload.phone.trim(),
+      emailVerified: false,
+      phoneVerified: false,
+      accountActivated: false,
+      preferredLanguage: 'en',
+      ...(payload.accountType === 'COMPANY'
+        ? {
+            companyId: `comp-${Date.now()}`,
+            companyName: payload.companyName?.trim(),
+            companyRegNumber: payload.companyRegNumber?.trim(),
+            representativeTitle: payload.representativeTitle?.trim() || 'Authorized Representative',
+          }
+        : {}),
+    };
+    this.users.set(userId, newUser);
+    return { userId, verificationRequired: true, devOtpHint: '123456' };
+  }
+
+  public verifyContact(email: string, otpCode: string): AuthSession {
+    if (otpCode.trim() !== '123456') {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Verification code is invalid. In development sandbox, enter 123456.',
+        operationId: 'OW_CIT_AUTH_003',
+        statusCode: 400,
+      });
+    }
+    const normalized = email.trim().toLowerCase();
+    const user = Array.from(this.users.values()).find((u) => u.email.toLowerCase() === normalized);
+    if (!user) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Account not found for contact verification.',
+        operationId: 'OW_CIT_AUTH_003',
+        statusCode: 404,
+      });
+    }
+    const updated: AuthUserProfile = {
+      ...user,
+      emailVerified: true,
+      phoneVerified: true,
+      accountActivated: true,
+    };
+    this.users.set(user.userId, updated);
+    const token = `dev-token-${updated.userId}-${Date.now()}`;
+    const session: AuthSession = {
+      sessionId: `sess-${Date.now()}`,
+      accessToken: token,
+      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
+      user: updated,
+    };
+    this.sessions.set(token, session);
+    return session;
+  }
+
+  public requestRecovery(email: string): { accepted: boolean } {
+    if (!email.trim().includes('@')) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid registered email address.',
+        operationId: 'OW_CIT_AUTH_004',
+        statusCode: 400,
+      });
+    }
+    return { accepted: true };
+  }
+
+  public claimAndActivateCitizen(payload: {
+    claimCode: string;
+    passportNumber: string;
+    email: string;
+    otpCode: string;
+  }): { session: AuthSession; claimedApplicationId?: string } {
+    const code = payload.claimCode.trim().toUpperCase();
+    const passport = payload.passportNumber.trim().toUpperCase();
+    const rosterMatchIndex = this.roster.findIndex(
+      (item) =>
+        item.claimCode?.toUpperCase() === code &&
+        item.passportNumber.toUpperCase() === passport
+    );
+
+    if (rosterMatchIndex === -1) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Claim code and passport number do not match an eligible pending citizen record.',
+        operationId: 'OW_CIT_CLAIM_001',
+        statusCode: 400,
+      });
+    }
+    if (payload.otpCode.trim() !== '123456') {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Contact verification code is invalid. In development sandbox, enter 123456.',
+        operationId: 'OW_CIT_CLAIM_001',
+        statusCode: 400,
+      });
+    }
+
+    const rosterCitizen = this.roster[rosterMatchIndex];
+    this.roster[rosterMatchIndex] = {
+      ...rosterCitizen,
+      claimStatus: 'CLAIMED',
+    };
+
+    const existingUser = Array.from(this.users.values()).find(
+      (u) => u.email.toLowerCase() === rosterCitizen.email.toLowerCase()
+    );
+    const citizenUser: AuthUserProfile = existingUser
+      ? {
+          ...existingUser,
+          emailVerified: true,
+          phoneVerified: true,
+          accountActivated: true,
+        }
+      : {
+          userId: `usr-ind-claimed-${Date.now()}`,
+          accountType: 'INDIVIDUAL',
+          fullNameEn: rosterCitizen.fullNameEn,
+          fullNameBn: rosterCitizen.fullNameBn,
+          email: payload.email.trim().toLowerCase() || rosterCitizen.email,
+          phone: rosterCitizen.phone,
+          emailVerified: true,
+          phoneVerified: true,
+          accountActivated: true,
+          preferredLanguage: 'en',
+        };
+    this.users.set(citizenUser.userId, citizenUser);
+
+    let claimedAppId: string | undefined;
+    this.applications = this.applications.map((app) => {
+      if (app.citizenRosterId === rosterCitizen.citizenId) {
+        claimedAppId = app.applicationId;
+        const nextStatus =
+          app.status === 'PAID_PENDING_ACTIVATION' ? 'BD_OFFICE_INTAKE' : app.status;
+        return {
+          ...app,
+          ownerUserId: citizenUser.userId,
+          citizenClaimStatus: 'CLAIMED',
+          status: nextStatus,
+          updatedAt: new Date().toISOString(),
+          timeline: [
+            ...app.timeline,
+            {
+              eventId: `evt-claim-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              office: 'CITIZEN_PORTAL',
+              titleEn: 'Citizen Account Activated & Claimed',
+              titleBn: 'নাগরিক অ্যাকাউন্ট সক্রিয় ও ক্লেইম সম্পন্ন হয়েছে',
+              descriptionEn:
+                'Citizen verified identity and claimed independent access. Application advanced to Bangladesh Office Intake.',
+              descriptionBn:
+                'নাগরিক পরিচয় যাচাই করে স্বতন্ত্র অ্যাক্সেস গ্রহণ করেছেন। আবেদনটি বাংলাদেশ অফিস ইনটেকে পাঠানো হয়েছে।',
+              statusAfter: nextStatus,
+            },
+          ],
+          allowedActions: deriveAllowedActions(
+            nextStatus,
+            app.paymentStatus,
+            app.reports.some((r) => r.status === 'RELEASED')
+          ),
+        };
+      }
+      return app;
+    });
+
+    const token = `dev-token-${citizenUser.userId}-${Date.now()}`;
+    const session: AuthSession = {
+      sessionId: `sess-${Date.now()}`,
+      accessToken: token,
+      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
+      user: citizenUser,
+    };
+    this.sessions.set(token, session);
+    return { session, claimedApplicationId: claimedAppId };
+  }
+
+  public getSession(token: string | null | undefined): AuthSession {
+    const user = this.requireAuth(token, 'OW_CIT_AUTH_005');
+    const existing = this.sessions.get(token!)!;
+    return { ...existing, user };
+  }
+
+  public logout(token: string | null | undefined): void {
+    if (token) {
+      this.sessions.delete(token);
+    }
+  }
+
+  public getDashboardSummary(token: string | null | undefined): DashboardSummary {
+    const user = this.requireAuth(token, 'OW_CIT_DASH_001');
+    const scopedApps = this.applications.filter((app) => canAccountAccessApplication(user, app));
+    const summary: DashboardSummary = {
+      totalApplications: scopedApps.length,
+      activeCount: scopedApps.filter(
+        (a) =>
+          a.status !== 'DRAFT' &&
+          a.status !== 'CANCELLED' &&
+          a.status !== 'REPORT_RELEASED'
+      ).length,
+      draftCount: scopedApps.filter((a) => a.status === 'DRAFT').length,
+      pendingPaymentCount: scopedApps.filter((a) => a.status === 'SUBMITTED_PENDING_PAYMENT').length,
+      evidenceRequiredCount: scopedApps.filter(
+        (a) => a.status === 'EVIDENCE_REQUESTED' || a.status === 'REOPENED_FOR_CORRECTION'
+      ).length,
+      releasedReportCount: scopedApps.filter((a) =>
+        a.reports.some((r) => r.status === 'RELEASED')
+      ).length,
+      ...(user.accountType === 'COMPANY'
+        ? {
+            rosterCitizenCount: this.roster.filter((c) => c.companyId === user.companyId).length,
+            claimedCitizenCount: this.roster.filter(
+              (c) => c.companyId === user.companyId && c.claimStatus === 'CLAIMED'
+            ).length,
+          }
+        : {}),
+    };
+    return summary;
+  }
+
+  public listCompanyRoster(token: string | null | undefined): CompanyRosterCitizen[] {
+    const user = this.requireAuth(token, 'OW_CIT_COMP_001');
+    if (user.accountType !== 'COMPANY' || !user.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Company roster is accessible only to authorized Company accounts.',
+        operationId: 'OW_CIT_COMP_001',
+        statusCode: 403,
+      });
+    }
+    return this.roster.filter((c) => c.companyId === user.companyId);
+  }
+
+  public addCompanyRosterCitizen(
+    token: string | null | undefined,
+    payload: {
+      fullNameEn: string;
+      fullNameBn: string;
+      passportNumber: string;
+      nidNumber: string;
+      phone: string;
+      email: string;
+      tradeCategory: string;
+    },
+    idempotencyKey?: string
+  ): CompanyRosterCitizen {
+    const user = this.requireAuth(token, 'OW_CIT_COMP_002');
+    if (user.accountType !== 'COMPANY' || !user.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Only authorized Company representatives can manage a citizen roster.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 403,
+      });
+    }
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CompanyRosterCitizen;
+    }
+
+    const duplicate = this.roster.find(
+      (c) =>
+        c.companyId === user.companyId &&
+        c.passportNumber.toUpperCase() === payload.passportNumber.trim().toUpperCase()
+    );
+    if (duplicate) {
+      throw new ApiClientError({
+        code: 'DUPLICATE_APPLICATION',
+        message: 'A citizen with this passport number is already registered on your company roster.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 409,
+      });
+    }
+
+    const created: CompanyRosterCitizen = {
+      citizenId: `cit-ros-${Date.now()}`,
+      companyId: user.companyId,
+      fullNameEn: payload.fullNameEn.trim(),
+      fullNameBn: payload.fullNameBn.trim() || payload.fullNameEn.trim(),
+      passportNumber: payload.passportNumber.trim().toUpperCase(),
+      nidNumber: payload.nidNumber.trim(),
+      phone: payload.phone.trim(),
+      email: payload.email.trim().toLowerCase(),
+      tradeCategory: payload.tradeCategory,
+      claimStatus: 'UNCLAIMED',
+      claimCode: `CLM-2026-${Math.floor(1000 + Math.random() * 8999)}`,
+      activeApplicationCount: 0,
+      addedAt: new Date().toISOString(),
+    };
+    this.roster.unshift(created);
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, created);
+    }
+    return created;
+  }
+
+  public listApplications(token: string | null | undefined): CitizenApplication[] {
+    const user = this.requireAuth(token, 'OW_CIT_APP_001');
+    return this.applications.filter((app) => canAccountAccessApplication(user, app));
+  }
+
+  public getApplicationDetail(
+    token: string | null | undefined,
+    applicationId: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_APP_002');
+    const { app } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_APP_002');
+    return app;
+  }
+
+  public createDraft(
+    token: string | null | undefined,
+    payload: { citizenRosterId?: string; initialFormData?: Partial<ApplicationFormData> },
+    idempotencyKey?: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_APP_003');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CitizenApplication;
+    }
+
+    const baseForm = createEmptyApplicationForm();
+    let rosterCitizen: CompanyRosterCitizen | undefined;
+
+    if (user.accountType === 'COMPANY') {
+      if (!payload.citizenRosterId) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: 'Company representatives must select a citizen from the authorized roster.',
+          operationId: 'OW_CIT_APP_003',
+          statusCode: 400,
+        });
+      }
+      rosterCitizen = this.roster.find(
+        (c) => c.citizenId === payload.citizenRosterId && c.companyId === user.companyId
+      );
+      if (!rosterCitizen) {
+        throw new ApiClientError({
+          code: 'FORBIDDEN',
+          message: 'Selected citizen is not within your company authorized scope.',
+          operationId: 'OW_CIT_APP_003',
+          statusCode: 403,
+        });
+      }
+      baseForm.fm02.fm02_full_name_en = rosterCitizen.fullNameEn;
+      baseForm.fm02.fm02_full_name_bn = rosterCitizen.fullNameBn;
+      baseForm.fm02.fm02_nid_number = rosterCitizen.nidNumber;
+      baseForm.fm03.fm03_passport_number = rosterCitizen.passportNumber;
+      baseForm.fm04.fm04_mobile_number = rosterCitizen.phone;
+      baseForm.fm04.fm04_email = rosterCitizen.email;
+      baseForm.fm05.fm05_primary_trade = rosterCitizen.tradeCategory;
+    } else {
+      baseForm.fm02.fm02_full_name_en = user.fullNameEn;
+      baseForm.fm02.fm02_full_name_bn = user.fullNameBn;
+      baseForm.fm04.fm04_mobile_number = user.phone;
+      baseForm.fm04.fm04_email = user.email;
+    }
+
+    const mergedForm: ApplicationFormData = {
+      fm02: { ...baseForm.fm02, ...(payload.initialFormData?.fm02 ?? {}) },
+      fm03: { ...baseForm.fm03, ...(payload.initialFormData?.fm03 ?? {}) },
+      fm04: { ...baseForm.fm04, ...(payload.initialFormData?.fm04 ?? {}) },
+      fm05: { ...baseForm.fm05, ...(payload.initialFormData?.fm05 ?? {}) },
+      fm07: { ...baseForm.fm07, ...(payload.initialFormData?.fm07 ?? {}) },
+    };
+
+    const now = new Date().toISOString();
+    const seq = Math.floor(13000 + Math.random() * 86000);
+    const created: CitizenApplication = {
+      applicationId: `app-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      applicationCode: `OWBD-2026-${seq}`,
+      revision: 1,
+      ownerAccountType: user.accountType,
+      ownerUserId: user.userId,
+      submittedByCompanyId: user.companyId,
+      submittedByCompanyName: user.companyName,
+      citizenRosterId: rosterCitizen?.citizenId,
+      citizenClaimStatus: user.accountType === 'INDIVIDUAL' ? 'CLAIMED' : (rosterCitizen?.claimStatus ?? 'UNCLAIMED'),
+      status: 'DRAFT',
+      paymentStatus: 'UNPAID',
+      isLocked: false,
+      createdAt: now,
+      updatedAt: now,
+      formData: mergedForm,
+      documents: [],
+      timeline: [
+        {
+          eventId: `evt-draft-${Date.now()}`,
+          timestamp: now,
+          office: 'CITIZEN_PORTAL',
+          titleEn: 'Application Draft Created',
+          titleBn: 'আবেদনের খসড়া তৈরি হয়েছে',
+          descriptionEn: 'Draft saved using unified FM02–FM07 schema.',
+          descriptionBn: 'সমন্বিত FM02–FM07 স্কিমা ব্যবহার করে খসড়া সংরক্ষণ করা হয়েছে।',
+          statusAfter: 'DRAFT',
+        },
+      ],
+      evidenceRequests: [],
+      reports: [],
+      allowedActions: deriveAllowedActions('DRAFT', 'UNPAID', false),
+    };
+
+    this.applications.unshift(created);
+    if (rosterCitizen) {
+      this.roster = this.roster.map((c) =>
+        c.citizenId === rosterCitizen!.citizenId
+          ? { ...c, activeApplicationCount: c.activeApplicationCount + 1 }
+          : c
+      );
+    }
+
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, created);
+    }
+    return created;
+  }
+
+  public saveDraft(
+    token: string | null | undefined,
+    applicationId: string,
+    formData: ApplicationFormData,
+    expectedRevision: number
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_APP_004');
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_APP_004');
+
+    if (!isEditableStatus(app.status) || app.isLocked) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Locked or submitted applications cannot be directly edited.',
+        operationId: 'OW_CIT_APP_004',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'This application was updated in another session. Reload latest version before saving.',
+        operationId: 'OW_CIT_APP_004',
+        statusCode: 409,
+      });
+    }
+
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      updatedAt: new Date().toISOString(),
+      formData,
+    };
+    this.applications[index] = updated;
+    return updated;
+  }
+
+  public cancelDraft(
+    token: string | null | undefined,
+    applicationId: string,
+    expectedRevision: number
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_APP_005');
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_APP_005');
+
+    if (!canCancelApplication(app.status)) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Only eligible draft applications can be cancelled.',
+        operationId: 'OW_CIT_APP_005',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Record revision mismatch. Refresh and try again.',
+        operationId: 'OW_CIT_APP_005',
+        statusCode: 409,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      status: 'CANCELLED',
+      isLocked: true,
+      updatedAt: now,
+      timeline: [
+        ...app.timeline,
+        {
+          eventId: `evt-cancel-${Date.now()}`,
+          timestamp: now,
+          office: 'CITIZEN_PORTAL',
+          titleEn: 'Draft Cancelled',
+          titleBn: 'খসড়া বাতিল করা হয়েছে',
+          descriptionEn: 'Draft application was cancelled by the authorized account holder.',
+          descriptionBn: 'অনুমোদিত অ্যাকাউন্টধারী কর্তৃক খসড়া আবেদনটি বাতিল করা হয়েছে।',
+          statusAfter: 'CANCELLED',
+        },
+      ],
+      allowedActions: [],
+    };
+    this.applications[index] = updated;
+    return updated;
+  }
+
+  public uploadDocument(
+    token: string | null | undefined,
+    applicationId: string,
+    slotCode: DocumentSlotCode,
+    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number },
+    expectedRevision: number
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_001');
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_DOC_001');
+
+    const canUploadInEvidence = app.status === 'EVIDENCE_REQUESTED';
+    if (!isEditableStatus(app.status) && !canUploadInEvidence) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Document upload is not permitted in the current application status.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Application revision changed. Refresh before uploading documents.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+
+    const existingForSlot = app.documents.find((d) => d.slotCode === slotCode);
+    const nextDoc: ApplicationDocument = {
+      documentId: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      slotCode,
+      fileName: fileMeta.fileName,
+      mimeType: fileMeta.mimeType,
+      fileSizeBytes: fileMeta.fileSizeBytes,
+      status: 'UPLOADED',
+      uploadedAt: new Date().toISOString(),
+      version: (existingForSlot?.version ?? 0) + 1,
+      previewSummary: `${fileMeta.fileName} (${fileMeta.mimeType})`,
+    };
+
+    const filtered = app.documents.filter((d) => d.slotCode !== slotCode);
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      updatedAt: new Date().toISOString(),
+      documents: [...filtered, nextDoc],
+    };
+    this.applications[index] = updated;
+    return updated;
+  }
+
+  public removeDocument(
+    token: string | null | undefined,
+    applicationId: string,
+    documentId: string,
+    expectedRevision: number
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_002');
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_DOC_002');
+
+    if (!isEditableStatus(app.status)) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Documents cannot be deleted once an application is submitted and locked.',
+        operationId: 'OW_CIT_DOC_002',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Application revision changed. Refresh before removing documents.',
+        operationId: 'OW_CIT_DOC_002',
+        statusCode: 409,
+      });
+    }
+
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      updatedAt: new Date().toISOString(),
+      documents: app.documents.filter((d) => d.documentId !== documentId),
+    };
+    this.applications[index] = updated;
+    return updated;
+  }
+
+  public submitApplication(
+    token: string | null | undefined,
+    applicationId: string,
+    formData: ApplicationFormData,
+    expectedRevision: number,
+    idempotencyKey?: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_APP_006');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CitizenApplication;
+    }
+
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_APP_006');
+    if (app.status !== 'DRAFT') {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Application has already been submitted or is no longer in draft state.',
+        operationId: 'OW_CIT_APP_006',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Concurrent update detected. Please reload the latest draft before submitting.',
+        operationId: 'OW_CIT_APP_006',
+        statusCode: 409,
+      });
+    }
+
+    const errors = validateFullApplication(
+      formData,
+      app.documents,
+      SYNTHETIC_REFERENCE_DATASET.documentSlots
+    );
+    if (Object.keys(errors).length > 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Complete all required FM02–FM07 fields, documents, and declarations before submission.',
+        operationId: 'OW_CIT_APP_006',
+        statusCode: 400,
+        fieldErrors: errors,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      status: 'SUBMITTED_PENDING_PAYMENT',
+      isLocked: true,
+      submittedAt: now,
+      updatedAt: now,
+      formData,
+      timeline: [
+        ...app.timeline,
+        {
+          eventId: `evt-sub-${Date.now()}`,
+          timestamp: now,
+          office: 'CITIZEN_PORTAL',
+          titleEn: 'Application Submitted & Locked',
+          titleBn: 'আবেদন জমা ও লক করা হয়েছে',
+          descriptionEn: 'Application committed. Proceed to individual simulated payment to enter intake.',
+          descriptionBn: 'আবেদন সংরক্ষিত হয়েছে। ইনটেক শুরু করতে একক সিমুলেটেড পেমেন্ট সম্পন্ন করুন।',
+          statusAfter: 'SUBMITTED_PENDING_PAYMENT',
+        },
+      ],
+      allowedActions: deriveAllowedActions('SUBMITTED_PENDING_PAYMENT', app.paymentStatus, false),
+    };
+    this.applications[index] = updated;
+
+    this.pushNotification({
+      userId: user.userId,
+      category: 'APPLICATION',
+      titleEn: `Application ${updated.applicationCode} Submitted`,
+      titleBn: `আবেদন ${updated.applicationCode} জমা দেওয়া হয়েছে`,
+      bodyEn: 'Your application is locked. Complete the simulated payment step to initiate Bangladesh Office intake.',
+      bodyBn: 'আপনার আবেদনটি লক হয়েছে। বাংলাদেশ অফিস ইনটেক শুরু করতে সিমুলেটেড পেমেন্ট সম্পন্ন করুন।',
+      actionPath: `/portal/applications/${updated.applicationId}/payment`,
+      relatedApplicationId: updated.applicationId,
+    });
+
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, updated);
+    }
+    return updated;
+  }
+
+  public createPaymentOrder(
+    token: string | null | undefined,
+    applicationId: string,
+    idempotencyKey?: string
+  ): PaymentOrder {
+    const user = this.requireAuth(token, 'OW_CIT_PAY_001');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as PaymentOrder;
+    }
+
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_PAY_001');
+    const guard = canInitiatePayment(app.status, app.paymentStatus);
+    if (!guard.allowed) {
+      throw new ApiClientError({
+        code: guard.reason ?? 'STATE_TRANSITION_DENIED',
+        message:
+          guard.reason === 'DUPLICATE_PAYMENT'
+            ? 'Payment has already been completed for this application. Duplicate payment is blocked.'
+            : 'Payment order can only be created for submitted applications awaiting payment.',
+        operationId: 'OW_CIT_PAY_001',
+        statusCode: 409,
+      });
+    }
+
+    if (app.payment && app.payment.status === 'ORDER_CREATED') {
+      return app.payment;
+    }
+
+    const now = new Date();
+    const order: PaymentOrder = {
+      paymentId: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      orderReference: `ORD-${app.applicationCode.replace('OWBD-', '')}`,
+      applicationId: app.applicationId,
+      serviceFeeBdt: 3500,
+      verificationFeeBdt: 5000,
+      amountBdt: 8500,
+      currency: 'BDT',
+      status: 'ORDER_CREATED',
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+      simulationNote: 'Server-calculated internal simulated fee (no real financial transaction).',
+    };
+
+    this.applications[index] = {
+      ...app,
+      paymentStatus: 'ORDER_CREATED',
+      payment: order,
+      updatedAt: now.toISOString(),
+    };
+
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, order);
+    }
+    return order;
+  }
+
+  public executeSimulatedPayment(
+    token: string | null | undefined,
+    paymentId: string,
+    outcome: 'SUCCEED' | 'FAIL' | 'EXPIRE' | 'CANCEL',
+    idempotencyKey?: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_PAY_002');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CitizenApplication;
+    }
+
+    const index = this.applications.findIndex((a) => a.payment?.paymentId === paymentId);
+    if (index === -1) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Payment order not found.',
+        operationId: 'OW_CIT_PAY_002',
+        statusCode: 404,
+      });
+    }
+
+    const app = this.applications[index];
+    if (!canAccountAccessApplication(user, app)) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'You are not authorized to complete payment for this application.',
+        operationId: 'OW_CIT_PAY_002',
+        statusCode: 403,
+      });
+    }
+    if (app.paymentStatus === 'PAID') {
+      throw new ApiClientError({
+        code: 'DUPLICATE_PAYMENT',
+        message: 'Duplicate payment prevented: this application is already marked PAID.',
+        operationId: 'OW_CIT_PAY_002',
+        statusCode: 409,
+      });
+    }
+
+    const now = new Date().toISOString();
+    let updated: CitizenApplication;
+
+    if (outcome === 'SUCCEED') {
+      const nextStatus =
+        app.ownerAccountType === 'COMPANY' && app.citizenClaimStatus !== 'CLAIMED'
+          ? 'PAID_PENDING_ACTIVATION'
+          : 'BD_OFFICE_INTAKE';
+      const receiptNumber = `RCP-${app.applicationCode.replace('OWBD-', '')}`;
+      updated = {
+        ...app,
+        revision: app.revision + 1,
+        status: nextStatus,
+        paymentStatus: 'PAID',
+        updatedAt: now,
+        payment: {
+          ...app.payment!,
+          status: 'PAID',
+          paidAt: now,
+          receiptNumber,
+        },
+        timeline: [
+          ...app.timeline,
+          {
+            eventId: `evt-pay-${Date.now()}`,
+            timestamp: now,
+            office: 'PAYMENT_SYSTEM',
+            titleEn: 'Simulated Payment Completed',
+            titleBn: 'সিমুলেটেড পেমেন্ট সম্পন্ন হয়েছে',
+            descriptionEn: `Receipt ${receiptNumber} generated for BDT ${app.payment!.amountBdt}.`,
+            descriptionBn: `${app.payment!.amountBdt} টাকার জন্য রশিদ ${receiptNumber} তৈরি হয়েছে।`,
+            statusAfter: nextStatus,
+          },
+        ],
+        allowedActions: deriveAllowedActions(nextStatus, 'PAID', false),
+      };
+
+      this.pushNotification({
+        userId: user.userId,
+        category: 'PAYMENT',
+        titleEn: `Payment Receipt Issued (${receiptNumber})`,
+        titleBn: `পেমেন্ট রশিদ ইস্যু হয়েছে (${receiptNumber})`,
+        bodyEn: `Simulated payment confirmed for ${updated.applicationCode}.`,
+        bodyBn: `${updated.applicationCode} এর সিমুলেটেড পেমেন্ট নিশ্চিত হয়েছে।`,
+        actionPath: `/portal/applications/${updated.applicationId}/payment`,
+        relatedApplicationId: updated.applicationId,
+      });
+    } else {
+      const nextPayStatus =
+        outcome === 'FAIL' ? 'FAILED' : outcome === 'EXPIRE' ? 'EXPIRED' : 'CANCELLED';
+      updated = {
+        ...app,
+        paymentStatus: nextPayStatus,
+        updatedAt: now,
+        payment: {
+          ...app.payment!,
+          status: nextPayStatus,
+        },
+        allowedActions: deriveAllowedActions(app.status, nextPayStatus, false),
+      };
+    }
+
+    this.applications[index] = updated;
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, updated);
+    }
+    return updated;
+  }
+
+  public respondToEvidenceRequest(
+    token: string | null | undefined,
+    applicationId: string,
+    requestId: string,
+    responseNote: string,
+    expectedRevision: number,
+    idempotencyKey?: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_EVD_001');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CitizenApplication;
+    }
+
+    const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_EVD_001');
+    if (app.status !== 'EVIDENCE_REQUESTED') {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'No active evidence request is open for this application.',
+        operationId: 'OW_CIT_EVD_001',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Record revision mismatch. Refresh the page and retry.',
+        operationId: 'OW_CIT_EVD_001',
+        statusCode: 409,
+      });
+    }
+
+    const targetReq = app.evidenceRequests.find((r) => r.requestId === requestId && r.status === 'OPEN');
+    if (!targetReq) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Open evidence request not found.',
+        operationId: 'OW_CIT_EVD_001',
+        statusCode: 404,
+      });
+    }
+
+    for (const slot of targetReq.requiredSlots) {
+      const doc = app.documents.find((d) => d.slotCode === slot);
+      if (!doc || doc.status === 'REJECTED_RESUBMIT_REQUIRED') {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: 'Please upload replacement file(s) for all requested document slots before submitting.',
+          operationId: 'OW_CIT_EVD_001',
+          statusCode: 400,
+        });
+      }
+    }
+
+    const now = new Date().toISOString();
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      status: 'BD_OFFICE_INTAKE',
+      updatedAt: now,
+      evidenceRequests: app.evidenceRequests.map((r) =>
+        r.requestId === requestId
+          ? {
+              ...r,
+              status: 'SUBMITTED',
+              applicantResponseNote: responseNote.trim(),
+              respondedAt: now,
+            }
+          : r
+      ),
+      timeline: [
+        ...app.timeline,
+        {
+          eventId: `evt-evd-${Date.now()}`,
+          timestamp: now,
+          office: 'CITIZEN_PORTAL',
+          titleEn: 'Evidence Response Submitted',
+          titleBn: 'অতিরিক্ত নথির উত্তর জমা দেওয়া হয়েছে',
+          descriptionEn: 'Replacement documents and applicant note submitted while preserving locked application snapshot.',
+          descriptionBn: 'মূল আবেদন লক রেখেই প্রতিস্থাপিত নথি ও আবেদনকারীর নোট জমা দেওয়া হয়েছে।',
+          statusAfter: 'BD_OFFICE_INTAKE',
+        },
+      ],
+      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', app.paymentStatus, false),
+    };
+    this.applications[index] = updated;
+
+    this.pushNotification({
+      userId: user.userId,
+      category: 'EVIDENCE',
+      titleEn: `Evidence Response Received (${updated.applicationCode})`,
+      titleBn: `অতিরিক্ত নথির উত্তর গৃহীত হয়েছে (${updated.applicationCode})`,
+      bodyEn: 'Your updated document has been queued for Bangladesh Office review.',
+      bodyBn: 'আপনার হালনাগাদ নথিটি বাংলাদেশ অফিসে পর্যালোচনার জন্য তালিকাভুক্ত হয়েছে।',
+      actionPath: `/portal/applications/${updated.applicationId}`,
+      relatedApplicationId: updated.applicationId,
+    });
+
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, updated);
+    }
+    return updated;
+  }
+
+  public listReports(token: string | null | undefined): VerificationReport[] {
+    const user = this.requireAuth(token, 'OW_CIT_RPT_001');
+    const scopedApps = this.applications.filter((app) => canAccountAccessApplication(user, app));
+    const reports: VerificationReport[] = [];
+    for (const app of scopedApps) {
+      for (const report of app.reports) {
+        // Expose only officially released or transparent status records authorized for the user
+        reports.push(report);
+      }
+    }
+    return reports.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+  }
+
+  public listNotifications(token: string | null | undefined): NotificationItem[] {
+    const user = this.requireAuth(token, 'OW_CIT_NTF_001');
+    return this.notifications.filter((n) => n.userId === user.userId);
+  }
+
+  public markNotificationRead(token: string | null | undefined, notificationId: string): NotificationItem {
+    const user = this.requireAuth(token, 'OW_CIT_NTF_002');
+    const idx = this.notifications.findIndex(
+      (n) => n.notificationId === notificationId && n.userId === user.userId
+    );
+    if (idx === -1) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Notification not found.',
+        operationId: 'OW_CIT_NTF_002',
+        statusCode: 404,
+      });
+    }
+    const updated = { ...this.notifications[idx], read: true };
+    this.notifications[idx] = updated;
+    return updated;
+  }
+
+  public markAllNotificationsRead(token: string | null | undefined): void {
+    const user = this.requireAuth(token, 'OW_CIT_NTF_003');
+    this.notifications = this.notifications.map((n) =>
+      n.userId === user.userId ? { ...n, read: true } : n
+    );
+  }
+
+  public updateProfile(
+    token: string | null | undefined,
+    payload: {
+      fullNameEn?: string;
+      fullNameBn?: string;
+      phone?: string;
+      preferredLanguage?: LanguageCode;
+      representativeTitle?: string;
+    }
+  ): AuthUserProfile {
+    const user = this.requireAuth(token, 'OW_CIT_PRF_001');
+    const updated: AuthUserProfile = {
+      ...user,
+      fullNameEn: payload.fullNameEn?.trim() || user.fullNameEn,
+      fullNameBn: payload.fullNameBn?.trim() || user.fullNameBn,
+      phone: payload.phone?.trim() || user.phone,
+      preferredLanguage: payload.preferredLanguage ?? user.preferredLanguage,
+      ...(user.accountType === 'COMPANY' && payload.representativeTitle !== undefined
+        ? { representativeTitle: payload.representativeTitle.trim() || user.representativeTitle }
+        : {}),
+    };
+    this.users.set(user.userId, updated);
+    if (token && this.sessions.has(token)) {
+      const existingSession = this.sessions.get(token)!;
+      this.sessions.set(token, { ...existingSession, user: updated });
+    }
+    return updated;
+  }
+}
+
+export const devSandboxServer = new DevelopmentSandboxServer();

@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --ow-canvas: #f8fafc;
+    --ow-surface: #ffffff;
+    --ow-ink: #0f172a;
+    --ow-muted: #475569;
+    --ow-border: #e2e8f0;
+    --ow-emerald: #0b6e4f;
+    --ow-emerald-dark: #07533b;
+    --ow-cobalt: #1d4ed8;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--ow-canvas);
+    color: var(--ow-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--ow-canvas);
+    overflow-x: hidden;
+  }
+
+  [lang="bn"] {
+    font-family: "Noto Sans Bengali", "Public Sans", sans-serif;
+    line-height: 1.72;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

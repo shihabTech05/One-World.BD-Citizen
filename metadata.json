@@ -1,0 +1,6 @@
+{
+  "name": "One World.BD — Citizen Platform",
+  "description": "One World.BD Citizen Platform for individual applicants and authorized company representatives managing cross-border employment applications, documents, simulated payments, tracking, and verification reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

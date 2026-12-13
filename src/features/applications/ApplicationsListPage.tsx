@@ -1,0 +1,186 @@
+import React from 'react';
+import { Box, Button, Stack, Typography } from '@mui/material';
+import { AddCircleOutlined as AddCircleOutlineIcon } from '@mui/icons-material';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { citizenApi } from '../../api/endpoints/citizenApi';
+import { useAuth } from '../../app/providers/AuthProvider';
+import { useLocalization } from '../../localization/i18n';
+import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
+import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
+import { StatusChip } from '../../design-system/components/StatusChip';
+import type { CitizenApplication } from '../../api/contracts/types';
+import { formatDateTime } from '../../utilities/format';
+import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
+
+export function ApplicationsListPage() {
+  const { user, accessToken } = useAuth();
+  const { dict, language } = useLocalization();
+  const navigate = useNavigate();
+
+  const appsQuery = useQuery({
+    queryKey: ['applications', user?.userId],
+    queryFn: ({ signal }) => citizenApi.listApplications(accessToken, signal),
+    enabled: Boolean(accessToken),
+  });
+
+  const isCompany = user?.accountType === 'COMPANY';
+
+  const columns: DataTableColumn<CitizenApplication>[] = [
+    {
+      id: 'code',
+      label: dict.common.applicationId,
+      render: (row) => (
+        <Typography
+          variant="body2"
+          sx={{ fontWeight: 700, fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}
+        >
+          {row.applicationCode}
+        </Typography>
+      ),
+    },
+    {
+      id: 'applicant',
+      label: dict.common.applicant,
+      render: (row) => (
+        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+          {language === 'bn'
+            ? row.formData.fm02.fm02_full_name_bn || row.formData.fm02.fm02_full_name_en
+            : row.formData.fm02.fm02_full_name_en}
+        </Typography>
+      ),
+    },
+    {
+      id: 'status',
+      label: dict.common.status,
+      render: (row) => <StatusChip status={row.status} />,
+    },
+    {
+      id: 'payment',
+      label: dict.common.payment,
+      render: (row) => <StatusChip status={row.paymentStatus} />,
+    },
+    {
+      id: 'updated',
+      label: dict.common.updated,
+      render: (row) => (
+        <Typography variant="body2" color="text.secondary" className="tabular-nums" sx={{ whiteSpace: 'nowrap' }}>
+          {formatDateTime(row.updatedAt, language)}
+        </Typography>
+      ),
+    },
+    {
+      id: 'actions',
+      label: dict.common.actions,
+      align: 'right',
+      render: (row) => (
+        <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+          {row.status === 'DRAFT' && (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => navigate(`/portal/applications/${row.applicationId}/edit`)}
+            >
+              {dict.tracking.resumeDraft}
+            </Button>
+          )}
+          {row.status === 'SUBMITTED_PENDING_PAYMENT' && (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => navigate(`/portal/applications/${row.applicationId}/payment`)}
+            >
+              {dict.tracking.goToPayment}
+            </Button>
+          )}
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
+          >
+            {dict.common.view}
+          </Button>
+        </Stack>
+      ),
+    },
+  ];
+
+  return (
+    <Box>
+      <PageHeader
+        title={dict.nav.applications}
+        subtitle={
+          isCompany ? dict.dashboard.companySubtitle : dict.dashboard.individualSubtitle
+        }
+        breadcrumbs={[
+          { label: dict.nav.portal, to: isCompany ? '/portal/company' : '/portal/individual' },
+          { label: dict.nav.applications },
+        ]}
+        actions={
+          <Button
+            component={RouterLink}
+            to={isCompany ? '/portal/company/roster' : '/portal/applications/new'}
+            variant="contained"
+            startIcon={<AddCircleOutlineIcon />}
+          >
+            {isCompany ? dict.dashboard.manageRoster : dict.dashboard.startNewApp}
+          </Button>
+        }
+      />
+
+      {appsQuery.isLoading ? (
+        <LoadingSkeleton rows={4} />
+      ) : appsQuery.error ? (
+        <ErrorState message={(appsQuery.error as Error).message} onRetry={() => appsQuery.refetch()} />
+      ) : (
+        <DataTable
+          rows={appsQuery.data ?? []}
+          columns={columns}
+          rowKey={(row) => row.applicationId}
+          searchPlaceholder={dict.common.search}
+          searchAccessor={(row) =>
+            `${row.applicationCode} ${row.formData.fm02.fm02_full_name_en} ${row.formData.fm03.fm03_passport_number}`
+          }
+          filterLabel={dict.common.status}
+          filterAccessor={(row) => row.status}
+          filterOptions={[
+            { value: 'DRAFT', label: dict.status.DRAFT },
+            { value: 'SUBMITTED_PENDING_PAYMENT', label: dict.status.SUBMITTED_PENDING_PAYMENT },
+            { value: 'PAID_PENDING_ACTIVATION', label: dict.status.PAID_PENDING_ACTIVATION },
+            { value: 'BD_OFFICE_INTAKE', label: dict.status.BD_OFFICE_INTAKE },
+            { value: 'EVIDENCE_REQUESTED', label: dict.status.EVIDENCE_REQUESTED },
+            { value: 'SERBIA_OFFICE_PROCESSING', label: dict.status.SERBIA_OFFICE_PROCESSING },
+            { value: 'REPORT_RELEASED', label: dict.status.REPORT_RELEASED },
+            { value: 'CANCELLED', label: dict.status.CANCELLED },
+          ]}
+          emptyTitle={dict.dashboard.emptyAppsTitle}
+          emptyDescription={dict.dashboard.emptyAppsDesc}
+          renderMobileCard={(row) => (
+            <Stack spacing={1.25}>
+              <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+                <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+                  {row.applicationCode}
+                </Typography>
+                <StatusChip status={row.status} />
+              </Stack>
+              <Typography variant="body2">
+                {language === 'bn'
+                  ? row.formData.fm02.fm02_full_name_bn
+                  : row.formData.fm02.fm02_full_name_en}
+              </Typography>
+              <Box>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
+                >
+                  {dict.common.view}
+                </Button>
+              </Box>
+            </Stack>
+          )}
+        />
+      )}
+    </Box>
+  );
+}

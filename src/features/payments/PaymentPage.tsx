@@ -1,0 +1,230 @@
+import React, { useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Grid,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { CheckCircleOutlined as CheckCircleOutlineIcon } from '@mui/icons-material';
+import { ErrorOutlined as ErrorOutlineIcon } from '@mui/icons-material';
+import { AccessTimeOutlined as AccessTimeOutlinedIcon } from '@mui/icons-material';
+import { CancelOutlined as CancelOutlinedIcon } from '@mui/icons-material';
+import { ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { citizenApi } from '../../api/endpoints/citizenApi';
+import { useAuth } from '../../app/providers/AuthProvider';
+import { useLocalization } from '../../localization/i18n';
+import { createIdempotencyKey } from '../../utilities/format';
+import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
+import { PaymentSummaryCard, ReceiptViewer } from '../../design-system/components/PaymentReceiptComponents';
+
+export function PaymentPage() {
+  const { applicationId } = useParams<{ applicationId: string }>();
+  const { user, accessToken } = useAuth();
+  const { dict } = useLocalization();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const appQuery = useQuery({
+    queryKey: ['application-detail', applicationId],
+    queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
+    enabled: Boolean(accessToken && applicationId),
+  });
+
+  const createOrderMutation = useMutation({
+    mutationFn: () =>
+      citizenApi.createPaymentOrder(
+        accessToken,
+        applicationId!,
+        createIdempotencyKey(`order-${applicationId}`)
+      ),
+    onSuccess: () => {
+      setActionError(null);
+      queryClient.invalidateQueries({ queryKey: ['application-detail', applicationId] });
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    },
+  });
+
+  const simulateMutation = useMutation({
+    mutationFn: (outcome: 'SUCCEED' | 'FAIL' | 'EXPIRE' | 'CANCEL') => {
+      const paymentId = appQuery.data?.payment?.paymentId;
+      if (!paymentId) throw new Error('Payment order not created yet.');
+      return citizenApi.executeSimulatedPayment(
+        accessToken,
+        paymentId,
+        outcome,
+        createIdempotencyKey(`sim-${paymentId}-${outcome}`)
+      );
+    },
+    onSuccess: (updated) => {
+      setActionError(null);
+      queryClient.setQueryData(['application-detail', applicationId], updated);
+      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+    onError: (err) => {
+      setActionError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    },
+  });
+
+  const dashboardHome =
+    user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+
+  if (appQuery.isLoading) return <LoadingSkeleton rows={4} />;
+  if (appQuery.error || !appQuery.data) {
+    return (
+      <ErrorState
+        message={(appQuery.error as Error)?.message ?? dict.common.somethingWentWrong}
+        onRetry={() => appQuery.refetch()}
+      />
+    );
+  }
+
+  const app = appQuery.data;
+  const isPaid = app.paymentStatus === 'PAID' && Boolean(app.payment);
+  const canCreateNewOrder =
+    app.status === 'SUBMITTED_PENDING_PAYMENT' &&
+    (!app.payment ||
+      app.payment.status === 'FAILED' ||
+      app.payment.status === 'EXPIRED' ||
+      app.payment.status === 'CANCELLED');
+  const hasActiveOrder = app.payment && app.payment.status === 'ORDER_CREATED';
+
+  return (
+    <Box>
+      <PageHeader
+        title={dict.payment.title}
+        subtitle={dict.payment.subtitle}
+        breadcrumbs={[
+          { label: dict.nav.portal, to: dashboardHome },
+          { label: app.applicationCode, to: `/portal/applications/${app.applicationId}` },
+          { label: dict.common.payment },
+        ]}
+        actions={
+          <Button
+            variant="outlined"
+            endIcon={<ArrowForwardIcon />}
+            onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+          >
+            {dict.payment.proceedToTracking}
+          </Button>
+        }
+      />
+
+      <Alert severity="info" sx={{ mb: 3 }}>
+        {dict.payment.simulationBanner}
+      </Alert>
+
+      {actionError && (
+        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      )}
+
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, md: 5 }}>
+          <PaymentSummaryCard application={app} order={app.payment} />
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 7 }}>
+          {isPaid && app.payment ? (
+            <Stack spacing={2.5}>
+              <ReceiptViewer application={app} payment={app.payment} />
+              {app.status === 'PAID_PENDING_ACTIVATION' && (
+                <Alert severity="info">{dict.payment.activateHint}</Alert>
+              )}
+            </Stack>
+          ) : (
+            <Card variant="outlined">
+              <CardContent sx={{ p: 3 }}>
+                <Typography variant="h6" sx={{ mb: 1.5 }}>
+                  {dict.payment.simulateHeading}
+                </Typography>
+
+                {canCreateNewOrder && (
+                  <Stack spacing={2}>
+                    {app.payment && (
+                      <Alert severity="warning">
+                        {dict.common.status}: {dict.status[app.payment.status]}
+                      </Alert>
+                    )}
+                    <Box>
+                      <Button
+                        variant="contained"
+                        size="large"
+                        disabled={createOrderMutation.isPending}
+                        onClick={() => createOrderMutation.mutate()}
+                      >
+                        {app.payment ? dict.payment.retryOrderBtn : dict.payment.createOrderBtn}
+                      </Button>
+                    </Box>
+                  </Stack>
+                )}
+
+                {hasActiveOrder && (
+                  <Stack spacing={1.5} sx={{ mt: 1 }}>
+                    <Button
+                      variant="contained"
+                      color="primary"
+                      size="large"
+                      startIcon={<CheckCircleOutlineIcon />}
+                      disabled={simulateMutation.isPending}
+                      onClick={() => simulateMutation.mutate('SUCCEED')}
+                    >
+                      {dict.payment.simulateSucceed}
+                    </Button>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        startIcon={<ErrorOutlineIcon />}
+                        disabled={simulateMutation.isPending}
+                        onClick={() => simulateMutation.mutate('FAIL')}
+                      >
+                        {dict.payment.simulateFail}
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        color="warning"
+                        startIcon={<AccessTimeOutlinedIcon />}
+                        disabled={simulateMutation.isPending}
+                        onClick={() => simulateMutation.mutate('EXPIRE')}
+                      >
+                        {dict.payment.simulateExpire}
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        startIcon={<CancelOutlinedIcon />}
+                        disabled={simulateMutation.isPending}
+                        onClick={() => simulateMutation.mutate('CANCEL')}
+                      >
+                        {dict.payment.simulateCancel}
+                      </Button>
+                    </Stack>
+                  </Stack>
+                )}
+
+                {app.status === 'DRAFT' && (
+                  <Alert severity="warning">
+                    {dict.wizard.submitConfirmBody}
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </Grid>
+      </Grid>
+    </Box>
+  );
+}

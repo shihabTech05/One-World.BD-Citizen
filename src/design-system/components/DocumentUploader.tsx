@@ -1,0 +1,255 @@
+import React, { useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  LinearProgress,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { UploadFile as UploadFileIcon } from '@mui/icons-material';
+import { VisibilityOutlined as VisibilityOutlinedIcon } from '@mui/icons-material';
+import { DeleteOutlined as DeleteOutlineIcon } from '@mui/icons-material';
+import { DescriptionOutlined as DescriptionOutlinedIcon } from '@mui/icons-material';
+import type {
+  ApplicationDocument,
+  DocumentSlotCode,
+  DocumentSlotDefinition,
+} from '../../api/contracts/types';
+import { useLocalization } from '../../localization/i18n';
+import { validateFileForSlot } from '../../utilities/validation';
+import { formatDateTime, formatFileSize, toLocaleDigits } from '../../utilities/format';
+import { StatusChip } from './StatusChip';
+
+export function DocumentPreviewDialog({
+  document,
+  open,
+  onClose,
+}: {
+  document: ApplicationDocument | null;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { dict, language } = useLocalization();
+  if (!document) return null;
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{dict.wizard.fm06.previewTitle}</DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          <Alert severity="info">{dict.wizard.fm06.previewProtectedNote}</Alert>
+          <Box
+            sx={{
+              p: 3,
+              borderRadius: 2,
+              border: '1px solid',
+              borderColor: 'divider',
+              backgroundColor: '#F8FAFC',
+              textAlign: 'center',
+            }}
+          >
+            <DescriptionOutlinedIcon sx={{ fontSize: 48, color: 'primary.main', mb: 1 }} />
+            <Typography variant="subtitle1">{document.fileName}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {document.previewSummary ?? document.mimeType}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              {formatFileSize(document.fileSizeBytes, language)} · {dict.wizard.fm06.versionLabel}{' '}
+              {toLocaleDigits(document.version, language)} · {formatDateTime(document.uploadedAt, language, true)}
+            </Typography>
+          </Box>
+          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+            <Typography variant="body2" color="text.secondary">
+              {dict.common.status}
+            </Typography>
+            <StatusChip status={document.status} />
+          </Stack>
+          {document.rejectionReason && (
+            <Alert severity="error">{document.rejectionReason}</Alert>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 2 }}>
+        <Button variant="contained" onClick={onClose}>
+          {dict.common.close}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function DocumentUploader({
+  slots,
+  documents,
+  readOnly = false,
+  allowRemove = true,
+  fieldErrors = {},
+  uploadingSlot,
+  onUpload,
+  onRemove,
+}: {
+  slots: readonly DocumentSlotDefinition[];
+  documents: readonly ApplicationDocument[];
+  readOnly?: boolean;
+  allowRemove?: boolean;
+  fieldErrors?: Record<string, string>;
+  uploadingSlot?: DocumentSlotCode | null;
+  onUpload?: (slotCode: DocumentSlotCode, file: { fileName: string; mimeType: string; fileSizeBytes: number }) => Promise<void>;
+  onRemove?: (documentId: string) => Promise<void>;
+}) {
+  const { dict, language, t } = useLocalization();
+  const [localErrorBySlot, setLocalErrorBySlot] = useState<Record<string, string>>({});
+  const [previewDoc, setPreviewDoc] = useState<ApplicationDocument | null>(null);
+
+  const handleFileChange = async (
+    slot: DocumentSlotDefinition,
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onUpload) return;
+
+    const validationError = validateFileForSlot(file, slot);
+    if (validationError) {
+      setLocalErrorBySlot((prev) => ({ ...prev, [slot.slotCode]: t(validationError) }));
+      return;
+    }
+
+    setLocalErrorBySlot((prev) => {
+      const next = { ...prev };
+      delete next[slot.slotCode];
+      return next;
+    });
+
+    await onUpload(slot.slotCode, {
+      fileName: file.name,
+      mimeType: file.type,
+      fileSizeBytes: file.size,
+    });
+  };
+
+  return (
+    <>
+      <Stack spacing={2}>
+        {slots.map((slot) => {
+          const doc = documents.find((d) => d.slotCode === slot.slotCode);
+          const isUploading = uploadingSlot === slot.slotCode;
+          const slotError = localErrorBySlot[slot.slotCode] ?? (fieldErrors[slot.slotCode] ? t(fieldErrors[slot.slotCode]) : undefined);
+          const slotTitle = dict.wizard.fm06.slots[slot.slotCode];
+
+          return (
+            <Card
+              key={slot.slotCode}
+              variant="outlined"
+              sx={{
+                borderColor: slotError || doc?.status === 'REJECTED_RESUBMIT_REQUIRED' ? 'error.main' : 'divider',
+              }}
+            >
+              <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={2}
+                 sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between" }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                      <Typography variant="subtitle1" sx={{ fontSize: '0.96rem' }}>
+                        {slotTitle}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        · {slot.required ? dict.common.required : dict.common.optional}
+                      </Typography>
+                    </Stack>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                      {dict.wizard.fm06.maxSizeHint} {toLocaleDigits(slot.maxSizeMb, language)} MB
+                    </Typography>
+
+                    {doc && (
+                      <Typography variant="body2" sx={{ mt: 1, fontWeight: 500 }}>
+                        {doc.fileName}{' '}
+                        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
+                          · {formatFileSize(doc.fileSizeBytes, language)} · v{toLocaleDigits(doc.version, language)}
+                        </Box>
+                      </Typography>
+                    )}
+
+                    {doc?.rejectionReason && (
+                      <Alert severity="error" sx={{ mt: 1.25, py: 0.25 }}>
+                        {doc.rejectionReason}
+                      </Alert>
+                    )}
+
+                    {slotError && (
+                      <Typography variant="caption" color="error.main" sx={{ display: 'block', mt: 0.75 }}>
+                        {slotError}
+                      </Typography>
+                    )}
+                  </Box>
+
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap",  shrink: 0 }}>
+                    <StatusChip status={doc ? doc.status : 'MISSING'} />
+
+                    {doc && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<VisibilityOutlinedIcon />}
+                        onClick={() => setPreviewDoc(doc)}
+                      >
+                        {dict.common.preview}
+                      </Button>
+                    )}
+
+                    {!readOnly && onUpload && (
+                      <Button
+                        component="label"
+                        size="small"
+                        variant={doc ? 'outlined' : 'contained'}
+                        startIcon={<UploadFileIcon />}
+                        disabled={isUploading}
+                      >
+                        {doc ? dict.common.replace : dict.wizard.fm06.uploadBtn}
+                        <input
+                          type="file"
+                          hidden
+                          accept={slot.acceptedMimeTypes.join(',')}
+                          onChange={(e) => handleFileChange(slot, e)}
+                        />
+                      </Button>
+                    )}
+
+                    {!readOnly && allowRemove && doc && onRemove && (
+                      <Button
+                        size="small"
+                        color="error"
+                        variant="text"
+                        startIcon={<DeleteOutlineIcon />}
+                        disabled={isUploading}
+                        onClick={() => onRemove(doc.documentId)}
+                      >
+                        {dict.common.delete}
+                      </Button>
+                    )}
+                  </Stack>
+                </Stack>
+                {isUploading && <LinearProgress sx={{ mt: 1.5 }} />}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </Stack>
+
+      <DocumentPreviewDialog
+        document={previewDoc}
+        open={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+      />
+    </>
+  );
+}
