@@ -15,12 +15,23 @@ jobs:
         with:
           fetch-depth: 0
       - name: Pre-release source recovery bundle and restore check
+        env:
+          PRE_RELEASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: |
-          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" 5b952d9a27df9fc200e701416be99a9e1cbedd63 --branches --tags
+          set -euo pipefail
+          tested_sha="$(git rev-parse HEAD)"
+          base_sha="$PRE_RELEASE_SHA"
+          if [ -z "$base_sha" ] || [ "$base_sha" = 0000000000000000000000000000000000000000 ]; then base_sha="$tested_sha"; fi
+          git cat-file -e "$base_sha^{commit}"
+          git update-ref refs/heads/owbd-recovery-pre-release "$base_sha"
+          git update-ref refs/heads/owbd-recovery-tested-head "$tested_sha"
+          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" --all
           git bundle verify "$RUNNER_TEMP/citizen-pre-release.bundle"
           git clone --no-checkout "$RUNNER_TEMP/citizen-pre-release.bundle" "$RUNNER_TEMP/restore-check"
-          git -C "$RUNNER_TEMP/restore-check" checkout --detach 5b952d9a27df9fc200e701416be99a9e1cbedd63
-          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "5b952d9a27df9fc200e701416be99a9e1cbedd63"
+          git -C "$RUNNER_TEMP/restore-check" checkout --detach "$base_sha"
+          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "$base_sha"
+          git -C "$RUNNER_TEMP/restore-check" checkout --detach "$tested_sha"
+          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "$tested_sha"
           git -C "$RUNNER_TEMP/restore-check" fsck --full
           (cd "$RUNNER_TEMP" && sha256sum citizen-pre-release.bundle > citizen-pre-release.bundle.sha256 && sha256sum -c citizen-pre-release.bundle.sha256)
       - uses: actions/upload-artifact@v4
