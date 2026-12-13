@@ -257,7 +257,7 @@ export function SuccessState({
         p: 2,
         alignItems: 'center',
         backgroundColor: DESIGN_TOKENS.colors.statusSuccessBg,
-        borderColor: '#BBF7D0',
+        borderColor: DESIGN_TOKENS.colors.statusSuccessBorder,
       }}
       action={action}
     >

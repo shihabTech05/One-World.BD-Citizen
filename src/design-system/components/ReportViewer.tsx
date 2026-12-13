@@ -22,6 +22,7 @@ import type { AuthorizedReportDownload, VerificationReport } from '../../api/con
 import { useLocalization } from '../../localization/i18n';
 import { formatDateTime, toLocaleDigits } from '../../utilities/format';
 import { DESIGN_TOKENS } from '../tokens/tokens';
+import { BrandIdentity } from './BrandIdentity';
 import { StatusChip } from './StatusChip';
 
 export function ReportViewer({
@@ -88,10 +89,13 @@ export function ReportViewer({
     <>
       <Card variant="outlined">
         <CardContent sx={{ p: 3 }}>
+          <Box sx={{ pb: 2, mb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+            <BrandIdentity variant="document" />
+          </Box>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             spacing={2}
-            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between",  mb: 2.5 }}
+            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between', mb: 2.5 }}
           >
             <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
               <VerifiedUserOutlinedIcon color="primary" />
@@ -156,9 +160,9 @@ export function ReportViewer({
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>{language === 'bn' ? 'যাচাইয়ের ক্ষেত্র' : 'Check Area'}</TableCell>
-                      <TableCell>{language === 'bn' ? 'ফলাফল' : 'Outcome'}</TableCell>
-                      <TableCell>{language === 'bn' ? 'বিবরণ' : 'Detail'}</TableCell>
+                      <TableCell>{dict.reports.checkAreaCol}</TableCell>
+                      <TableCell>{dict.reports.outcomeCol}</TableCell>
+                      <TableCell>{dict.reports.detailCol}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>

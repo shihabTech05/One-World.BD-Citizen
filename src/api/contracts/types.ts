@@ -1,4 +1,4 @@
-export type LanguageCode = 'en' | 'bn';
+export type LanguageCode = 'en' | 'bn' | 'sr';
 
 export type AccountType = 'INDIVIDUAL' | 'COMPANY';
 
@@ -430,6 +430,7 @@ export type ApiErrorCode =
   | 'VALIDATION_ERROR'
   | 'STATE_TRANSITION_DENIED'
   | 'UNAVAILABLE'
+  | 'UNEXPECTED_RESPONSE'
   | 'BACKEND_UNCONFIGURED'
   | 'NETWORK_ERROR';
 

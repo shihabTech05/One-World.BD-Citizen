@@ -1,0 +1,194 @@
+import React from 'react';
+import { Box, Stack, Typography } from '@mui/material';
+import { Link as RouterLink } from 'react-router-dom';
+import bangladeshEmblemSvg from '../../assets/emblems/bangladesh-national-emblem.svg';
+import serbiaCoatOfArmsSvg from '../../assets/emblems/serbia-coat-of-arms.svg';
+import { useLocalization } from '../../localization/i18n';
+import { DESIGN_TOKENS } from '../tokens/tokens';
+
+export type BrandIdentityVariant = 'header' | 'sidebar' | 'auth' | 'document';
+
+export interface BrandIdentityProps {
+  readonly variant?: BrandIdentityVariant;
+  readonly to?: string;
+  readonly subtitle?: string;
+}
+
+const VARIANT_DIMENSIONS: Readonly<
+  Record<
+    BrandIdentityVariant,
+    {
+      readonly emblemHeightXs: number;
+      readonly emblemHeightMd: number;
+      readonly dividerHeightXs: number;
+      readonly dividerHeightMd: number;
+      readonly titleSizeXs: string;
+      readonly titleSizeMd: string;
+      readonly gapXs: number;
+      readonly gapMd: number;
+    }
+  >
+> = {
+  header: {
+    emblemHeightXs: 24,
+    emblemHeightMd: 32,
+    dividerHeightXs: 20,
+    dividerHeightMd: 26,
+    titleSizeXs: '0.96rem',
+    titleSizeMd: '1.125rem',
+    gapXs: 0.75,
+    gapMd: 1.25,
+  },
+  sidebar: {
+    emblemHeightXs: 26,
+    emblemHeightMd: 28,
+    dividerHeightXs: 20,
+    dividerHeightMd: 22,
+    titleSizeXs: '0.98rem',
+    titleSizeMd: '1.02rem',
+    gapXs: 0.85,
+    gapMd: 1,
+  },
+  auth: {
+    emblemHeightXs: 30,
+    emblemHeightMd: 34,
+    dividerHeightXs: 24,
+    dividerHeightMd: 28,
+    titleSizeXs: '1.08rem',
+    titleSizeMd: '1.18rem',
+    gapXs: 1,
+    gapMd: 1.25,
+  },
+  document: {
+    emblemHeightXs: 26,
+    emblemHeightMd: 30,
+    dividerHeightXs: 20,
+    dividerHeightMd: 24,
+    titleSizeXs: '0.95rem',
+    titleSizeMd: '1.05rem',
+    gapXs: 0.85,
+    gapMd: 1,
+  },
+};
+
+export const BRAND_EMBLEM_ASSETS = {
+  bangladesh: bangladeshEmblemSvg,
+  serbia: serbiaCoatOfArmsSvg,
+} as const;
+
+/**
+ * Shared Sohojkor-style institutional brand lockup:
+ * Bangladesh national emblem | Serbian coat of arms | One World.BD
+ * Preserves original heraldic proportions and colors from locally bundled SVG assets.
+ */
+export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentityProps) {
+  const { dict } = useLocalization();
+  const dims = VARIANT_DIMENSIONS[variant];
+
+  const dividerSx = {
+    width: '1px',
+    height: { xs: dims.dividerHeightXs, md: dims.dividerHeightMd },
+    backgroundColor: DESIGN_TOKENS.colors.borderStrong,
+    flexShrink: 0,
+  };
+
+  const lockup = (
+    <Stack
+      direction="row"
+      sx={{
+        alignItems: 'center',
+        gap: { xs: dims.gapXs, md: dims.gapMd },
+        flexShrink: 0,
+        minWidth: 0,
+      }}
+    >
+      <Box
+        component="img"
+        src={bangladeshEmblemSvg}
+        alt={dict.brand.bangladeshEmblemAlt}
+        sx={{
+          height: { xs: dims.emblemHeightXs, md: dims.emblemHeightMd },
+          width: 'auto',
+          maxWidth: { xs: 30, md: 38 },
+          objectFit: 'contain',
+          display: 'block',
+          flexShrink: 0,
+        }}
+      />
+      <Box aria-hidden="true" sx={dividerSx} />
+      <Box
+        component="img"
+        src={serbiaCoatOfArmsSvg}
+        alt={dict.brand.serbiaEmblemAlt}
+        sx={{
+          height: { xs: dims.emblemHeightXs, md: dims.emblemHeightMd },
+          width: 'auto',
+          maxWidth: { xs: 24, md: 30 },
+          objectFit: 'contain',
+          display: 'block',
+          flexShrink: 0,
+        }}
+      />
+      <Box aria-hidden="true" sx={dividerSx} />
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          component="span"
+          sx={{
+            display: 'block',
+            fontWeight: 700,
+            fontSize: { xs: dims.titleSizeXs, md: dims.titleSizeMd },
+            lineHeight: 1.2,
+            letterSpacing: '-0.015em',
+            color: DESIGN_TOKENS.colors.brandPrimary,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {dict.brand.name}
+        </Typography>
+        {subtitle && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: 'block', mt: 0.25, lineHeight: 1.25 }}
+          >
+            {subtitle}
+          </Typography>
+        )}
+      </Box>
+    </Stack>
+  );
+
+  if (to) {
+    return (
+      <Box
+        component={RouterLink}
+        to={to}
+        aria-label={dict.brand.platformLogoLabel}
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          textDecoration: 'none',
+          borderRadius: 1,
+          flexShrink: 0,
+          '&:focus-visible': {
+            outline: `2px solid ${DESIGN_TOKENS.colors.brandPrimary}`,
+            outlineOffset: 3,
+          },
+        }}
+      >
+        {lockup}
+      </Box>
+    );
+  }
+
+  return (
+    <Box
+      role="img"
+      aria-label={dict.brand.platformLogoLabel}
+      sx={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}
+    >
+      {lockup}
+    </Box>
+  );
+}

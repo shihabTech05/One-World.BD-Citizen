@@ -57,13 +57,13 @@ export function WellbeingPage() {
           border: '1px solid',
           borderColor: 'divider',
           maxHeight: 340,
-          backgroundColor: '#E2E8F0',
+          backgroundColor: DESIGN_TOKENS.colors.border,
         }}
       >
         <Box
           component="img"
           src={BRAND_ASSETS.wellbeingBanner}
-          alt="Applicant reviewing employment preparation checklist"
+          alt={dict.publicHome.wellbeingImageAlt}
           referrerPolicy="no-referrer"
           sx={{ width: '100%', height: { xs: 200, md: 320 }, objectFit: 'cover', display: 'block' }}
         />

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CITIZEN_API_OPERATIONS } from '../api/contracts/operations';
+import { validateHostedHelpResponse } from '../api/contracts/runtimeValidators';
 import {
   ApiClientError,
   buildContractRequestHeaders,
@@ -22,33 +23,34 @@ async function canReachHostedSupabase(): Promise<boolean> {
   }
 }
 
-test('Hosted Contract (A61): Live owbd-api-acceptance GET /help returns bilingual contractVersion 1.1 notices and normalizes 422 VALIDATION_FAILED', async (t) => {
+/**
+ * SECTION A: VERIFIED PUBLIC CONTRACT ACCEPTANCE (owbd-api-acceptance v3)
+ * Only real positive 200 OK responses validated via runtime schema validators and real
+ * error contract enforcement (422 VALIDATION_FAILED / 403 FORBIDDEN) are tested here.
+ */
+test('Hosted Functional Acceptance (A61): Live owbd-api-acceptance GET /help returns valid EN & BN contractVersion 1.1 notices and enforces 422 on missing/unsupported SR locale', async (t) => {
   if (!(await canReachHostedSupabase())) {
     t.skip('Hosted Supabase endpoint unreachable in offline environment');
     return;
   }
 
-  const enData = await executeRemoteHttpRequest<{
-    items: Array<{ contentId: string; title: string; locale: string; status: string }>;
-    total: number;
-  }>({
+  const enData = await executeRemoteHttpRequest({
     contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
     baseUrlOverride: ACCEPTANCE_URL,
     query: { locale: 'EN' },
+    responseValidator: validateHostedHelpResponse,
   });
-  assert.ok(Array.isArray(enData.items) && enData.items.length >= 1);
+  assert.ok(enData.items.length >= 1);
   assert.equal(enData.items[0].locale, 'EN');
   assert.equal(enData.items[0].status, 'PUBLISHED');
 
-  const bnData = await executeRemoteHttpRequest<{
-    items: Array<{ contentId: string; title: string; locale: string; status: string }>;
-    total: number;
-  }>({
+  const bnData = await executeRemoteHttpRequest({
     contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
     baseUrlOverride: ACCEPTANCE_URL,
     query: { locale: 'BN' },
+    responseValidator: validateHostedHelpResponse,
   });
-  assert.ok(Array.isArray(bnData.items) && bnData.items.length >= 1);
+  assert.ok(bnData.items.length >= 1);
   assert.equal(bnData.items[0].locale, 'BN');
   assert.equal(bnData.total, enData.total);
 
@@ -58,6 +60,7 @@ test('Hosted Contract (A61): Live owbd-api-acceptance GET /help returns bilingua
       executeRemoteHttpRequest({
         contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
         baseUrlOverride: ACCEPTANCE_URL,
+        responseValidator: validateHostedHelpResponse,
       }),
     (err: unknown) =>
       err instanceof ApiClientError &&
@@ -66,9 +69,49 @@ test('Hosted Contract (A61): Live owbd-api-acceptance GET /help returns bilingua
       err.shape.contractVersion === '1.1' &&
       Boolean(err.shape.requestId)
   );
+
+  // Backend Dependency Verification: SR locale is not yet enabled on hosted /help (422 VALIDATION_FAILED)
+  await assert.rejects(
+    () =>
+      executeRemoteHttpRequest({
+        contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
+        baseUrlOverride: ACCEPTANCE_URL,
+        query: { locale: 'SR' },
+        responseValidator: validateHostedHelpResponse,
+      }),
+    (err: unknown) =>
+      err instanceof ApiClientError &&
+      err.shape.statusCode === 422 &&
+      err.shape.code === 'VALIDATION_ERROR' &&
+      err.shape.contractVersion === '1.1'
+  );
 });
 
-test('Hosted Contract (CIT-02 & CIT-06): Live owbd-api-candidate CORS allowlist matches buildContractRequestHeaders and enforces 401 UNAUTHENTICATED', async (t) => {
+test('Hosted Contract Diagnostic (A62): Live owbd-api-acceptance GET /reference/options enforces 403 FORBIDDEN (not publicly readable)', async (t) => {
+  if (!(await canReachHostedSupabase())) {
+    t.skip('Hosted Supabase endpoint unreachable in offline environment');
+    return;
+  }
+
+  await assert.rejects(
+    () =>
+      executeRemoteHttpRequest({
+        contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+        baseUrlOverride: ACCEPTANCE_URL,
+        suppressSessionInvalidation: true,
+      }),
+    (err: unknown) =>
+      err instanceof ApiClientError &&
+      err.shape.statusCode === 403 &&
+      err.shape.code === 'FORBIDDEN' &&
+      err.shape.contractVersion === '1.1'
+  );
+});
+
+/**
+ * SECTION B: CANDIDATE V15 CORS & AUTH GATE VERIFICATION (Non-Production)
+ */
+test('Hosted Contract (CIT-02 & CIT-06 Candidate v15): Live owbd-api-candidate CORS allowlist matches buildContractRequestHeaders and enforces 401 UNAUTHENTICATED', async (t) => {
   if (!(await canReachHostedSupabase())) {
     t.skip('Hosted Supabase endpoint unreachable in offline environment');
     return;
@@ -79,7 +122,8 @@ test('Hosted Contract (CIT-02 & CIT-06): Live owbd-api-candidate CORS allowlist 
     headers: {
       Origin: 'https://shihabtech05.github.io',
       'Access-Control-Request-Method': 'GET',
-      'Access-Control-Request-Headers': 'authorization, apikey, content-type, x-client-info, x-owbd-context',
+      'Access-Control-Request-Headers':
+        'authorization, apikey, content-type, x-client-info, x-owbd-context',
     },
     signal: AbortSignal.timeout(6000),
   });
@@ -122,27 +166,53 @@ test('Hosted Contract (CIT-02 & CIT-06): Live owbd-api-candidate CORS allowlist 
   );
 });
 
-test('Hosted Contract (CIT-06 Dependency Evidence): Verify production owbd-api deployment status and Supabase Auth apikey gate', async (t) => {
+/**
+ * SECTION C: PRODUCTION OWBD-API FUNCTIONAL ACCEPTANCE (STRICTLY SEPARATED FROM DIAGNOSTICS)
+ * CRITICAL V1.3 RULE: HTTP 404 NOT_FOUND on production `owbd-api` MUST NEVER pass as functional acceptance.
+ * When production `owbd-api` returns 404, this test explicitly skips with a BLOCKED_BACKEND_DEPENDENCY reason
+ * instead of asserting `status === 404` as a passing acceptance result.
+ */
+test('Hosted Production Functional Acceptance (CIT-01..CIT-06): Production owbd-api must be deployed and serve valid /help contract (never passes on 404)', async (t) => {
   if (!(await canReachHostedSupabase())) {
     t.skip('Hosted Supabase endpoint unreachable in offline environment');
     return;
   }
 
-  const prodRes = await fetch(PRODUCTION_API_URL, { signal: AbortSignal.timeout(6000) });
-  const prodBody = await prodRes.json().catch(() => ({}));
-  const normalizedProd = normalizeApiErrorEnvelope(
-    prodBody,
-    prodRes.status,
-    CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId
-  );
-  // Document current state truthfully: production owbd-api is currently 404 NOT_FOUND (or 401/200 once deployed)
-  assert.ok(
-    normalizedProd.statusCode === 404 ||
-      normalizedProd.statusCode === 401 ||
-      normalizedProd.statusCode === 200
-  );
+  const prodRes = await fetch(`${PRODUCTION_API_URL}/help?locale=EN`, {
+    signal: AbortSignal.timeout(6000),
+  });
+  if (prodRes.status === 404) {
+    const prodBody = await prodRes.json().catch(() => ({}));
+    const normalized = normalizeApiErrorEnvelope(
+      prodBody,
+      prodRes.status,
+      CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT.operationId
+    );
+    t.skip(
+      `BLOCKED_BACKEND_DEPENDENCY: Production Edge Function owbd-api is not deployed on kxnwyeqyutuedowmrjll (HTTP 404 / ${normalized.code}). HTTP 404 is never treated as passing functional acceptance.`
+    );
+    return;
+  }
 
-  // Supabase Auth gateway requires publishable apikey header (401 when absent)
+  assert.equal(prodRes.status, 200, 'Deployed production owbd-api /help?locale=EN must return 200 OK');
+  const rawJson = await prodRes.json();
+  const payload =
+    rawJson && typeof rawJson === 'object' && 'data' in rawJson
+      ? (rawJson as { data: unknown }).data
+      : rawJson;
+  const validated = validateHostedHelpResponse(
+    payload,
+    CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT.operationId
+  );
+  assert.ok(validated.items.length >= 1);
+});
+
+test('Hosted Auth Gateway Diagnostic (CIT-03): Supabase /auth/v1/health enforces publishable apikey gate', async (t) => {
+  if (!(await canReachHostedSupabase())) {
+    t.skip('Hosted Supabase endpoint unreachable in offline environment');
+    return;
+  }
+
   const authHealthRes = await fetch(`${SUPABASE_BASE}/auth/v1/health`, {
     signal: AbortSignal.timeout(6000),
   });

@@ -19,6 +19,7 @@ export type HandoffReconciliationStatus =
 
 export type LiveHostedProbeStatus =
   | 'VERIFIED_PUBLIC_VALIDATION_V3'
+  | 'FORBIDDEN_ON_ACCEPTANCE_V3'
   | 'AUTH_GATE_VERIFIED_CANDIDATE_V15'
   | 'SUPABASE_AUTH_GATEWAY_ACTIVE'
   | 'NOT_DEPLOYED_IN_PRODUCTION';
@@ -52,8 +53,8 @@ export interface ApiOperationContract {
  * 1) Canonical Backend Implementation Ledger (Supabase kxnwyeqyutuedowmrjll, Rev13 checkpoint: A01-A86 + OW13)
  * 2) Live hosted HTTP probes (2026-12-13):
  *    - owbd-api (production): HTTP 404 NOT_FOUND (not yet deployed)
- *    - owbd-api-acceptance (v3): GET /help?locale=EN|BN 200 OK (contractVersion 1.1); GET /reference/options active
- *    - owbd-api-candidate (v15): OPTIONS 204 (ACAO *, ACAH authorization,apikey,content-type,x-client-info,x-owbd-context); 401 UNAUTHENTICATED
+ *    - owbd-api-acceptance (v3): GET /help?locale=EN|BN 200 OK (contractVersion 1.1); GET /help?locale=SR 422 VALIDATION_FAILED; GET /reference/options 403 FORBIDDEN
+ *    - owbd-api-candidate (v15): GET /help?locale=EN 200 OK; OPTIONS 204 (ACAO *, ACAH authorization,apikey,content-type,x-client-info,x-owbd-context); GET /cases 401 UNAUTHENTICATED
  *    - /auth/v1/* (Supabase Managed Auth): active, requires publishable apikey header
  *
  * Admin-only, internal worker (A13/A43/A55/A81/A82), and service-only operations remain excluded from the Citizen portal.
@@ -85,16 +86,16 @@ export const CITIZEN_API_OPERATIONS = {
     ledgerOperationId: 'A62',
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
-    authMechanism: 'NONE',
-    handoffStatus: 'PUBLIC_VALIDATION_V3_ONLY',
-    liveProbeStatus: 'VERIFIED_PUBLIC_VALIDATION_V3',
+    authMechanism: 'BEARER_JWT_AND_APIKEY',
+    handoffStatus: 'CANDIDATE_V15_RESTRICTED',
+    liveProbeStatus: 'FORBIDDEN_ON_ACCEPTANCE_V3',
     method: 'GET',
     path: '/reference/options',
     authoritativePath: '/reference/options',
     module: 'C06',
-    authRequired: false,
-    authorizedAccounts: ['PUBLIC', 'INDIVIDUAL', 'COMPANY'],
-    requiredPermissions: [],
+    authRequired: true,
+    authorizedAccounts: ['INDIVIDUAL', 'COMPANY'],
+    requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: false,
     requiresRevisionCheck: false,
   },
@@ -789,7 +790,9 @@ export interface BackendDependencyGap {
 function describeObservedFailure(contract: ApiOperationContract): string {
   switch (contract.liveProbeStatus) {
     case 'VERIFIED_PUBLIC_VALIDATION_V3':
-      return 'Live probe 2026-12-13: owbd-api returns HTTP 404 NOT_FOUND; route verified only on GET-only validation function owbd-api-acceptance v3 (contractVersion 1.1).';
+      return 'Live probe 2026-12-13: production owbd-api returns HTTP 404 NOT_FOUND; owbd-api-acceptance v3 returns 200 OK for EN/BN (contractVersion 1.1) and 422 VALIDATION_FAILED for SR locale (backend SR content support pending).';
+    case 'FORBIDDEN_ON_ACCEPTANCE_V3':
+      return 'Live probe 2026-12-13: production owbd-api returns HTTP 404 NOT_FOUND; owbd-api-acceptance v3 GET /reference/options returns HTTP 403 FORBIDDEN (contractVersion 1.1) — route is not publicly readable.';
     case 'SUPABASE_AUTH_GATEWAY_ACTIVE':
       return 'Live probe 2026-12-13: /auth/v1/* active on kxnwyeqyutuedowmrjll.supabase.co (401 without publishable apikey), but 0 active managed Citizen Auth users/sessions and no VITE_SUPABASE_ANON_KEY handed off.';
     case 'AUTH_GATE_VERIFIED_CANDIDATE_V15':

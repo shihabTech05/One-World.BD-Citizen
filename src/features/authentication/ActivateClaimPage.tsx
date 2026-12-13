@@ -15,9 +15,15 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import { useAuth } from '../../app/providers/AuthProvider';
+import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidEmail, isValidPassport } from '../../utilities/validation';
@@ -131,10 +137,11 @@ export function ActivateClaimPage() {
         navigate('/portal/individual', { replace: true });
       }
     } catch (err) {
+      reportClientDiagnostic('ActivateClaimPage.handleSubmit', err);
       if (err instanceof ApiClientError && err.shape.fieldErrors) {
         setFieldErrors(err.shape.fieldErrors);
       }
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      setErrorMessage(formatUserFacingApiError(err, dict));
     } finally {
       setSubmitting(false);
     }
@@ -182,7 +189,8 @@ export function ActivateClaimPage() {
       setRecoveryCooldown(res.cooldownSeconds || 30);
       setRecoveryMessage(dict.auth.claimRecoverySuccess);
     } catch (err) {
-      setRecoveryError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('ActivateClaimPage.handleClaimRecovery', err);
+      setRecoveryError(formatUserFacingApiError(err, dict));
     } finally {
       setRecoverySubmitting(false);
     }
@@ -192,6 +200,9 @@ export function ActivateClaimPage() {
     <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
       <Card variant="outlined">
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Box sx={{ mb: 2.5 }}>
+            <BrandIdentity variant="auth" />
+          </Box>
           <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
             {dict.auth.activateTitle}
           </Typography>
@@ -311,7 +322,7 @@ export function ActivateClaimPage() {
                   borderRadius: 2,
                   border: '1px solid',
                   borderColor: 'divider',
-                  backgroundColor: '#F8FAFC',
+                  backgroundColor: DESIGN_TOKENS.colors.canvas,
                 }}
               >
                 <Typography variant="subtitle2" sx={{ mb: 0.5 }}>

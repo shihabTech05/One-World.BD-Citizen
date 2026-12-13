@@ -18,11 +18,16 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import type { AccountType } from '../../api/contracts/types';
 import { appConfig } from '../../app/configuration/env';
 import { getDefaultPortalHome } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
+import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
@@ -153,13 +158,14 @@ export function RegisterPage() {
       resendIdempotencyRef.current = null;
       setStep('VERIFY');
     } catch (err) {
+      reportClientDiagnostic('RegisterPage.handleRegister', err);
       if (err instanceof ApiClientError && err.shape.fieldErrors) {
         const localized = Object.fromEntries(
           Object.entries(err.shape.fieldErrors).map(([k, v]) => [k, resolveFieldMessage(v, dict)])
         );
         setFieldErrors(localized);
       }
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      setErrorMessage(formatUserFacingApiError(err, dict));
     } finally {
       setSubmitting(false);
     }
@@ -187,13 +193,14 @@ export function RegisterPage() {
       setAuthenticatedSession(session);
       navigate(getDefaultPortalHome(session.user), { replace: true });
     } catch (err) {
+      reportClientDiagnostic('RegisterPage.handleVerifyOtp', err);
       if (err instanceof ApiClientError && err.shape.fieldErrors) {
         const localized = Object.fromEntries(
           Object.entries(err.shape.fieldErrors).map(([k, v]) => [k, resolveFieldMessage(v, dict)])
         );
         setFieldErrors(localized);
       }
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      setErrorMessage(formatUserFacingApiError(err, dict));
     } finally {
       setSubmitting(false);
     }
@@ -218,7 +225,8 @@ export function RegisterPage() {
       setResendCooldown(res.cooldownSeconds || 30);
       setResentNotice(true);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('RegisterPage.handleResendOtp', err);
+      setErrorMessage(formatUserFacingApiError(err, dict));
     } finally {
       setSubmitting(false);
     }
@@ -228,6 +236,9 @@ export function RegisterPage() {
     <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
       <Card variant="outlined">
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Box sx={{ mb: 2.5 }}>
+            <BrandIdentity variant="auth" />
+          </Box>
           {apiMisconfigured && (
             <Alert severity="error" sx={{ mb: 2.5 }}>
               <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>

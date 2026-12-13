@@ -46,22 +46,22 @@ const TONE_STYLES: Record<StatusTone, { color: string; bg: string; border: strin
   success: {
     color: DESIGN_TOKENS.colors.statusSuccess,
     bg: DESIGN_TOKENS.colors.statusSuccessBg,
-    border: '#BBF7D0',
+    border: DESIGN_TOKENS.colors.statusSuccessBorder,
   },
   warning: {
     color: DESIGN_TOKENS.colors.statusWarning,
     bg: DESIGN_TOKENS.colors.statusWarningBg,
-    border: '#FDE68A',
+    border: DESIGN_TOKENS.colors.statusWarningBorder,
   },
   error: {
     color: DESIGN_TOKENS.colors.statusError,
     bg: DESIGN_TOKENS.colors.statusErrorBg,
-    border: '#FECACA',
+    border: DESIGN_TOKENS.colors.statusErrorBorder,
   },
   info: {
     color: DESIGN_TOKENS.colors.statusInfo,
     bg: DESIGN_TOKENS.colors.statusInfoBg,
-    border: '#BFDBFE',
+    border: DESIGN_TOKENS.colors.statusInfoBorder,
   },
   neutral: {
     color: DESIGN_TOKENS.colors.statusNeutral,

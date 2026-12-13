@@ -2,20 +2,21 @@
 
 @layer base {
   :root {
-    --ow-canvas: #f8fafc;
+    --ow-canvas: #f5f7fa;
     --ow-surface: #ffffff;
     --ow-ink: #0f172a;
     --ow-muted: #475569;
-    --ow-border: #e2e8f0;
-    --ow-emerald: #0b6e4f;
-    --ow-emerald-dark: #07533b;
-    --ow-cobalt: #1d4ed8;
+    --ow-border: #dce2e9;
+    --ow-primary: #0d3f77;
+    --ow-primary-hover: #092d56;
+    --ow-primary-selected: #e7eef6;
   }
 
   html {
     scroll-behavior: smooth;
     background-color: var(--ow-canvas);
     color: var(--ow-ink);
+    font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -26,9 +27,15 @@
     overflow-x: hidden;
   }
 
-  [lang="bn"] {
-    font-family: "Noto Sans Bengali", "Public Sans", sans-serif;
+  [lang="bn"],
+  [lang="bn-BD"] {
+    font-family: "Noto Sans Bengali", "Poppins", sans-serif;
     line-height: 1.72;
+  }
+
+  [lang="sr"],
+  [lang="sr-Cyrl-RS"] {
+    font-family: "Noto Sans", "Poppins", sans-serif;
   }
 
   .tabular-nums {

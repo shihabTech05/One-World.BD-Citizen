@@ -31,7 +31,7 @@ export class ApiClientError extends Error {
   }
 }
 
-export interface RequestOptions<TBody = unknown> {
+export interface RequestOptions<TBody = unknown, TResponse = unknown> {
   readonly contract: ApiOperationContract;
   readonly pathParams?: Record<string, string>;
   readonly query?: Record<string, string | undefined>;
@@ -43,6 +43,8 @@ export interface RequestOptions<TBody = unknown> {
   readonly suppressSessionInvalidation?: boolean;
   /** Optional explicit base URL override (primarily for contract tests against public validation endpoints). */
   readonly baseUrlOverride?: string;
+  /** Optional runtime schema validator executed against the unwrapped 2xx response payload. */
+  readonly responseValidator?: (raw: unknown, operationId: string) => TResponse;
 }
 
 export function resolveEndpointPath(
@@ -86,6 +88,7 @@ const KNOWN_ERROR_CODES = new Set<ApiErrorCode>([
   'VALIDATION_ERROR',
   'STATE_TRANSITION_DENIED',
   'UNAVAILABLE',
+  'UNEXPECTED_RESPONSE',
   'BACKEND_UNCONFIGURED',
   'NETWORK_ERROR',
 ]);
@@ -354,7 +357,7 @@ async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
 
 async function performSingleHttpFetch<TResponse, TBody>(
   url: string,
-  options: RequestOptions<TBody>,
+  options: RequestOptions<TBody, TResponse>,
   headers: Record<string, string>,
   credentialsMode: RequestCredentials
 ): Promise<TResponse> {
@@ -412,10 +415,28 @@ async function performSingleHttpFetch<TResponse, TBody>(
 
       const rawText = await response.text();
       if (!rawText.trim()) {
+        if (options.responseValidator) {
+          return options.responseValidator(undefined, options.contract.operationId);
+        }
         return undefined as TResponse;
       }
-      const parsedBody = JSON.parse(rawText);
-      return unwrapApiResponseEnvelope<TResponse>(parsedBody);
+      let parsedBody: unknown;
+      try {
+        parsedBody = JSON.parse(rawText);
+      } catch {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Response payload is not valid JSON.',
+          operationId: options.contract.operationId,
+          statusCode: response.status,
+          retryable: false,
+        });
+      }
+      const unwrapped = unwrapApiResponseEnvelope<unknown>(parsedBody);
+      if (options.responseValidator) {
+        return options.responseValidator(unwrapped, options.contract.operationId);
+      }
+      return unwrapped as TResponse;
     } catch (error) {
       if (isAbortError(error)) {
         throw error;
@@ -446,7 +467,7 @@ async function performSingleHttpFetch<TResponse, TBody>(
 }
 
 export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
-  options: RequestOptions<TBody>
+  options: RequestOptions<TBody, TResponse>
 ): Promise<TResponse> {
   const targetBaseUrl = (options.baseUrlOverride ?? appConfig.apiBaseUrl).trim().replace(/\/+$/, '');
   if (!targetBaseUrl) {

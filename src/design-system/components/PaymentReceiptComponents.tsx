@@ -15,6 +15,7 @@ import type { CitizenApplication, PaymentOrder } from '../../api/contracts/types
 import { useLocalization } from '../../localization/i18n';
 import { formatCurrencyBdt, formatDateTime } from '../../utilities/format';
 import { DESIGN_TOKENS } from '../tokens/tokens';
+import { BrandIdentity } from './BrandIdentity';
 import { StatusChip } from './StatusChip';
 
 export function PaymentSummaryCard({
@@ -125,10 +126,13 @@ export function ReceiptViewer({
   return (
     <Card variant="outlined">
       <CardContent sx={{ p: 3 }}>
+        <Box sx={{ pb: 2, mb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+          <BrandIdentity variant="document" />
+        </Box>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           spacing={1.5}
-          sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between",  mb: 2.5 }}
+          sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between', mb: 2.5 }}
         >
           <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
             <ReceiptLongOutlinedIcon color="primary" />

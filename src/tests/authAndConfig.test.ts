@@ -34,6 +34,7 @@ import {
 } from '../app/configuration/sessionRules';
 import { en } from '../localization/en';
 import { bn } from '../localization/bn';
+import { sr } from '../localization/sr';
 
 test('CIT-01: Centralized operation registry has all 36 unique reconciled operations and individual handoff records', () => {
   const entries = Object.values(CITIZEN_API_OPERATIONS);
@@ -166,8 +167,27 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, m
   assert.equal(sanitizeInternalRedirect('javascript:alert(1)', '/portal'), '/portal');
   assert.equal(sanitizeInternalRedirect('/portal/applications/app-1', '/portal'), '/portal/applications/app-1');
 
-  const indUser = { accountType: 'INDIVIDUAL' as const };
-  const compUser = { accountType: 'COMPANY' as const };
+  const indUser = {
+    accountType: 'INDIVIDUAL' as const,
+    permissions: [
+      'CITIZEN_PORTAL_ACCESS',
+      'MANAGE_INDIVIDUAL_APPLICATIONS',
+      'SIMULATE_PAYMENT',
+      'VIEW_VERIFICATION_REPORTS',
+      'RESPOND_EVIDENCE',
+    ] as const,
+  };
+  const compUser = {
+    accountType: 'COMPANY' as const,
+    permissions: [
+      'CITIZEN_PORTAL_ACCESS',
+      'MANAGE_COMPANY_ROSTER',
+      'SUBMIT_ROSTER_APPLICATIONS',
+      'SIMULATE_PAYMENT',
+      'VIEW_VERIFICATION_REPORTS',
+      'RESPOND_EVIDENCE',
+    ] as const,
+  };
   assert.equal(isPortalPathAllowedForUser(indUser, '/portal/company/roster'), false);
   assert.equal(isPortalPathAllowedForUser(compUser, '/portal/individual'), false);
   assert.equal(
@@ -177,6 +197,11 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, m
   assert.equal(resolvePostAuthDestination(indUser, '/portal/company/roster'), '/portal/individual');
   assert.equal(resolvePostAuthDestination(compUser, '/portal/individual'), '/portal/company');
 
+  // Fail-closed: user without backend-supplied permissions must be denied
+  const noPermUser = { accountType: 'INDIVIDUAL' as const, permissions: [] as const };
+  assert.equal(hasAccountPermission(noPermUser, 'CITIZEN_PORTAL_ACCESS'), false);
+  assert.equal(hasAccountPermission({ accountType: 'COMPANY' as const }, 'MANAGE_COMPANY_ROSTER'), false);
+
   assert.equal(isSessionExpired(new Date(Date.now() + 60_000).toISOString()), false);
   assert.equal(isSessionExpired(new Date(Date.now() - 1000).toISOString()), true);
   assert.equal(isSessionExpired('invalid-date'), true);
@@ -185,13 +210,28 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, m
     id: 'sb-user-comp-1',
     email: 'rep@dhakatalent.example',
     email_confirmed_at: '2026-12-12T00:00:00Z',
-    app_metadata: { account_type: 'COMPANY', company_id: 'comp-99' },
+    app_metadata: {
+      account_type: 'COMPANY',
+      company_id: 'comp-99',
+      permissions: ['CITIZEN_PORTAL_ACCESS', 'MANAGE_COMPANY_ROSTER'],
+    },
     user_metadata: { fullNameEn: 'Farhana Akter', companyName: 'Dhaka Talent Global' },
   });
   assert.equal(mappedCompany.accountType, 'COMPANY');
   assert.equal(mappedCompany.companyId, 'comp-99');
   assert.equal(mappedCompany.accountActivated, true);
   assert.equal(hasAccountPermission(mappedCompany, 'MANAGE_COMPANY_ROSTER'), true);
+
+  // Without backend-signed app_metadata.permissions, mapped profile must have empty permissions (fail-closed)
+  const unpermissionedCompany = mapSupabaseUserToCitizenProfile({
+    id: 'sb-user-comp-2',
+    email: 'ungranted@dhakatalent.example',
+    email_confirmed_at: '2026-12-12T00:00:00Z',
+    app_metadata: { account_type: 'COMPANY', company_id: 'comp-99' },
+    user_metadata: { fullNameEn: 'Unassigned User' },
+  });
+  assert.deepEqual(unpermissionedCompany.permissions, []);
+  assert.equal(hasAccountPermission(unpermissionedCompany, 'CITIZEN_PORTAL_ACCESS'), false);
 
   const networkErr = new ApiClientError({
     code: 'NETWORK_ERROR',
@@ -520,22 +560,32 @@ test('CIT-03, CIT-04, CIT-05: Sandbox login by email/phone/clientRef, expiry, re
   devSandboxServer.reset();
 });
 
-test('EN and BN translation dictionaries maintain identical key parity', () => {
-  function collectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
-    const keys: string[] = [];
+test('EN, BN, and SR translation dictionaries maintain 100% key parity with non-empty strings', () => {
+  function collectLeaves(obj: Record<string, unknown>, prefix = ''): Map<string, string> {
+    const entries = new Map<string, string>();
     for (const [k, v] of Object.entries(obj)) {
       const next = prefix ? `${prefix}.${k}` : k;
       if (v && typeof v === 'object' && !Array.isArray(v)) {
-        keys.push(...collectKeys(v as Record<string, unknown>, next));
+        for (const [ck, cv] of collectLeaves(v as Record<string, unknown>, next)) {
+          entries.set(ck, cv);
+        }
       } else {
-        keys.push(next);
+        entries.set(next, String(v ?? ''));
       }
     }
-    return keys.sort();
+    return entries;
   }
 
-  assert.deepEqual(
-    collectKeys(en as unknown as Record<string, unknown>),
-    collectKeys(bn as unknown as Record<string, unknown>)
-  );
+  const enLeaves = collectLeaves(en as unknown as Record<string, unknown>);
+  const bnLeaves = collectLeaves(bn as unknown as Record<string, unknown>);
+  const srLeaves = collectLeaves(sr as unknown as Record<string, unknown>);
+
+  assert.deepEqual(Array.from(enLeaves.keys()).sort(), Array.from(bnLeaves.keys()).sort());
+  assert.deepEqual(Array.from(enLeaves.keys()).sort(), Array.from(srLeaves.keys()).sort());
+
+  for (const [key, value] of enLeaves) {
+    assert.ok(value.trim().length > 0, `Empty EN translation key: ${key}`);
+    assert.ok((bnLeaves.get(key) ?? '').trim().length > 0, `Empty BN translation key: ${key}`);
+    assert.ok((srLeaves.get(key) ?? '').trim().length > 0, `Empty SR translation key: ${key}`);
+  }
 });

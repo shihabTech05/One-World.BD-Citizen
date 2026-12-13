@@ -15,30 +15,34 @@ import {
   Toolbar,
   Typography,
 } from '@mui/material';
-import { Menu as MenuIcon } from '@mui/icons-material';
-import { DashboardOutlined as DashboardOutlinedIcon } from '@mui/icons-material';
-import { DescriptionOutlined as DescriptionOutlinedIcon } from '@mui/icons-material';
-import { AddCircleOutlined as AddCircleOutlineIcon } from '@mui/icons-material';
-import { GroupsOutlined as GroupsOutlinedIcon } from '@mui/icons-material';
-import { VerifiedUserOutlined as VerifiedUserOutlinedIcon } from '@mui/icons-material';
-import { NotificationsNoneOutlined as NotificationsNoneOutlinedIcon } from '@mui/icons-material';
-import { ManageAccountsOutlined as ManageAccountsOutlinedIcon } from '@mui/icons-material';
-import { VolunteerActivismOutlined as VolunteerActivismOutlinedIcon } from '@mui/icons-material';
-import { LogoutOutlined as LogoutOutlinedIcon } from '@mui/icons-material';
-import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  AddCircleOutlined as AddCircleOutlineIcon,
+  DashboardOutlined as DashboardOutlinedIcon,
+  DescriptionOutlined as DescriptionOutlinedIcon,
+  GroupsOutlined as GroupsOutlinedIcon,
+  LogoutOutlined as LogoutOutlinedIcon,
+  ManageAccountsOutlined as ManageAccountsOutlinedIcon,
+  Menu as MenuIcon,
+  NotificationsNoneOutlined as NotificationsNoneOutlinedIcon,
+  VerifiedUserOutlined as VerifiedUserOutlinedIcon,
+  VolunteerActivismOutlined as VolunteerActivismOutlinedIcon,
+} from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '../providers/AuthProvider';
-import { useLocalization } from '../../localization/i18n';
-import { citizenApi } from '../../api/endpoints/citizenApi';
-import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
-import { hasAccountPermission } from '../configuration/sessionRules';
+import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { CitizenPermission } from '../../api/contracts/types';
+import { citizenApi } from '../../api/endpoints/citizenApi';
+import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import { LanguageSelector } from '../../design-system/components/LanguageSelector';
+import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
+import { useLocalization } from '../../localization/i18n';
+import { hasAccountPermission } from '../configuration/sessionRules';
+import { useAuth } from '../providers/AuthProvider';
 
 const SIDEBAR_WIDTH = DESIGN_TOKENS.spacing.sidebarWidth;
 
 export function PortalLayout() {
   const { user, accessToken, signOut } = useAuth();
-  const { dict, language, toggleLanguage } = useLocalization();
+  const { dict, language } = useLocalization();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -82,34 +86,33 @@ export function PortalLayout() {
 
   const handleSignOut = async () => {
     setMobileOpen(false);
-    await signOut();
-    navigate('/auth/login', { replace: true, state: null });
+    const result = await signOut();
+    navigate(result.serverRevoked ? '/auth/login' : '/auth/login?logout=partial', {
+      replace: true,
+      state: null,
+    });
   };
 
   const sidebarContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Box sx={{ px: 2.5, py: 2.25, borderBottom: '1px solid', borderColor: 'divider' }}>
-        <Typography
-          component={RouterLink}
+      <Box sx={{ px: 2, py: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <BrandIdentity
+          variant="sidebar"
           to="/"
-          sx={{
-            fontFamily: DESIGN_TOKENS.typography.displayFont,
-            fontWeight: 800,
-            fontSize: '1.1rem',
-            color: DESIGN_TOKENS.colors.brandPrimary,
-            textDecoration: 'none',
-            display: 'block',
-          }}
-        >
-          {dict.brand.name}
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
-          {isCompany ? dict.common.accountTypeCompany : dict.common.accountTypeIndividual}
-        </Typography>
+          subtitle={isCompany ? dict.common.accountTypeCompany : dict.common.accountTypeIndividual}
+        />
       </Box>
 
       {user && (
-        <Box sx={{ px: 2.5, py: 2, borderBottom: '1px solid', borderColor: 'divider', backgroundColor: '#F8FAFC' }}>
+        <Box
+          sx={{
+            px: 2.5,
+            py: 2,
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+            backgroundColor: DESIGN_TOKENS.colors.canvas,
+          }}
+        >
           <Typography variant="subtitle2" noWrap>
             {language === 'bn' ? user.fullNameBn : user.fullNameEn}
           </Typography>
@@ -137,10 +140,10 @@ export function PortalLayout() {
                 borderRadius: 1.5,
                 mb: 0.5,
                 '&.Mui-selected': {
-                  backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
-                  color: DESIGN_TOKENS.colors.brandPrimaryDark,
+                  backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
+                  color: DESIGN_TOKENS.colors.brandPrimary,
                   '& .MuiListItemIcon-root': {
-                    color: DESIGN_TOKENS.colors.brandPrimaryDark,
+                    color: DESIGN_TOKENS.colors.brandPrimary,
                   },
                 },
               }}
@@ -191,7 +194,7 @@ export function PortalLayout() {
       {/* Desktop persistent sidebar */}
       <Box
         component="nav"
-        aria-label="Citizen portal navigation"
+        aria-label={dict.nav.portalNavLabel}
         sx={{
           width: { lg: SIDEBAR_WIDTH },
           flexShrink: { lg: 0 },
@@ -239,30 +242,25 @@ export function PortalLayout() {
             borderColor: 'divider',
           }}
         >
-          <Toolbar sx={{ minHeight: { xs: 56, md: 60 }, justifyContent: 'space-between', px: { xs: 2, md: 3.5 } }}>
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: "center",  minWidth: 0 }}>
+          <Toolbar sx={{ minHeight: { xs: 58, md: 64 }, justifyContent: 'space-between', px: { xs: 1.5, md: 3.5 }, gap: 1 }}>
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
               <IconButton
                 onClick={() => setMobileOpen(true)}
-                aria-label="Open portal navigation"
+                aria-label={dict.nav.openPortalNavLabel}
                 sx={{ display: { xs: 'inline-flex', lg: 'none' } }}
               >
                 <MenuIcon />
               </IconButton>
-              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700 }}>
+              <Box sx={{ display: { xs: 'inline-flex', lg: 'none' }, minWidth: 0 }}>
+                <BrandIdentity variant="header" to="/" />
+              </Box>
+              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, display: { xs: 'none', lg: 'block' } }}>
                 {dict.nav.portal}
               </Typography>
             </Stack>
 
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: "center",  flexShrink: 0 }}>
-              <Button
-                variant="text"
-                size="small"
-                onClick={toggleLanguage}
-                aria-label={language === 'en' ? 'Switch language to Bengali' : 'Switch language to English'}
-                sx={{ color: DESIGN_TOKENS.colors.brandPrimary, fontWeight: 700 }}
-              >
-                {language === 'en' ? 'বাংলা' : 'EN'}
-              </Button>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+              <LanguageSelector variant="compact" />
               <IconButton
                 component={RouterLink}
                 to="/portal/notifications"

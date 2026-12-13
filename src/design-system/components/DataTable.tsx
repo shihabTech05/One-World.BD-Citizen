@@ -172,11 +172,11 @@ export function DataTable<T>({
         </Stack>
       ) : (
         <TableContainer>
-          <Table size="medium">
+          <Table size="small">
             <TableHead>
               <TableRow>
                 {columns.map((col) => (
-                  <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.5, py: 1.5 }}>
+                  <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.25, py: 1.25 }}>
                     {col.label}
                   </TableCell>
                 ))}
@@ -186,7 +186,7 @@ export function DataTable<T>({
               {pagedRows.map((row) => (
                 <TableRow key={rowKey(row)} hover>
                   {columns.map((col) => (
-                    <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.5, py: 1.5 }}>
+                    <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.25, py: 1.25 }}>
                       {col.render(row)}
                     </TableCell>
                   ))}

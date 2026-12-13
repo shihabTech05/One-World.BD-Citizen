@@ -115,13 +115,13 @@ export function PublicHomePage() {
                   overflow: 'hidden',
                   border: '1px solid',
                   borderColor: 'divider',
-                  backgroundColor: '#E2E8F0',
+                  backgroundColor: DESIGN_TOKENS.colors.border,
                 }}
               >
                 <Box
                   component="img"
                   src={BRAND_ASSETS.heroCorridor}
-                  alt="One World.BD modern documentation and verification service lounge"
+                  alt={dict.publicHome.heroImageAlt}
                   referrerPolicy="no-referrer"
                   sx={{
                     width: '100%',
@@ -193,13 +193,13 @@ export function PublicHomePage() {
                   overflow: 'hidden',
                   border: '1px solid',
                   borderColor: 'divider',
-                  backgroundColor: '#E2E8F0',
+                  backgroundColor: DESIGN_TOKENS.colors.border,
                 }}
               >
                 <Box
                   component="img"
                   src={BRAND_ASSETS.officeCoordination}
-                  alt="Consultation and verification coordination workspace"
+                  alt={dict.publicHome.officeImageAlt}
                   referrerPolicy="no-referrer"
                   sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                 />
@@ -291,13 +291,13 @@ export function PublicHomePage() {
                 border: '1px solid',
                 borderColor: 'divider',
                 aspectRatio: '16 / 9',
-                backgroundColor: '#E2E8F0',
+                backgroundColor: DESIGN_TOKENS.colors.border,
               }}
             >
               <Box
                 component="img"
                 src={BRAND_ASSETS.wellbeingBanner}
-                alt="Applicant reviewing cross-border employment and travel documents"
+                alt={dict.publicHome.wellbeingImageAlt}
                 referrerPolicy="no-referrer"
                 sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               />

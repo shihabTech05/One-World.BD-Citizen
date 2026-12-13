@@ -121,6 +121,8 @@ function RequireAuth({
     isRestoringSession,
     retrySessionRestore,
     sessionInvalidationReason,
+    logoutRevocationFailed,
+    explicitlySignedOut,
     user,
   } = useAuth();
   const location = useLocation();
@@ -134,6 +136,14 @@ function RequireAuth({
   }
 
   if (!isAuthenticated || !user) {
+    if (explicitlySignedOut) {
+      return (
+        <Navigate
+          to={logoutRevocationFailed ? '/auth/login?logout=partial' : '/auth/login'}
+          replace
+        />
+      );
+    }
     const requested = sanitizeInternalRedirect(
       `${location.pathname}${location.search}`,
       '/portal'

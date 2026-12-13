@@ -1,27 +1,35 @@
 import { createTheme } from '@mui/material/styles';
+import type { LanguageCode } from '../../api/contracts/types';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 
-export function createCitizenTheme(language: 'en' | 'bn') {
+export function resolveFontFamilyForLanguage(language: LanguageCode): string {
+  switch (language) {
+    case 'bn':
+      return DESIGN_TOKENS.typography.bengaliFont;
+    case 'sr':
+      return DESIGN_TOKENS.typography.serbianFont;
+    default:
+      return DESIGN_TOKENS.typography.englishFont;
+  }
+}
+
+export function createCitizenTheme(language: LanguageCode) {
   const isBengali = language === 'bn';
-  const displayFont = isBengali
-    ? '"Noto Sans Bengali", "Plus Jakarta Sans", sans-serif'
-    : DESIGN_TOKENS.typography.displayFont;
-  const bodyFont = isBengali
-    ? '"Noto Sans Bengali", "Public Sans", sans-serif'
-    : DESIGN_TOKENS.typography.bodyFont;
+  const isSerbian = language === 'sr';
+  const activeFont = resolveFontFamilyForLanguage(language);
 
   return createTheme({
     palette: {
       mode: 'light',
       primary: {
         main: DESIGN_TOKENS.colors.brandPrimary,
-        dark: DESIGN_TOKENS.colors.brandPrimaryDark,
-        light: '#2D8A6B',
+        dark: DESIGN_TOKENS.colors.brandPrimaryHover,
+        light: '#2A63A3',
         contrastText: '#FFFFFF',
       },
       secondary: {
         main: DESIGN_TOKENS.colors.brandSecondary,
-        dark: '#142944',
+        dark: DESIGN_TOKENS.colors.brandPrimaryHover,
         light: '#335884',
         contrastText: '#FFFFFF',
       },
@@ -34,6 +42,10 @@ export function createCitizenTheme(language: 'en' | 'bn') {
         secondary: DESIGN_TOKENS.colors.inkSecondary,
       },
       divider: DESIGN_TOKENS.colors.border,
+      action: {
+        selected: DESIGN_TOKENS.colors.brandPrimarySelected,
+        hover: DESIGN_TOKENS.colors.surfaceSubtle,
+      },
       success: {
         main: DESIGN_TOKENS.colors.statusSuccess,
       },
@@ -51,71 +63,71 @@ export function createCitizenTheme(language: 'en' | 'bn') {
       borderRadius: DESIGN_TOKENS.radius.md,
     },
     typography: {
-      fontFamily: bodyFont,
+      fontFamily: activeFont,
       h1: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 700,
-        letterSpacing: isBengali ? '0em' : '-0.025em',
-        lineHeight: isBengali ? 1.32 : 1.14,
+        letterSpacing: isBengali || isSerbian ? '0em' : '-0.02em',
+        lineHeight: isBengali ? 1.32 : 1.16,
       },
       h2: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 700,
-        letterSpacing: isBengali ? '0em' : '-0.02em',
-        lineHeight: isBengali ? 1.35 : 1.2,
+        letterSpacing: isBengali || isSerbian ? '0em' : '-0.015em',
+        lineHeight: isBengali ? 1.35 : 1.22,
       },
       h3: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 600,
-        letterSpacing: isBengali ? '0em' : '-0.015em',
-        lineHeight: isBengali ? 1.4 : 1.25,
+        letterSpacing: isBengali || isSerbian ? '0em' : '-0.01em',
+        lineHeight: isBengali ? 1.4 : 1.26,
       },
       h4: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 600,
         lineHeight: isBengali ? 1.42 : 1.3,
       },
       h5: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 600,
         lineHeight: isBengali ? 1.45 : 1.35,
       },
       h6: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 600,
         lineHeight: isBengali ? 1.45 : 1.4,
       },
       subtitle1: {
-        fontFamily: bodyFont,
+        fontFamily: activeFont,
         fontWeight: 600,
         lineHeight: isBengali ? 1.65 : 1.5,
       },
       subtitle2: {
-        fontFamily: bodyFont,
+        fontFamily: activeFont,
         fontWeight: 600,
         fontSize: '0.875rem',
         lineHeight: isBengali ? 1.6 : 1.45,
       },
       body1: {
-        fontFamily: bodyFont,
+        fontFamily: activeFont,
         fontSize: '0.96875rem',
         lineHeight: isBengali ? 1.72 : 1.6,
       },
       body2: {
-        fontFamily: bodyFont,
+        fontFamily: activeFont,
         fontSize: '0.875rem',
         lineHeight: isBengali ? 1.68 : 1.55,
       },
       button: {
-        fontFamily: displayFont,
+        fontFamily: activeFont,
         fontWeight: 600,
         textTransform: 'none',
         letterSpacing: '0em',
       },
       caption: {
-        fontFamily: bodyFont,
+        fontFamily: activeFont,
         fontSize: '0.78rem',
-        lineHeight: isBengali ? 1.55 : 1.4,
+        lineHeight: isBengali ? 1.55 : 1.42,
       },
     },
     components: {
@@ -124,6 +136,7 @@ export function createCitizenTheme(language: 'en' | 'bn') {
           body: {
             backgroundColor: DESIGN_TOKENS.colors.canvas,
             color: DESIGN_TOKENS.colors.inkPrimary,
+            fontFamily: activeFont,
           },
         },
       },
@@ -135,8 +148,8 @@ export function createCitizenTheme(language: 'en' | 'bn') {
           root: {
             borderRadius: DESIGN_TOKENS.radius.md,
             minHeight: 40,
-            paddingLeft: 18,
-            paddingRight: 18,
+            paddingLeft: 16,
+            paddingRight: 16,
             whiteSpace: 'nowrap',
             flexShrink: 0,
             transition: 'background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, color 150ms ease',
@@ -145,21 +158,29 @@ export function createCitizenTheme(language: 'en' | 'bn') {
               outlineOffset: 2,
             },
           },
+          contained: {
+            '&.MuiButton-containedPrimary': {
+              backgroundColor: DESIGN_TOKENS.colors.brandPrimary,
+              '&:hover': {
+                backgroundColor: DESIGN_TOKENS.colors.brandPrimaryHover,
+              },
+            },
+          },
           sizeLarge: {
-            minHeight: 46,
+            minHeight: 48,
             paddingLeft: 24,
             paddingRight: 24,
           },
           sizeSmall: {
-            minHeight: 34,
+            minHeight: 36,
             paddingLeft: 12,
             paddingRight: 12,
           },
           outlined: {
             borderColor: DESIGN_TOKENS.colors.borderStrong,
             '&:hover': {
-              borderColor: DESIGN_TOKENS.colors.inkPrimary,
-              backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
+              borderColor: DESIGN_TOKENS.colors.brandPrimary,
+              backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
             },
           },
         },
@@ -247,8 +268,8 @@ export function createCitizenTheme(language: 'en' | 'bn') {
               fontWeight: 600,
               color: DESIGN_TOKENS.colors.inkSecondary,
               fontSize: '0.8125rem',
+              lineHeight: 1.35,
               borderBottom: `1px solid ${DESIGN_TOKENS.colors.border}`,
-              whiteSpace: 'nowrap',
             },
           },
         },

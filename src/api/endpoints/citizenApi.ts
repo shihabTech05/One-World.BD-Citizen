@@ -7,6 +7,17 @@ import {
 } from '../client/httpClient';
 import { managedAuthClient } from '../client/managedAuthClient';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
+import {
+  validateAuthClaimRecoveryResponse,
+  validateAuthRecoveryConfirmResponse,
+  validateAuthRecoveryRequestResponse,
+  validateAuthRegisterResponse,
+  validateAuthResendVerificationResponse,
+  validateAuthSession,
+  validateAuthUserProfile,
+  validateClaimActivationResponse,
+  validateDashboardSummary,
+} from '../contracts/runtimeValidators';
 import type {
   AccountType,
   ApplicationFormData,
@@ -214,6 +225,7 @@ export const citizenApi = {
         ...(identifier.includes('@') ? { email: identifier } : {}),
         password: payload.password,
       },
+      responseValidator: validateAuthSession,
     });
   },
 
@@ -244,6 +256,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_REGISTER,
       body: payload,
       idempotencyKey,
+      responseValidator: validateAuthRegisterResponse,
     });
   },
 
@@ -262,6 +275,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT,
       body: payload,
+      responseValidator: validateAuthSession,
     });
   },
 
@@ -282,6 +296,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_RESEND_VERIFICATION,
       body: payload,
       idempotencyKey,
+      responseValidator: validateAuthResendVerificationResponse,
     });
   },
 
@@ -302,6 +317,7 @@ export const citizenApi = {
         identifier,
         ...(identifier.includes('@') ? { email: identifier } : {}),
       },
+      responseValidator: validateAuthRecoveryRequestResponse,
     });
   },
 
@@ -327,6 +343,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_CONFIRM_RECOVERY,
       body: payload,
       idempotencyKey,
+      responseValidator: validateAuthRecoveryConfirmResponse,
     });
   },
 
@@ -353,6 +370,7 @@ export const citizenApi = {
         accessToken,
         signal,
         suppressSessionInvalidation: true,
+        responseValidator: validateAuthSession,
       });
     } catch (error) {
       if (
@@ -387,6 +405,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
       accessToken,
       suppressSessionInvalidation: true,
+      responseValidator: validateAuthSession,
     });
   },
 
@@ -406,6 +425,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
       body: payload,
       idempotencyKey,
+      responseValidator: validateClaimActivationResponse,
     });
   },
 
@@ -423,6 +443,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
       body: payload,
       idempotencyKey,
+      responseValidator: validateAuthClaimRecoveryResponse,
     });
   },
 
@@ -458,6 +479,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.DASHBOARD_GET_SUMMARY,
       accessToken,
       signal,
+      responseValidator: validateDashboardSummary,
     });
   },
 
@@ -944,6 +966,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
       accessToken,
       body: payload,
+      responseValidator: validateAuthUserProfile,
     });
   },
 };

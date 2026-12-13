@@ -39,34 +39,14 @@ export function getDefaultPortalHome(user: Pick<AuthUserProfile, 'accountType'>)
   return user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
 }
 
-const DEFAULT_PERMISSIONS_BY_TYPE: Record<AuthUserProfile['accountType'], readonly CitizenPermission[]> = {
-  INDIVIDUAL: [
-    'CITIZEN_PORTAL_ACCESS',
-    'MANAGE_INDIVIDUAL_APPLICATIONS',
-    'SIMULATE_PAYMENT',
-    'VIEW_VERIFICATION_REPORTS',
-    'RESPOND_EVIDENCE',
-  ],
-  COMPANY: [
-    'CITIZEN_PORTAL_ACCESS',
-    'MANAGE_COMPANY_ROSTER',
-    'SUBMIT_ROSTER_APPLICATIONS',
-    'SIMULATE_PAYMENT',
-    'VIEW_VERIFICATION_REPORTS',
-    'RESPOND_EVIDENCE',
-  ],
-};
-
 export function hasAccountPermission(
   user: Pick<AuthUserProfile, 'accountType' | 'permissions'> | null | undefined,
   permission: CitizenPermission
 ): boolean {
-  if (!user) return false;
-  const active =
-    user.permissions && user.permissions.length > 0
-      ? user.permissions
-      : DEFAULT_PERMISSIONS_BY_TYPE[user.accountType];
-  return active.includes(permission);
+  if (!user || !Array.isArray(user.permissions) || user.permissions.length === 0) {
+    return false;
+  }
+  return user.permissions.includes(permission);
 }
 
 export function isPortalPathAllowedForUser(

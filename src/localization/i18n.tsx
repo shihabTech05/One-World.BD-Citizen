@@ -1,12 +1,19 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo } from 'react';
+import { I18nextProvider, useTranslation } from 'react-i18next';
 import type { LanguageCode } from '../api/contracts/types';
-import { en, type TranslationDictionary } from './en';
-import { bn } from './bn';
-
-const LANG_PREF_KEY = 'owbd_ui_lang';
+import type { TranslationDictionary } from './en';
+import i18n, {
+  DICTIONARIES,
+  getBcp47Locale,
+  normalizeLanguageCode,
+  persistLanguage,
+  SUPPORTED_LANGUAGES,
+  syncDocumentLanguageAttribute,
+} from './i18next';
 
 interface LocalizationContextValue {
   readonly language: LanguageCode;
+  readonly bcp47Locale: 'en' | 'bn-BD' | 'sr-Cyrl-RS';
   readonly setLanguage: (lang: LanguageCode) => void;
   readonly toggleLanguage: () => void;
   readonly dict: TranslationDictionary;
@@ -15,59 +22,51 @@ interface LocalizationContextValue {
 
 const LocalizationContext = createContext<LocalizationContextValue | null>(null);
 
-function resolveNestedKey(obj: unknown, path: string): string {
-  const parts = path.split('.');
-  let cursor: unknown = obj;
-  for (const part of parts) {
-    if (cursor && typeof cursor === 'object' && part in (cursor as Record<string, unknown>)) {
-      cursor = (cursor as Record<string, unknown>)[part];
-    } else {
-      return path;
-    }
-  }
-  return typeof cursor === 'string' ? cursor : path;
-}
+function LocalizationBridge({ children }: { children: React.ReactNode }) {
+  const { t: i18nT, i18n: i18nInstance } = useTranslation();
+  const language = normalizeLanguageCode(i18nInstance.resolvedLanguage ?? i18nInstance.language);
+  const bcp47Locale = getBcp47Locale(language);
 
-export function LocalizationProvider({ children }: { children: React.ReactNode }) {
-  const [language, setLanguageState] = useState<LanguageCode>(() => {
-    try {
-      const saved = window.localStorage.getItem(LANG_PREF_KEY);
-      return saved === 'bn' ? 'bn' : 'en';
-    } catch {
-      return 'en';
-    }
-  });
-
-  const setLanguage = useCallback((lang: LanguageCode) => {
-    setLanguageState(lang);
-    try {
-      window.localStorage.setItem(LANG_PREF_KEY, lang);
-    } catch {
-      // Ignore storage restrictions
-    }
-  }, []);
+  const setLanguage = useCallback(
+    (nextLang: LanguageCode) => {
+      const normalized = normalizeLanguageCode(nextLang);
+      persistLanguage(normalized);
+      syncDocumentLanguageAttribute(normalized);
+      if (normalizeLanguageCode(i18nInstance.language) !== normalized) {
+        void i18nInstance.changeLanguage(normalized);
+      }
+    },
+    [i18nInstance]
+  );
 
   const toggleLanguage = useCallback(() => {
-    setLanguage(language === 'en' ? 'bn' : 'en');
+    const idx = SUPPORTED_LANGUAGES.findIndex((item) => item.code === language);
+    const next = SUPPORTED_LANGUAGES[(idx + 1) % SUPPORTED_LANGUAGES.length];
+    setLanguage(next.code);
   }, [language, setLanguage]);
 
   useEffect(() => {
-    document.documentElement.lang = language;
+    syncDocumentLanguageAttribute(language);
   }, [language]);
 
-  const dict = language === 'bn' ? bn : en;
+  const dict = DICTIONARIES[language];
 
-  const t = useCallback(
-    (path: string) => resolveNestedKey(dict, path),
-    [dict]
-  );
+  const t = useCallback((path: string) => String(i18nT(path)), [i18nT]);
 
   const value = useMemo<LocalizationContextValue>(
-    () => ({ language, setLanguage, toggleLanguage, dict, t }),
-    [language, setLanguage, toggleLanguage, dict, t]
+    () => ({ language, bcp47Locale, setLanguage, toggleLanguage, dict, t }),
+    [language, bcp47Locale, setLanguage, toggleLanguage, dict, t]
   );
 
   return <LocalizationContext.Provider value={value}>{children}</LocalizationContext.Provider>;
+}
+
+export function LocalizationProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <I18nextProvider i18n={i18n}>
+      <LocalizationBridge>{children}</LocalizationBridge>
+    </I18nextProvider>
+  );
 }
 
 export function useLocalization(): LocalizationContextValue {

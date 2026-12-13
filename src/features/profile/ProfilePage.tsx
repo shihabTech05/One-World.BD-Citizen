@@ -206,7 +206,8 @@ export function ProfilePage() {
                     onChange={(e) => setPreferredLanguage(e.target.value as LanguageCode)}
                   >
                     <MenuItem value="en">English</MenuItem>
-                    <MenuItem value="bn">বাংলা (Bengali)</MenuItem>
+                    <MenuItem value="bn">বাংলা</MenuItem>
+                    <MenuItem value="sr">Српски</MenuItem>
                   </TextField>
 
                   <Box>

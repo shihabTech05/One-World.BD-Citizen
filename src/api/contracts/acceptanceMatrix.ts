@@ -214,9 +214,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'All 36 Citizen operations (35 original + A18 claim recovery) reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, permissions, and live-verified /help (A61), /reference/options (A62), and /auth/v1/* (A73-A77) paths.',
+      'All 36 Citizen operations (35 original + A18 claim recovery) reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, permissions, live-verified /help (A61 EN/BN 200 OK; SR 422), /reference/options (A62 403 FORBIDDEN on acceptance v3), and /auth/v1/* (A73-A77) paths.',
     backendDependency:
-      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll; 34 non-public routes await production owbd-api release and A18 candidate mismatch fix.',
+      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll; /help?locale=SR returns 422 VALIDATION_FAILED; /reference/options returns 403 FORBIDDEN on acceptance v3; 34 non-public routes await production owbd-api release and A18 candidate mismatch fix.',
   },
   {
     requirementId: 'CIT-02',
@@ -224,9 +224,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'Live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN, 404 UNAVAILABLE) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED). Deduplication, AbortController, and CORS-safe headers verified.',
+      'Runtime schema/envelope validators (src/api/contracts/runtimeValidators.ts) replace unsafe response casts; live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED).',
     backendDependency:
-      'Authenticated write/read response DTOs await production owbd-api deployment and active managed Auth session.',
+      'Authenticated write/read response DTOs and SR locale content support await production owbd-api deployment and active managed Auth session.',
   },
   {
     requirementId: 'CIT-03',
@@ -234,9 +234,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Supabase Managed Auth adapter (A73/A74/A75/A77) + gateway fallback wired, staff-role isolation enforced, production sandbox fallback stripped via Vite define/tree-shaking, Individual/Company/ClientRef login & validation verified in unit and E2E browser tests.',
+      'Supabase Managed Auth adapter (A73/A74/A75/A77) enforces fail-closed JWT exp verification and backend-signed app_metadata.permissions (zero locally fabricated expiry or default permissions), staff-role isolation, production sandbox stripping, and localized user-facing error normalization.',
     backendDependency:
-      '0 active Citizen managed Auth users on kxnwyeqyutuedowmrjll (Rev13 ledger: user_banned / revoked fixtures) and no VITE_SUPABASE_ANON_KEY or production owbd-api A78 handoff.',
+      '0 active Citizen managed Auth users on kxnwyeqyutuedowmrjll (Rev13 ledger: user_banned / revoked fixtures), no VITE_SUPABASE_ANON_KEY, and no production owbd-api A78 projection handoff.',
   },
   {
     requirementId: 'CIT-04',
@@ -244,7 +244,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'In-memory token storage (zero localStorage/sessionStorage secrets), HttpOnly cookie restore, proactive pre-expiry refresh, expired/revoked interception, BroadcastChannel cross-tab logout, RedirectAuthenticated, and permission-scoped RequireAuth guards verified.',
+      'In-memory token storage (zero localStorage/sessionStorage secrets), fail-closed permission guards, HttpOnly cookie restore, proactive pre-expiry refresh, expired/revoked interception, explicit server-side logout revocation failure warning, and BroadcastChannel cross-tab logout verified.',
     backendDependency:
       'Live hosted session persistence and A77 grant-revocation E2E require active managed Auth credentials and deployed production owbd-api.',
   },
@@ -254,7 +254,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 claim notice recovery with idempotency keys & cooldown timers verified in unit and E2E browser tests.',
+      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 claim notice recovery with runtime validators, idempotency keys, and cooldown timers verified in unit and E2E browser tests.',
     backendDependency:
       'A18 has a confirmed contract mismatch in owbd-api-candidate v15; real recovery/activation token delivery requires production owbd-api and active managed Auth delivery.',
   },
@@ -264,7 +264,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode (omit for wildcard ACAO Supabase Edge Functions), zero sandbox code in production dist/, and live probe checks against kxnwyeqyutuedowmrjll verified.',
+      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode, zero sandbox code in production dist/, and strictly separated hosted diagnostic vs functional acceptance tests (404 on production owbd-api is never treated as passing functional acceptance).',
     backendDependency:
       'Production owbd-api Edge Function is not deployed (HTTP 404 NOT_FOUND); VITE_API_BASE_URL, VITE_SUPABASE_URL, and publishable VITE_SUPABASE_ANON_KEY must be supplied once production release is live.',
   },

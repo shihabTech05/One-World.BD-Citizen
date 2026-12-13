@@ -26,6 +26,7 @@ import type {
 import { useLocalization } from '../../localization/i18n';
 import { validateFileForSlot } from '../../utilities/validation';
 import { formatDateTime, formatFileSize, toLocaleDigits } from '../../utilities/format';
+import { DESIGN_TOKENS } from '../tokens/tokens';
 import { StatusChip } from './StatusChip';
 
 export function DocumentPreviewDialog({
@@ -60,7 +61,7 @@ export function DocumentPreviewDialog({
               borderRadius: 2,
               border: '1px solid',
               borderColor: 'divider',
-              backgroundColor: '#F8FAFC',
+              backgroundColor: DESIGN_TOKENS.colors.canvas,
               textAlign: 'center',
             }}
           >

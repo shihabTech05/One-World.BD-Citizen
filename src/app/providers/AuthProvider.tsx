@@ -12,10 +12,12 @@ import {
   subscribeToSessionInvalidation,
   type SessionInvalidationReason,
 } from '../../api/client/httpClient';
+import { reportClientDiagnostic } from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import type { AuthSession, AuthUserProfile } from '../../api/contracts/types';
 import { appConfig } from '../configuration/env';
 import {
+  hasAccountPermission,
   isAuthFailureError,
   isRecoverableNetworkError,
   isSessionExpired,
@@ -31,6 +33,10 @@ export type AuthStatus =
   | 'EXPIRED'
   | 'REVOKED';
 
+export interface SignOutResult {
+  readonly serverRevoked: boolean;
+}
+
 interface AuthContextValue {
   readonly session: AuthSession | null;
   readonly user: AuthUserProfile | null;
@@ -40,22 +46,32 @@ interface AuthContextValue {
   readonly isAuthenticated: boolean;
   readonly sessionInvalidationReason: SessionInvalidationReason | null;
   readonly sessionRestoreError: string | null;
+  readonly logoutRevocationFailed: boolean;
+  readonly explicitlySignedOut: boolean;
   readonly setAuthenticatedSession: (session: AuthSession) => void;
   readonly updateSessionUser: (user: AuthUserProfile) => void;
   readonly clearSessionInvalidationNotice: () => void;
+  readonly clearLogoutWarning: () => void;
   readonly retrySessionRestore: () => void;
-  readonly signOut: () => Promise<void>;
+  readonly signOut: () => Promise<SignOutResult>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function isValidAuthenticatedSession(candidate: AuthSession | null): candidate is AuthSession {
+  if (!candidate || !candidate.accessToken || !candidate.user) return false;
+  if (isSessionExpired(candidate.expiresAt)) return false;
+  if (!hasAccountPermission(candidate.user, 'CITIZEN_PORTAL_ACCESS')) return false;
+  return true;
+}
 
 /**
  * Managed authentication session state kept strictly in memory (never stores raw
  * passwords or bearer tokens in localStorage/sessionStorage).
  * Uses monotonic auth epochs + AbortController to prevent stale auth responses,
- * supports managed HttpOnly cookie restoration on refresh, recoverable network
- * failure retry, scheduled expiry monitoring, 401/revoked interception, and
- * full private query-cache clearance on logout or invalidation.
+ * validates backend-returned permissions and expiry strictly (fail-closed),
+ * explicitly reports server-side logout/revocation failures, and clears all private
+ * query caches on logout or invalidation.
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -64,6 +80,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sessionInvalidationReason, setSessionInvalidationReason] =
     useState<SessionInvalidationReason | null>(null);
   const [sessionRestoreError, setSessionRestoreError] = useState<string | null>(null);
+  const [logoutRevocationFailed, setLogoutRevocationFailed] = useState(false);
+  const [explicitlySignedOut, setExplicitlySignedOut] = useState(false);
 
   const authEpochRef = useRef(0);
   const restoreControllerRef = useRef<AbortController | null>(null);
@@ -159,7 +177,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (restored && !isSessionExpired(restored.expiresAt)) {
+      if (!restored) {
+        setSession(null);
+        setAuthStatus('UNAUTHENTICATED');
+        setSessionRestoreError(null);
+        return;
+      }
+
+      if (isValidAuthenticatedSession(restored)) {
         setSession(restored);
         setAuthStatus('AUTHENTICATED');
         setSessionInvalidationReason(null);
@@ -167,29 +192,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (restored && isSessionExpired(restored.expiresAt)) {
+      const candidateSession: AuthSession = restored;
+
+      if (isSessionExpired(candidateSession.expiresAt)) {
         if (!appConfig.useDevSandbox && appConfig.configurationStatus === 'CONFIGURED_REMOTE') {
           try {
             const refreshed = await citizenApi.refreshSession(
-              restored.accessToken,
-              restored.refreshToken
+              candidateSession.accessToken,
+              candidateSession.refreshToken
             );
             if (controller.signal.aborted || restoreEpoch !== authEpochRef.current) {
               return;
             }
-            if (!isSessionExpired(refreshed.expiresAt)) {
+            if (isValidAuthenticatedSession(refreshed)) {
               setSession(refreshed);
               setAuthStatus('AUTHENTICATED');
               setSessionInvalidationReason(null);
               setSessionRestoreError(null);
               return;
             }
-          } catch {
-            // Fall through to expired handling
+          } catch (refreshError) {
+            reportClientDiagnostic('Session refresh during restore failed', refreshError);
           }
         }
         if (restoreEpoch !== authEpochRef.current) return;
         handleSessionInvalidated('EXPIRED');
+        return;
+      }
+
+      // Reject malformed/unauthorized sessions cleanly without granting access
+      if (!hasAccountPermission(candidateSession.user, 'CITIZEN_PORTAL_ACCESS')) {
+        handleSessionInvalidated('REVOKED');
         return;
       }
 
@@ -213,14 +246,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (isRecoverableNetworkError(error)) {
+        reportClientDiagnostic('Recoverable session restore connectivity failure', error);
         setSession(null);
         setAuthStatus('RESTORE_FAILED');
-        setSessionRestoreError(
-          error instanceof Error ? error.message : 'Unable to reach Citizen authentication service.'
-        );
+        setSessionRestoreError('NETWORK_ERROR');
         return;
       }
 
+      reportClientDiagnostic('Session restore rejected', error);
       setSession(null);
       setAuthStatus('UNAUTHENTICATED');
       setSessionRestoreError(null);
@@ -254,13 +287,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             session.accessToken,
             session.refreshToken
           );
-          if (epochAtRefresh === authEpochRef.current && !isSessionExpired(refreshed.expiresAt)) {
+          if (epochAtRefresh === authEpochRef.current && isValidAuthenticatedSession(refreshed)) {
             setSession(refreshed);
             setAuthStatus('AUTHENTICATED');
             return;
           }
-        } catch {
-          // Fall through to expiration if refresh cannot complete
+        } catch (refreshErr) {
+          reportClientDiagnostic('Proactive session refresh failed', refreshErr);
         }
       }
       if (isSessionExpired(session.expiresAt)) {
@@ -307,6 +340,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setAuthenticatedSession = useCallback(
     (nextSession: AuthSession) => {
+      if (!isValidAuthenticatedSession(nextSession)) {
+        handleSessionInvalidated('REVOKED');
+        return;
+      }
       authEpochRef.current += 1;
       restoreControllerRef.current?.abort();
       restoreControllerRef.current = null;
@@ -318,8 +355,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthStatus('AUTHENTICATED');
       setSessionInvalidationReason(null);
       setSessionRestoreError(null);
+      setLogoutRevocationFailed(false);
+      setExplicitlySignedOut(false);
     },
-    [queryClient]
+    [handleSessionInvalidated, queryClient]
   );
 
   const updateSessionUser = useCallback((updatedUser: AuthUserProfile) => {
@@ -330,29 +369,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSessionInvalidationReason(null);
   }, []);
 
+  const clearLogoutWarning = useCallback(() => {
+    setLogoutRevocationFailed(false);
+  }, []);
+
   const retrySessionRestore = useCallback(() => {
     void executeSessionRestore();
   }, [executeSessionRestore]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (): Promise<SignOutResult> => {
     const token = session?.accessToken ?? null;
     authEpochRef.current += 1;
     restoreControllerRef.current?.abort();
     restoreControllerRef.current = null;
 
+    let serverRevoked = true;
     try {
       await queryClient.cancelQueries();
       await citizenApi.logout(token);
-    } catch {
-      // Always clear local session and cache even if remote logout request fails
+    } catch (error) {
+      serverRevoked = false;
+      reportClientDiagnostic('Server-side session revocation failed during sign-out', error);
     } finally {
       setSession(null);
       setAuthStatus('UNAUTHENTICATED');
       setSessionInvalidationReason(null);
       setSessionRestoreError(null);
+      setLogoutRevocationFailed(!serverRevoked);
+      setExplicitlySignedOut(true);
       queryClient.clear();
       broadcastAuthEvent('SIGNED_OUT');
     }
+
+    return { serverRevoked };
   }, [broadcastAuthEvent, queryClient, session]);
 
   const value = useMemo<AuthContextValue>(
@@ -362,14 +411,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       accessToken: session?.accessToken ?? null,
       authStatus,
       isRestoringSession: authStatus === 'RESTORING',
-      isAuthenticated: Boolean(
-        session?.accessToken && session.user && !isSessionExpired(session.expiresAt)
-      ),
+      isAuthenticated: isValidAuthenticatedSession(session),
       sessionInvalidationReason,
       sessionRestoreError,
+      logoutRevocationFailed,
+      explicitlySignedOut,
       setAuthenticatedSession,
       updateSessionUser,
       clearSessionInvalidationNotice,
+      clearLogoutWarning,
       retrySessionRestore,
       signOut,
     }),
@@ -378,9 +428,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authStatus,
       sessionInvalidationReason,
       sessionRestoreError,
+      logoutRevocationFailed,
+      explicitlySignedOut,
       setAuthenticatedSession,
       updateSessionUser,
       clearSessionInvalidationNotice,
+      clearLogoutWarning,
       retrySessionRestore,
       signOut,
     ]

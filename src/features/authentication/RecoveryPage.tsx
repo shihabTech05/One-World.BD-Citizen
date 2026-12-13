@@ -13,9 +13,14 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import { isValidLoginIdentifier } from '../../app/configuration/sessionRules';
+import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { SuccessState } from '../../design-system/components/FeedbackStates';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
@@ -125,6 +130,7 @@ export function RecoveryPage() {
     try {
       await requestChallenge(identifier.trim());
     } catch (err) {
+      reportClientDiagnostic('RecoveryPage.handleRequestSubmit', err);
       if (
         err instanceof ApiClientError &&
         (err.shape.code === 'NOT_FOUND' ||
@@ -133,7 +139,7 @@ export function RecoveryPage() {
       ) {
         setErrorMessage(dict.auth.recoveryNeutralError);
       } else {
-        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+        setErrorMessage(formatUserFacingApiError(err, dict));
       }
     } finally {
       setSubmitting(false);
@@ -146,6 +152,7 @@ export function RecoveryPage() {
     try {
       await requestChallenge(identifier.trim());
     } catch (err) {
+      reportClientDiagnostic('RecoveryPage.handleResendChallenge', err);
       if (
         err instanceof ApiClientError &&
         (err.shape.code === 'NOT_FOUND' ||
@@ -154,7 +161,7 @@ export function RecoveryPage() {
       ) {
         setErrorMessage(dict.auth.recoveryNeutralError);
       } else {
-        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+        setErrorMessage(formatUserFacingApiError(err, dict));
       }
     } finally {
       setSubmitting(false);
@@ -204,6 +211,7 @@ export function RecoveryPage() {
       confirmIdempotencyRef.current = null;
       setStep('COMPLETED');
     } catch (err) {
+      reportClientDiagnostic('RecoveryPage.handleConfirmSubmit', err);
       if (
         err instanceof ApiClientError &&
         (err.shape.code === 'NOT_FOUND' ||
@@ -212,7 +220,7 @@ export function RecoveryPage() {
       ) {
         setErrorMessage(dict.auth.recoveryNeutralError);
       } else {
-        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+        setErrorMessage(formatUserFacingApiError(err, dict));
       }
     } finally {
       setSubmitting(false);
@@ -223,6 +231,9 @@ export function RecoveryPage() {
     <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
       <Card variant="outlined">
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Box sx={{ mb: 2.5 }}>
+            <BrandIdentity variant="auth" />
+          </Box>
           <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
             {dict.auth.recoveryTitle}
           </Typography>

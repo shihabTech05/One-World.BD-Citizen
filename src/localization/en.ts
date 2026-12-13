@@ -5,6 +5,18 @@ export const en = {
     disclaimer:
       'One World.BD is an independent private documentation and verification coordination platform. It is not a government agency and does not issue visas, work permits, or official government decisions.',
     copyright: 'One World.BD Citizen Platform. All rights reserved.',
+    bangladeshEmblemAlt: 'National Emblem of Bangladesh',
+    serbiaEmblemAlt: 'Coat of Arms of the Republic of Serbia',
+    platformLogoLabel: 'One World.BD — Bangladesh and Serbia Citizen Platform',
+  },
+  language: {
+    selectorLabel: 'Select language',
+    en: 'English',
+    bn: 'বাংলা',
+    sr: 'Српски',
+    enCode: 'EN',
+    bnCode: 'বাংলা',
+    srCode: 'СР',
   },
   nav: {
     home: 'Overview',
@@ -24,6 +36,28 @@ export const en = {
     profile: 'Profile & Settings',
     signOut: 'Sign Out',
     portal: 'Citizen Portal',
+    primaryNavLabel: 'Primary navigation',
+    openMenuLabel: 'Open navigation menu',
+    portalNavLabel: 'Citizen portal navigation',
+    openPortalNavLabel: 'Open portal navigation',
+  },
+  errors: {
+    boundaryTitle: 'Application Recovery Required',
+    boundaryMessage:
+      'An unexpected interface issue interrupted this screen. Your submitted records remain safe. Reload the view or return to the overview.',
+    boundaryReload: 'Reload Screen',
+    boundaryReturnHome: 'Return to Overview',
+    networkUnavailable:
+      'Unable to reach the Citizen service right now. Check your internet connection and try again.',
+    unexpectedResponse:
+      'The service returned an unexpected response format. Please retry or contact support if the issue continues.',
+    unauthorizedAction: 'Your credentials or session could not be verified. Please sign in again.',
+    forbiddenAction: 'Your account does not have permission to perform this action.',
+    rateLimited: 'Too many requests were submitted. Please wait a moment before trying again.',
+    conflictRevision:
+      'This record was updated elsewhere. Reload the latest version before saving again.',
+    serverUnavailable:
+      'The Citizen service is temporarily unavailable. Please wait a moment and retry.',
   },
   common: {
     back: 'Back',
@@ -50,7 +84,7 @@ export const en = {
     optional: 'Optional',
     loading: 'Loading authorized records...',
     noData: 'No records found.',
-    somethingWentWrong: 'We could not complete your request.',
+    somethingWentWrong: 'We could not complete your request. Please try again.',
     revisionLabel: 'Revision',
     applicationId: 'Application ID',
     applicant: 'Applicant',
@@ -102,6 +136,9 @@ export const en = {
     heroPrimaryCta: 'Sign In to Citizen Portal',
     heroSecondaryCta: 'Create Account',
     heroClaimLink: 'Have a company-submitted claim code? Activate your account',
+    heroImageAlt: 'One World.BD modern documentation and verification service lounge',
+    officeImageAlt: 'Consultation and verification coordination workspace',
+    wellbeingImageAlt: 'Applicant reviewing cross-border employment and travel documents',
     trustStripTitle: 'Platform Scope & Accountability',
     trustPoint1Label: 'Unified Application Schema',
     trustPoint1Value: 'FM02–FM07 Standard',
@@ -110,7 +147,7 @@ export const en = {
     trustPoint3Label: 'Account Isolation',
     trustPoint3Value: 'Individual & Company Scoped',
     trustPoint4Label: 'Language Support',
-    trustPoint4Value: 'Full English & Bengali Parity',
+    trustPoint4Value: 'English, বাংলা & Српски Parity',
     servicesTitle: 'How the Citizen Journey Works',
     servicesSubtitle:
       'Every application follows a single auditable lifecycle from initial draft to officially released verification report.',
@@ -156,6 +193,10 @@ export const en = {
     signInBtn: 'Sign In',
     sessionExpiredNotice: 'Your session expired. Please sign in again to continue.',
     sessionRevokedNotice: 'Your session access was revoked or ended. Please sign in again.',
+    logoutRevocationWarning:
+      'You have been signed out on this device, but server-side session revocation could not be confirmed. Close shared browser windows and sign in again if needed.',
+    sessionPermissionsError:
+      'Your account does not hold verified Citizen portal permissions from the authentication service.',
     sessionRestoreErrorTitle: 'Unable to Verify Session Connectivity',
     sessionRestoreErrorBody:
       'We could not reach the Citizen authentication service to verify your session. Check your connection and retry.',
@@ -477,6 +518,9 @@ export const en = {
     issuedAt: 'Issued Date',
     officeOrigin: 'Originating Office',
     findingsHeading: 'Verification Check Findings',
+    checkAreaCol: 'Check Area',
+    outcomeCol: 'Outcome',
+    detailCol: 'Detail',
     nonGovNotice:
       'Notice: This verification report reflects One World.BD platform checks only and does not constitute a government endorsement, work permit, or visa authorization.',
     supersededNotice: 'This report version has been superseded by a newer released version.',

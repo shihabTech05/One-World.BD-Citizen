@@ -14,6 +14,10 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import {
@@ -21,6 +25,8 @@ import {
   resolvePostAuthDestination,
 } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
+import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { isValidEmail } from '../../utilities/validation';
 
@@ -35,6 +41,8 @@ export function LoginPage() {
     setAuthenticatedSession,
     sessionInvalidationReason,
     clearSessionInvalidationNotice,
+    logoutRevocationFailed,
+    clearLogoutWarning,
   } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -49,7 +57,10 @@ export function LoginPage() {
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
-  const searchReason = new URLSearchParams(location.search).get('reason')?.toUpperCase();
+  const queryParams = new URLSearchParams(location.search);
+  const searchReason = queryParams.get('reason')?.toUpperCase();
+  const showLogoutRevocationWarning =
+    logoutRevocationFailed || queryParams.get('logout')?.toLowerCase() === 'partial';
   const activeInvalidationReason =
     sessionInvalidationReason ??
     (searchReason === 'EXPIRED' || searchReason === 'REVOKED' ? searchReason : null);
@@ -60,6 +71,7 @@ export function LoginPage() {
     setFieldErrors({});
     setVerificationRequiredError(false);
     clearSessionInvalidationNotice();
+    clearLogoutWarning();
 
     if (apiMisconfigured) {
       setErrorMessage(
@@ -92,6 +104,7 @@ export function LoginPage() {
       const requestedFrom = (location.state as { from?: string } | null)?.from;
       navigate(resolvePostAuthDestination(session.user, requestedFrom), { replace: true });
     } catch (err) {
+      reportClientDiagnostic('LoginPage.handleSubmit', err);
       if (err instanceof ApiClientError) {
         if (err.shape.fieldErrors) {
           setFieldErrors(err.shape.fieldErrors);
@@ -100,10 +113,10 @@ export function LoginPage() {
           setVerificationRequiredError(true);
           setErrorMessage(dict.auth.verificationRequiredNotice);
         } else {
-          setErrorMessage(err.message || dict.common.somethingWentWrong);
+          setErrorMessage(formatUserFacingApiError(err, dict));
         }
       } else {
-        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+        setErrorMessage(formatUserFacingApiError(err, dict));
       }
     } finally {
       setSubmitting(false);
@@ -114,6 +127,9 @@ export function LoginPage() {
     <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
       <Card variant="outlined">
         <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
+          <Box sx={{ mb: 2.5 }}>
+            <BrandIdentity variant="auth" />
+          </Box>
           <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
             {dict.auth.loginTitle}
           </Typography>
@@ -129,6 +145,12 @@ export function LoginPage() {
                   ? dict.auth.apiConfigInvalidBody
                   : dict.auth.apiConfigMissingBody}
               </Typography>
+            </Alert>
+          )}
+
+          {showLogoutRevocationWarning && !errorMessage && (
+            <Alert severity="warning" sx={{ mb: 2.5 }}>
+              {dict.auth.logoutRevocationWarning}
             </Alert>
           )}
 
@@ -230,7 +252,7 @@ export function LoginPage() {
                 mt: 3.5,
                 p: 2.25,
                 borderRadius: 2,
-                backgroundColor: '#F8FAFC',
+                backgroundColor: DESIGN_TOKENS.colors.canvas,
                 border: '1px solid',
                 borderColor: 'divider',
               }}

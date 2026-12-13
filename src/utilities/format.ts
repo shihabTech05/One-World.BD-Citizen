@@ -2,24 +2,53 @@ import type { LanguageCode } from '../api/contracts/types';
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'] as const;
 
+export function getIntlLocale(language: LanguageCode): 'en-GB' | 'bn-BD' | 'sr-Cyrl-RS' {
+  switch (language) {
+    case 'bn':
+      return 'bn-BD';
+    case 'sr':
+      return 'sr-Cyrl-RS';
+    default:
+      return 'en-GB';
+  }
+}
+
 export function toLocaleDigits(value: string | number, language: LanguageCode): string {
   const str = String(value);
   if (language !== 'bn') return str;
   return str.replace(/\d/g, (digit) => BENGALI_DIGITS[Number(digit)] ?? digit);
 }
 
+export function formatNumber(value: number, language: LanguageCode): string {
+  const locale = getIntlLocale(language);
+  const formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
+  return language === 'bn' ? toLocaleDigits(formatted, 'bn') : formatted;
+}
+
 export function formatCurrencyBdt(amount: number, language: LanguageCode): string {
-  const formatted = new Intl.NumberFormat('en-BD', {
-    maximumFractionDigits: 0,
-  }).format(amount);
-  return language === 'bn' ? `৳ ${toLocaleDigits(formatted, 'bn')}` : `BDT ${formatted}`;
+  if (language === 'bn') {
+    const formatted = new Intl.NumberFormat('en-BD', { maximumFractionDigits: 0 }).format(amount);
+    return `৳ ${toLocaleDigits(formatted, 'bn')}`;
+  }
+  if (language === 'sr') {
+    const formatted = new Intl.NumberFormat('sr-Cyrl-RS', { maximumFractionDigits: 0 }).format(amount);
+    return `${formatted} BDT`;
+  }
+  const formatted = new Intl.NumberFormat('en-BD', { maximumFractionDigits: 0 }).format(amount);
+  return `BDT ${formatted}`;
 }
 
 export function formatCurrencyEur(amount: number, language: LanguageCode): string {
-  const formatted = new Intl.NumberFormat('en-IE', {
-    maximumFractionDigits: 0,
-  }).format(amount);
-  return language === 'bn' ? `€ ${toLocaleDigits(formatted, 'bn')}` : `EUR ${formatted}`;
+  if (language === 'bn') {
+    const formatted = new Intl.NumberFormat('en-IE', { maximumFractionDigits: 0 }).format(amount);
+    return `€ ${toLocaleDigits(formatted, 'bn')}`;
+  }
+  if (language === 'sr') {
+    const formatted = new Intl.NumberFormat('sr-Cyrl-RS', { maximumFractionDigits: 0 }).format(amount);
+    return `${formatted} EUR`;
+  }
+  const formatted = new Intl.NumberFormat('en-IE', { maximumFractionDigits: 0 }).format(amount);
+  return `EUR ${formatted}`;
 }
 
 export function formatDateTime(isoString: string, language: LanguageCode, includeTime = false): string {
@@ -27,7 +56,7 @@ export function formatDateTime(isoString: string, language: LanguageCode, includ
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return isoString;
 
-  const locale = language === 'bn' ? 'bn-BD' : 'en-GB';
+  const locale = getIntlLocale(language);
   const options: Intl.DateTimeFormatOptions = includeTime
     ? { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }
     : { year: 'numeric', month: 'short', day: '2-digit' };
@@ -38,8 +67,18 @@ export function formatDateTime(isoString: string, language: LanguageCode, includ
 export function formatFileSize(bytes: number, language: LanguageCode): string {
   if (bytes < 1024) return `${toLocaleDigits(bytes, language)} B`;
   const kb = bytes / 1024;
-  if (kb < 1024) return `${toLocaleDigits(kb.toFixed(1), language)} KB`;
-  return `${toLocaleDigits((kb / 1024).toFixed(2), language)} MB`;
+  if (kb < 1024) {
+    const val = new Intl.NumberFormat(getIntlLocale(language), {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(kb);
+    return `${toLocaleDigits(val, language)} KB`;
+  }
+  const mb = new Intl.NumberFormat(getIntlLocale(language), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(kb / 1024);
+  return `${toLocaleDigits(mb, language)} MB`;
 }
 
 export function createIdempotencyKey(prefix: string): string {

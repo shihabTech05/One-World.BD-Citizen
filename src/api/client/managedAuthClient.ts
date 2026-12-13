@@ -1,5 +1,11 @@
 import { appConfig } from '../../app/configuration/env';
+import { normalizeLanguageCode } from '../../localization/i18next';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
+import {
+  isPlainObject,
+  parseJwtExpiryIso,
+  validateCitizenPermissions,
+} from '../contracts/runtimeValidators';
 import type {
   AccountType,
   AuthRecoveryConfirmResponse,
@@ -7,8 +13,6 @@ import type {
   AuthResendVerificationResponse,
   AuthSession,
   AuthUserProfile,
-  CitizenPermission,
-  LanguageCode,
 } from '../contracts/types';
 import { ApiClientError, normalizeApiErrorEnvelope } from './httpClient';
 
@@ -31,23 +35,6 @@ interface SupabaseAuthTokenPayload {
   user?: SupabaseUserPayload;
 }
 
-const DEFAULT_INDIVIDUAL_PERMISSIONS: readonly CitizenPermission[] = [
-  'CITIZEN_PORTAL_ACCESS',
-  'MANAGE_INDIVIDUAL_APPLICATIONS',
-  'SIMULATE_PAYMENT',
-  'VIEW_VERIFICATION_REPORTS',
-  'RESPOND_EVIDENCE',
-];
-
-const DEFAULT_COMPANY_PERMISSIONS: readonly CitizenPermission[] = [
-  'CITIZEN_PORTAL_ACCESS',
-  'MANAGE_COMPANY_ROSTER',
-  'SUBMIT_ROSTER_APPLICATIONS',
-  'SIMULATE_PAYMENT',
-  'VIEW_VERIFICATION_REPORTS',
-  'RESPOND_EVIDENCE',
-];
-
 const STAFF_ROLES = new Set([
   'SUPER_ADMIN',
   'BD_OFFICE_ADMIN',
@@ -68,23 +55,70 @@ function isStaffOnlyAccount(user: SupabaseUserPayload): boolean {
   return Boolean(role && STAFF_ROLES.has(role));
 }
 
+function validateSupabaseUserPayload(raw: unknown, operationId: string): SupabaseUserPayload {
+  if (!isPlainObject(raw) || typeof raw.id !== 'string' || !raw.id.trim()) {
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Managed Auth user response is malformed or missing user id.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+  return {
+    id: raw.id.trim(),
+    email: typeof raw.email === 'string' ? raw.email : undefined,
+    phone: typeof raw.phone === 'string' ? raw.phone : undefined,
+    email_confirmed_at:
+      typeof raw.email_confirmed_at === 'string' ? raw.email_confirmed_at : null,
+    phone_confirmed_at:
+      typeof raw.phone_confirmed_at === 'string' ? raw.phone_confirmed_at : null,
+    banned_until: typeof raw.banned_until === 'string' ? raw.banned_until : null,
+    user_metadata: isPlainObject(raw.user_metadata) ? raw.user_metadata : {},
+    app_metadata: isPlainObject(raw.app_metadata) ? raw.app_metadata : {},
+  };
+}
+
+function validateSupabaseTokenPayload(
+  raw: unknown,
+  operationId: string
+): SupabaseAuthTokenPayload {
+  if (!isPlainObject(raw)) {
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Managed Auth token response is not an object.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+  return {
+    access_token: typeof raw.access_token === 'string' ? raw.access_token : undefined,
+    refresh_token: typeof raw.refresh_token === 'string' ? raw.refresh_token : undefined,
+    expires_in: typeof raw.expires_in === 'number' ? raw.expires_in : undefined,
+    expires_at: typeof raw.expires_at === 'number' ? raw.expires_at : undefined,
+    user: raw.user ? validateSupabaseUserPayload(raw.user, operationId) : undefined,
+  };
+}
+
+/**
+ * Maps a Supabase Managed Auth user payload into an AuthUserProfile.
+ * SECURITY: Never fabricates or assigns default Citizen permissions locally; permissions
+ * must come exclusively from authoritative backend-signed `app_metadata.permissions`.
+ */
 export function mapSupabaseUserToCitizenProfile(user: SupabaseUserPayload): AuthUserProfile {
   const meta = user.user_metadata ?? {};
   const appMeta = user.app_metadata ?? {};
 
-  const rawType = String(appMeta.account_type ?? meta.accountType ?? 'INDIVIDUAL')
+  const rawType = String(appMeta.account_type ?? meta.accountType ?? '')
     .trim()
     .toUpperCase();
   const accountType: AccountType = rawType === 'COMPANY' ? 'COMPANY' : 'INDIVIDUAL';
 
-  const rawPermissions = Array.isArray(appMeta.permissions)
-    ? (appMeta.permissions.filter((p): p is CitizenPermission => typeof p === 'string') as CitizenPermission[])
-    : accountType === 'COMPANY'
-      ? DEFAULT_COMPANY_PERMISSIONS
-      : DEFAULT_INDIVIDUAL_PERMISSIONS;
+  // Strictly extract backend-signed permissions from app_metadata only (fail-closed if absent)
+  const verifiedPermissions = validateCitizenPermissions(appMeta.permissions);
 
-  const preferredLanguage: LanguageCode =
-    String(meta.preferredLanguage ?? 'en').toLowerCase() === 'bn' ? 'bn' : 'en';
+  const preferredLanguage = normalizeLanguageCode(
+    typeof meta.preferredLanguage === 'string' ? meta.preferredLanguage : 'en'
+  );
 
   return {
     userId: user.id,
@@ -116,7 +150,7 @@ export function mapSupabaseUserToCitizenProfile(user: SupabaseUserPayload): Auth
     phoneVerified: Boolean(user.phone_confirmed_at),
     accountActivated: Boolean(user.email_confirmed_at || user.phone_confirmed_at),
     preferredLanguage,
-    permissions: rawPermissions,
+    permissions: verifiedPermissions,
     companyId:
       typeof appMeta.company_id === 'string'
         ? appMeta.company_id
@@ -130,7 +164,41 @@ export function mapSupabaseUserToCitizenProfile(user: SupabaseUserPayload): Auth
   };
 }
 
-function buildSessionFromSupabasePayload(
+function assertAuthorizedCitizenAccount(
+  user: SupabaseUserPayload,
+  profile: AuthUserProfile,
+  operationId: string
+): void {
+  if (user.banned_until && Date.parse(user.banned_until) > Date.now()) {
+    throw new ApiClientError({
+      code: 'SESSION_REVOKED',
+      message: 'This account is suspended or revoked.',
+      operationId,
+      statusCode: 403,
+    });
+  }
+
+  if (isStaffOnlyAccount(user)) {
+    throw new ApiClientError({
+      code: 'FORBIDDEN',
+      message: 'Staff accounts cannot access the Citizen portal.',
+      operationId,
+      statusCode: 403,
+    });
+  }
+
+  if (!profile.permissions || !profile.permissions.includes('CITIZEN_PORTAL_ACCESS')) {
+    throw new ApiClientError({
+      code: 'FORBIDDEN',
+      message:
+        'Backend did not return verified CITIZEN_PORTAL_ACCESS permissions in app_metadata.',
+      operationId,
+      statusCode: 403,
+    });
+  }
+}
+
+export function buildSessionFromSupabasePayload(
   payload: SupabaseAuthTokenPayload,
   operationId: string
 ): AuthSession {
@@ -143,28 +211,24 @@ function buildSessionFromSupabasePayload(
     });
   }
 
-  if (payload.user.banned_until && Date.parse(payload.user.banned_until) > Date.now()) {
-    throw new ApiClientError({
-      code: 'SESSION_REVOKED',
-      message: 'This account is suspended or revoked.',
-      operationId,
-      statusCode: 403,
-    });
-  }
+  const profile = mapSupabaseUserToCitizenProfile(payload.user);
+  assertAuthorizedCitizenAccount(payload.user, profile, operationId);
 
-  if (isStaffOnlyAccount(payload.user)) {
-    throw new ApiClientError({
-      code: 'FORBIDDEN',
-      message: 'Staff accounts cannot access the Citizen portal.',
-      operationId,
-      statusCode: 403,
-    });
-  }
-
+  // Strictly derive expiry from server-issued `expires_at` or signed JWT `exp` claim; never estimate locally
+  const jwtExpiryIso = parseJwtExpiryIso(payload.access_token);
   const expiresAt =
-    typeof payload.expires_at === 'number'
+    typeof payload.expires_at === 'number' && Number.isFinite(payload.expires_at) && payload.expires_at > 0
       ? new Date(payload.expires_at * 1000).toISOString()
-      : new Date(Date.now() + (payload.expires_in ?? 3600) * 1000).toISOString();
+      : jwtExpiryIso;
+
+  if (!expiresAt || Date.parse(expiresAt) <= Date.now()) {
+    throw new ApiClientError({
+      code: 'SESSION_EXPIRED',
+      message: 'Managed authentication token is missing a valid future expiry timestamp.',
+      operationId,
+      statusCode: 401,
+    });
+  }
 
   return {
     sessionId: `sb_${payload.user.id.slice(0, 12)}_${Date.now().toString(36)}`,
@@ -172,18 +236,18 @@ function buildSessionFromSupabasePayload(
     refreshToken: payload.refresh_token,
     expiresAt,
     authTransport: 'MANAGED_SUPABASE',
-    user: mapSupabaseUserToCitizenProfile(payload.user),
+    user: profile,
   };
 }
 
-async function callSupabaseAuth<T>(options: {
+async function callSupabaseAuth(options: {
   contract: ApiOperationContract;
   path: string;
   method: 'GET' | 'POST' | 'PUT';
   body?: unknown;
   accessToken?: string | null;
   signal?: AbortSignal;
-}): Promise<T> {
+}): Promise<unknown> {
   if (!appConfig.managedAuthReady) {
     throw new ApiClientError({
       code: 'BACKEND_UNCONFIGURED',
@@ -219,10 +283,20 @@ async function callSupabaseAuth<T>(options: {
 
     const rawText = await response.text();
     let parsed: unknown = {};
-    try {
-      parsed = rawText ? JSON.parse(rawText) : {};
-    } catch {
-      parsed = {};
+    if (rawText.trim()) {
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        if (response.ok) {
+          throw new ApiClientError({
+            code: 'UNEXPECTED_RESPONSE',
+            message: 'Managed Auth service returned invalid JSON.',
+            operationId: options.contract.operationId,
+            statusCode: response.status,
+          });
+        }
+        parsed = {};
+      }
     }
 
     if (!response.ok) {
@@ -231,7 +305,7 @@ async function callSupabaseAuth<T>(options: {
       );
     }
 
-    return parsed as T;
+    return parsed;
   } catch (error) {
     if (
       (error instanceof DOMException && error.name === 'AbortError') ||
@@ -254,8 +328,8 @@ async function callSupabaseAuth<T>(options: {
 
 /**
  * Centralized Supabase Managed Auth adapter for B01 operations A73, A74, A75, and A77.
- * Strictly uses public publishable/anon key + user JWT Bearer headers (never service-role keys)
- * and keeps tokens strictly in memory (never localStorage/sessionStorage).
+ * Strictly uses public publishable/anon key + user JWT Bearer headers (never service-role keys),
+ * never fabricates local permissions or estimated expiry timestamps, and keeps tokens strictly in memory.
  */
 export const managedAuthClient = {
   async signInWithPassword(identifier: string, password: string): Promise<AuthSession> {
@@ -274,12 +348,13 @@ export const managedAuthClient = {
             });
           })();
 
-    const payload = await callSupabaseAuth<SupabaseAuthTokenPayload>({
+    const raw = await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGIN,
       path: '/auth/v1/token?grant_type=password',
       method: 'POST',
       body,
     });
+    const payload = validateSupabaseTokenPayload(raw, CITIZEN_API_OPERATIONS.AUTH_LOGIN.operationId);
     return buildSessionFromSupabasePayload(payload, CITIZEN_API_OPERATIONS.AUTH_LOGIN.operationId);
   },
 
@@ -294,7 +369,7 @@ export const managedAuthClient = {
     companyRegNumber?: string;
     representativeTitle?: string;
   }): Promise<{ userId: string; verificationRequired: boolean }> {
-    const res = await callSupabaseAuth<{ id?: string; user?: SupabaseUserPayload; access_token?: string }>({
+    const raw = await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_REGISTER,
       path: '/auth/v1/signup',
       method: 'POST',
@@ -314,14 +389,35 @@ export const managedAuthClient = {
         },
       },
     });
+    if (!isPlainObject(raw)) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Managed Auth signup returned an invalid payload.',
+        operationId: CITIZEN_API_OPERATIONS.AUTH_REGISTER.operationId,
+        statusCode: 502,
+      });
+    }
+    const nestedUser = isPlainObject(raw.user) ? raw.user : null;
+    const userId =
+      (nestedUser && typeof nestedUser.id === 'string' && nestedUser.id) ||
+      (typeof raw.id === 'string' && raw.id) ||
+      '';
+    if (!userId) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Managed Auth signup response did not include a user identifier.',
+        operationId: CITIZEN_API_OPERATIONS.AUTH_REGISTER.operationId,
+        statusCode: 502,
+      });
+    }
     return {
-      userId: res.user?.id ?? res.id ?? '',
-      verificationRequired: !res.access_token,
+      userId,
+      verificationRequired: typeof raw.access_token !== 'string' || !raw.access_token,
     };
   },
 
   async verifyContactOtp(email: string, otpCode: string): Promise<AuthSession> {
-    const payload = await callSupabaseAuth<SupabaseAuthTokenPayload>({
+    const raw = await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT,
       path: '/auth/v1/verify',
       method: 'POST',
@@ -331,6 +427,10 @@ export const managedAuthClient = {
         token: otpCode.trim(),
       },
     });
+    const payload = validateSupabaseTokenPayload(
+      raw,
+      CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT.operationId
+    );
     return buildSessionFromSupabasePayload(
       payload,
       CITIZEN_API_OPERATIONS.AUTH_VERIFY_CONTACT.operationId
@@ -338,7 +438,7 @@ export const managedAuthClient = {
   },
 
   async resendVerification(email: string): Promise<AuthResendVerificationResponse> {
-    await callSupabaseAuth<unknown>({
+    await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_RESEND_VERIFICATION,
       path: '/auth/v1/resend',
       method: 'POST',
@@ -355,7 +455,7 @@ export const managedAuthClient = {
     // Always return neutral anti-enumeration response even if identifier is not an active email
     if (email.includes('@')) {
       try {
-        await callSupabaseAuth<unknown>({
+        await callSupabaseAuth({
           contract: CITIZEN_API_OPERATIONS.AUTH_REQUEST_RECOVERY,
           path: '/auth/v1/recover',
           method: 'POST',
@@ -381,7 +481,7 @@ export const managedAuthClient = {
     recoveryCode: string;
     newPassword: string;
   }): Promise<AuthRecoveryConfirmResponse> {
-    const verified = await callSupabaseAuth<SupabaseAuthTokenPayload>({
+    const rawVerified = await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_CONFIRM_RECOVERY,
       path: '/auth/v1/verify',
       method: 'POST',
@@ -391,6 +491,10 @@ export const managedAuthClient = {
         token: payload.recoveryCode.trim(),
       },
     });
+    const verified = validateSupabaseTokenPayload(
+      rawVerified,
+      CITIZEN_API_OPERATIONS.AUTH_CONFIRM_RECOVERY.operationId
+    );
 
     if (!verified.access_token) {
       throw new ApiClientError({
@@ -401,7 +505,7 @@ export const managedAuthClient = {
       });
     }
 
-    await callSupabaseAuth<unknown>({
+    await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_CONFIRM_RECOVERY,
       path: '/auth/v1/user',
       method: 'PUT',
@@ -410,7 +514,7 @@ export const managedAuthClient = {
     });
 
     // Revoke recovery session globally so user signs in cleanly with new password
-    await this.logout(verified.access_token).catch(() => undefined);
+    await this.logout(verified.access_token);
     return { recovered: true };
   },
 
@@ -421,45 +525,56 @@ export const managedAuthClient = {
     if (!accessToken) {
       return null;
     }
-    const user = await callSupabaseAuth<SupabaseUserPayload>({
+
+    // Strictly derive session expiry from verified JWT `exp` claim — never estimate locally
+    const jwtExpiryIso = parseJwtExpiryIso(accessToken);
+    if (!jwtExpiryIso || Date.parse(jwtExpiryIso) <= Date.now()) {
+      throw new ApiClientError({
+        code: 'SESSION_EXPIRED',
+        message: 'Access token is missing a valid future expiry claim.',
+        operationId: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId,
+        statusCode: 401,
+      });
+    }
+
+    const rawUser = await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION,
       path: '/auth/v1/user',
       method: 'GET',
       accessToken,
       signal,
     });
-    if (user.banned_until && Date.parse(user.banned_until) > Date.now()) {
-      throw new ApiClientError({
-        code: 'SESSION_REVOKED',
-        message: 'Your session access has been revoked.',
-        operationId: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId,
-        statusCode: 403,
-      });
-    }
-    if (isStaffOnlyAccount(user)) {
-      throw new ApiClientError({
-        code: 'FORBIDDEN',
-        message: 'Staff accounts cannot access the Citizen portal.',
-        operationId: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId,
-        statusCode: 403,
-      });
-    }
+    const user = validateSupabaseUserPayload(
+      rawUser,
+      CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId
+    );
+    const profile = mapSupabaseUserToCitizenProfile(user);
+    assertAuthorizedCitizenAccount(
+      user,
+      profile,
+      CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId
+    );
+
     return {
       sessionId: `sb_${user.id.slice(0, 12)}`,
       accessToken,
-      expiresAt: new Date(Date.now() + 55 * 60 * 1000).toISOString(),
+      expiresAt: jwtExpiryIso,
       authTransport: 'MANAGED_SUPABASE',
-      user: mapSupabaseUserToCitizenProfile(user),
+      user: profile,
     };
   },
 
   async refreshSession(refreshToken: string): Promise<AuthSession> {
-    const payload = await callSupabaseAuth<SupabaseAuthTokenPayload>({
+    const raw = await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
       path: '/auth/v1/token?grant_type=refresh_token',
       method: 'POST',
       body: { refresh_token: refreshToken },
     });
+    const payload = validateSupabaseTokenPayload(
+      raw,
+      CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION.operationId
+    );
     return buildSessionFromSupabasePayload(
       payload,
       CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION.operationId
@@ -468,7 +583,7 @@ export const managedAuthClient = {
 
   async logout(accessToken: string | null): Promise<void> {
     if (!accessToken) return;
-    await callSupabaseAuth<unknown>({
+    await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
       path: '/auth/v1/logout?scope=local',
       method: 'POST',

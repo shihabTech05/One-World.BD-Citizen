@@ -27,7 +27,7 @@ export function LifecycleTimeline({
               {isLatest ? (
                 <RadioButtonCheckedIcon sx={{ fontSize: 20, color: DESIGN_TOKENS.colors.brandPrimary }} />
               ) : (
-                <CheckCircleIcon sx={{ fontSize: 20, color: '#94A3B8' }} />
+                <CheckCircleIcon sx={{ fontSize: 20, color: DESIGN_TOKENS.colors.timelineMuted }} />
               )}
               {!isLast && (
                 <Box sx={{ width: 2, flexGrow: 1, backgroundColor: DESIGN_TOKENS.colors.border, my: 0.75 }} />
