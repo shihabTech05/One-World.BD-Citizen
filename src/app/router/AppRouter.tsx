@@ -4,8 +4,9 @@ import { Box, Container } from '@mui/material';
 import { useAuth } from '../providers/AuthProvider';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { PortalLayout } from '../layouts/PortalLayout';
-import { LoadingSkeleton } from '../../design-system/components/FeedbackStates';
+import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
 import type { AccountType } from '../../api/contracts/types';
+import { useLocalization } from '../../localization/i18n';
 import { getDefaultPortalHome, sanitizeInternalRedirect } from '../configuration/sessionRules';
 
 // Route-level lazy loading
@@ -87,6 +88,19 @@ function RouteFallback() {
   );
 }
 
+function RestoreFailedFallback({ onRetry }: { onRetry: () => void }) {
+  const { dict } = useLocalization();
+  return (
+    <Container maxWidth="sm" sx={{ py: 6 }}>
+      <ErrorState
+        title={dict.auth.sessionRestoreErrorTitle}
+        message={dict.auth.sessionRestoreErrorBody}
+        onRetry={onRetry}
+      />
+    </Container>
+  );
+}
+
 function RequireAuth({
   allowedAccountType,
   children,
@@ -94,11 +108,22 @@ function RequireAuth({
   allowedAccountType?: AccountType;
   children: React.ReactNode;
 }) {
-  const { isAuthenticated, isRestoringSession, sessionInvalidationReason, user } = useAuth();
+  const {
+    authStatus,
+    isAuthenticated,
+    isRestoringSession,
+    retrySessionRestore,
+    sessionInvalidationReason,
+    user,
+  } = useAuth();
   const location = useLocation();
 
   if (isRestoringSession) {
     return <RouteFallback />;
+  }
+
+  if (authStatus === 'RESTORE_FAILED') {
+    return <RestoreFailedFallback onRetry={retrySessionRestore} />;
   }
 
   if (!isAuthenticated || !user) {
@@ -124,8 +149,9 @@ function RequireAuth({
 }
 
 function PortalIndexRedirect() {
-  const { user, isRestoringSession } = useAuth();
+  const { authStatus, user, isRestoringSession, retrySessionRestore } = useAuth();
   if (isRestoringSession) return <RouteFallback />;
+  if (authStatus === 'RESTORE_FAILED') return <RestoreFailedFallback onRetry={retrySessionRestore} />;
   if (!user) return <Navigate to="/auth/login" replace />;
   return <Navigate to={getDefaultPortalHome(user)} replace />;
 }

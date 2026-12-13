@@ -156,6 +156,9 @@ export const en = {
     signInBtn: 'Sign In',
     sessionExpiredNotice: 'Your session expired. Please sign in again to continue.',
     sessionRevokedNotice: 'Your session access was revoked or ended. Please sign in again.',
+    sessionRestoreErrorTitle: 'Unable to Verify Session Connectivity',
+    sessionRestoreErrorBody:
+      'We could not reach the Citizen authentication service to verify your session. Check your connection and retry.',
     verificationRequiredNotice:
       'Contact verification is required before signing in. Verify your contact OTP or claim your account.',
     noAccount: 'Need a Citizen account?',
@@ -203,6 +206,8 @@ export const en = {
     recoveryCompletedTitle: 'Account Recovery Completed',
     recoveryCompletedBody:
       'Your credentials have been updated and prior active sessions were revoked. Sign in with your new password.',
+    recoveryNeutralError:
+      'Recovery verification could not be completed. Verify your details or request a new recovery code.',
     activateTitle: 'Post-Payment Activation & Citizen Claim',
     activateSubtitle:
       'Claim an individual application submitted by an authorized company using your claim code and passport number.',

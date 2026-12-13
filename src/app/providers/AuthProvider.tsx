@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   subscribeToSessionInvalidation,
@@ -7,10 +15,17 @@ import {
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import type { AuthSession, AuthUserProfile } from '../../api/contracts/types';
 import { appConfig } from '../configuration/env';
-import { isAuthFailureError, isSessionExpired } from '../configuration/sessionRules';
+import {
+  isAuthFailureError,
+  isRecoverableNetworkError,
+  isSessionExpired,
+} from '../configuration/sessionRules';
+
+declare const __OWBD_DEV_SESSION_BRIDGE__: boolean | undefined;
 
 export type AuthStatus =
   | 'RESTORING'
+  | 'RESTORE_FAILED'
   | 'AUTHENTICATED'
   | 'UNAUTHENTICATED'
   | 'EXPIRED'
@@ -24,9 +39,11 @@ interface AuthContextValue {
   readonly isRestoringSession: boolean;
   readonly isAuthenticated: boolean;
   readonly sessionInvalidationReason: SessionInvalidationReason | null;
+  readonly sessionRestoreError: string | null;
   readonly setAuthenticatedSession: (session: AuthSession) => void;
   readonly updateSessionUser: (user: AuthUserProfile) => void;
   readonly clearSessionInvalidationNotice: () => void;
+  readonly retrySessionRestore: () => void;
   readonly signOut: () => Promise<void>;
 }
 
@@ -35,8 +52,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 /**
  * Managed authentication session state kept strictly in memory (never stores raw
  * passwords or bearer tokens in localStorage/sessionStorage).
- * Supports managed HttpOnly cookie session restoration on page refresh, scheduled
- * expiry checks, HTTP 401/revoked access interception, and full private query-cache clearance.
+ * Uses monotonic auth epochs + AbortController to prevent stale auth responses,
+ * supports managed HttpOnly cookie restoration on refresh, recoverable network
+ * failure retry, scheduled expiry monitoring, 401/revoked interception, and
+ * full private query-cache clearance on logout or invalidation.
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -44,14 +63,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('RESTORING');
   const [sessionInvalidationReason, setSessionInvalidationReason] =
     useState<SessionInvalidationReason | null>(null);
+  const [sessionRestoreError, setSessionRestoreError] = useState<string | null>(null);
+
+  const authEpochRef = useRef(0);
+  const restoreControllerRef = useRef<AbortController | null>(null);
 
   const handleSessionInvalidated = useCallback(
     (reason: SessionInvalidationReason) => {
+      authEpochRef.current += 1;
+      restoreControllerRef.current?.abort();
+      restoreControllerRef.current = null;
+
       setSession(null);
       setAuthStatus(reason);
       setSessionInvalidationReason(reason);
+      setSessionRestoreError(null);
+      void queryClient.cancelQueries();
       queryClient.clear();
-      if (appConfig.useDevSandbox && typeof window !== 'undefined') {
+
+      if (
+        typeof __OWBD_DEV_SESSION_BRIDGE__ !== 'undefined' &&
+        __OWBD_DEV_SESSION_BRIDGE__ &&
+        appConfig.useDevSandbox &&
+        typeof window !== 'undefined'
+      ) {
         void fetch('/__dev_sandbox/session', {
           method: 'DELETE',
           credentials: 'include',
@@ -68,67 +103,94 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [handleSessionInvalidated]);
 
-  // Restore managed session on boot / page refresh
-  useEffect(() => {
+  const executeSessionRestore = useCallback(async () => {
+    restoreControllerRef.current?.abort();
     const controller = new AbortController();
-    let active = true;
+    restoreControllerRef.current = controller;
+    const restoreEpoch = ++authEpochRef.current;
 
-    async function restoreManagedSession() {
-      try {
-        const restored = await citizenApi.getSession(null, controller.signal);
-        if (!active) return;
+    setAuthStatus('RESTORING');
+    setSessionRestoreError(null);
 
-        if (restored && !isSessionExpired(restored.expiresAt)) {
-          setSession(restored);
-          setAuthStatus('AUTHENTICATED');
-          setSessionInvalidationReason(null);
-          return;
-        }
+    try {
+      const restored = await citizenApi.getSession(null, controller.signal);
+      if (controller.signal.aborted || restoreEpoch !== authEpochRef.current) {
+        return;
+      }
 
-        if (restored && isSessionExpired(restored.expiresAt)) {
-          if (!appConfig.useDevSandbox && appConfig.configurationStatus === 'CONFIGURED_REMOTE') {
-            try {
-              const refreshed = await citizenApi.refreshSession(restored.accessToken);
-              if (!active) return;
+      if (restored && !isSessionExpired(restored.expiresAt)) {
+        setSession(restored);
+        setAuthStatus('AUTHENTICATED');
+        setSessionInvalidationReason(null);
+        setSessionRestoreError(null);
+        return;
+      }
+
+      if (restored && isSessionExpired(restored.expiresAt)) {
+        if (!appConfig.useDevSandbox && appConfig.configurationStatus === 'CONFIGURED_REMOTE') {
+          try {
+            const refreshed = await citizenApi.refreshSession(restored.accessToken);
+            if (controller.signal.aborted || restoreEpoch !== authEpochRef.current) {
+              return;
+            }
+            if (!isSessionExpired(refreshed.expiresAt)) {
               setSession(refreshed);
               setAuthStatus('AUTHENTICATED');
               setSessionInvalidationReason(null);
+              setSessionRestoreError(null);
               return;
-            } catch {
-              // Fall through to expired handling
             }
+          } catch {
+            // Fall through to expired handling
           }
-          handleSessionInvalidated('EXPIRED');
-          return;
         }
-
-        setSession(null);
-        setAuthStatus('UNAUTHENTICATED');
-      } catch (error) {
-        if (!active) return;
-        if (
-          (error instanceof DOMException && error.name === 'AbortError') ||
-          (error instanceof Error && error.name === 'AbortError')
-        ) {
-          return;
-        }
-        const authFailure = isAuthFailureError(error);
-        if (authFailure.invalidated && authFailure.reason) {
-          handleSessionInvalidated(authFailure.reason);
-          return;
-        }
-        setSession(null);
-        setAuthStatus('UNAUTHENTICATED');
+        if (restoreEpoch !== authEpochRef.current) return;
+        handleSessionInvalidated('EXPIRED');
+        return;
       }
+
+      setSession(null);
+      setAuthStatus('UNAUTHENTICATED');
+      setSessionRestoreError(null);
+    } catch (error) {
+      if (
+        controller.signal.aborted ||
+        restoreEpoch !== authEpochRef.current ||
+        (error instanceof DOMException && error.name === 'AbortError') ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        return;
+      }
+
+      const authFailure = isAuthFailureError(error);
+      if (authFailure.invalidated && authFailure.reason) {
+        handleSessionInvalidated(authFailure.reason);
+        return;
+      }
+
+      if (isRecoverableNetworkError(error)) {
+        setSession(null);
+        setAuthStatus('RESTORE_FAILED');
+        setSessionRestoreError(
+          error instanceof Error ? error.message : 'Unable to reach Citizen authentication service.'
+        );
+        return;
+      }
+
+      setSession(null);
+      setAuthStatus('UNAUTHENTICATED');
+      setSessionRestoreError(null);
     }
-
-    void restoreManagedSession();
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
   }, [handleSessionInvalidated]);
+
+  // Restore managed session on boot / page refresh
+  useEffect(() => {
+    void executeSessionRestore();
+    return () => {
+      authEpochRef.current += 1;
+      restoreControllerRef.current?.abort();
+    };
+  }, [executeSessionRestore]);
 
   // Monitor session expiry timer & tab visibility
   useEffect(() => {
@@ -160,11 +222,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setAuthenticatedSession = useCallback(
     (nextSession: AuthSession) => {
+      authEpochRef.current += 1;
+      restoreControllerRef.current?.abort();
+      restoreControllerRef.current = null;
+
       // Clear private server caches whenever account identity changes
+      void queryClient.cancelQueries();
       queryClient.clear();
       setSession(nextSession);
       setAuthStatus('AUTHENTICATED');
       setSessionInvalidationReason(null);
+      setSessionRestoreError(null);
     },
     [queryClient]
   );
@@ -177,14 +245,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSessionInvalidationReason(null);
   }, []);
 
+  const retrySessionRestore = useCallback(() => {
+    void executeSessionRestore();
+  }, [executeSessionRestore]);
+
   const signOut = useCallback(async () => {
     const token = session?.accessToken ?? null;
+    authEpochRef.current += 1;
+    restoreControllerRef.current?.abort();
+    restoreControllerRef.current = null;
+
     try {
+      await queryClient.cancelQueries();
       await citizenApi.logout(token);
+    } catch {
+      // Always clear local session and cache even if remote logout request fails
     } finally {
       setSession(null);
       setAuthStatus('UNAUTHENTICATED');
       setSessionInvalidationReason(null);
+      setSessionRestoreError(null);
       queryClient.clear();
     }
   }, [queryClient, session]);
@@ -196,20 +276,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       accessToken: session?.accessToken ?? null,
       authStatus,
       isRestoringSession: authStatus === 'RESTORING',
-      isAuthenticated: Boolean(session?.accessToken && session.user && !isSessionExpired(session.expiresAt)),
+      isAuthenticated: Boolean(
+        session?.accessToken && session.user && !isSessionExpired(session.expiresAt)
+      ),
       sessionInvalidationReason,
+      sessionRestoreError,
       setAuthenticatedSession,
       updateSessionUser,
       clearSessionInvalidationNotice,
+      retrySessionRestore,
       signOut,
     }),
     [
       session,
       authStatus,
       sessionInvalidationReason,
+      sessionRestoreError,
       setAuthenticatedSession,
       updateSessionUser,
       clearSessionInvalidationNotice,
+      retrySessionRestore,
       signOut,
     ]
   );

@@ -511,18 +511,35 @@ export function getOperationContract(key: CitizenOperationKey): ApiOperationCont
 
 export interface BackendDependencyGap {
   readonly operationId: string;
+  readonly authoritativeRef: string;
+  readonly contractGroup: ContractGroup;
+  readonly method: HttpMethod;
+  readonly path: string;
   readonly expectedContract: string;
   readonly reason: string;
   readonly requiredBackendAction: string;
 }
 
-export const B01_BACKEND_HANDOFF_GAPS: readonly BackendDependencyGap[] = [
-  {
-    operationId: 'OW_CIT_AUTH_001..009',
-    expectedContract: 'Authoritative A01–A86 + OW13 managed auth endpoints & cookie/JWT session handoff',
-    reason:
-      'Live backend API URL (VITE_API_BASE_URL) and external backend handoff specifications are not provisioned inside this frontend container.',
-    requiredBackendAction:
-      'Confirm live endpoint paths, managed cookie/bearer CORS allowlist, and supply VITE_API_BASE_URL for connected B01 acceptance testing.',
-  },
-] as const;
+const DEFAULT_HANDOFF_REASON =
+  'Authoritative backend API handoff specification and live VITE_API_BASE_URL are not provisioned in this frontend workspace.';
+
+export const ALL_BACKEND_HANDOFF_GAPS: readonly BackendDependencyGap[] = Object.values(
+  CITIZEN_API_OPERATIONS
+).map((contract) => ({
+  operationId: contract.operationId,
+  authoritativeRef: contract.authoritativeRef,
+  contractGroup: contract.contractGroup,
+  method: contract.method,
+  path: contract.path,
+  expectedContract: `${contract.authoritativeRef} (${contract.contractGroup}) — ${contract.method} ${contract.path}`,
+  reason: DEFAULT_HANDOFF_REASON,
+  requiredBackendAction: contract.authRequired
+    ? `Verify exact route/method, managed session cookie/JWT Bearer auth, CORS headers (X-Operation-Id, X-Authoritative-Ref${contract.requiresIdempotency ? ', X-Idempotency-Key' : ''}${contract.requiresRevisionCheck ? ', If-Match' : ''}), and supply VITE_API_BASE_URL.`
+    : `Verify exact route/method, payload/error envelope${contract.requiresIdempotency ? ', X-Idempotency-Key idempotency' : ''}, CORS allowlist, and supply VITE_API_BASE_URL.`,
+}));
+
+export const B01_BACKEND_HANDOFF_GAPS: readonly BackendDependencyGap[] =
+  ALL_BACKEND_HANDOFF_GAPS.filter(
+    (gap) =>
+      gap.operationId.startsWith('OW_CIT_AUTH_') || gap.operationId.startsWith('OW_CIT_CLAIM_')
+  );

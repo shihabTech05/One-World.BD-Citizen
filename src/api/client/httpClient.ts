@@ -40,6 +40,7 @@ export interface RequestOptions<TBody = unknown> {
   readonly idempotencyKey?: string;
   readonly expectedRevision?: number;
   readonly signal?: AbortSignal;
+  readonly suppressSessionInvalidation?: boolean;
 }
 
 export function resolveEndpointPath(
@@ -244,7 +245,8 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     if (!response.ok) {
       let rawErrorPayload: unknown = {};
       try {
-        rawErrorPayload = await response.json();
+        const rawErrText = await response.text();
+        rawErrorPayload = rawErrText ? JSON.parse(rawErrText) : {};
       } catch {
         // Ignore non-JSON error body
       }
@@ -253,9 +255,11 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
         response.status,
         options.contract.operationId
       );
-      const invalidationReason = detectSessionInvalidationFromError(options.contract, normalized);
-      if (invalidationReason) {
-        notifySessionInvalidated(invalidationReason);
+      if (!options.suppressSessionInvalidation) {
+        const invalidationReason = detectSessionInvalidationFromError(options.contract, normalized);
+        if (invalidationReason) {
+          notifySessionInvalidated(invalidationReason);
+        }
       }
       throw new ApiClientError(normalized);
     }
@@ -264,7 +268,11 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
       return undefined as TResponse;
     }
 
-    const parsedBody = await response.json();
+    const rawText = await response.text();
+    if (!rawText.trim()) {
+      return undefined as TResponse;
+    }
+    const parsedBody = JSON.parse(rawText);
     return unwrapApiResponseEnvelope<TResponse>(parsedBody);
   } catch (error) {
     if (

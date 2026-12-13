@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { IncomingMessage, ServerResponse } from 'http';
-import {defineConfig, type Plugin} from 'vite';
+import {defineConfig, loadEnv, type Plugin} from 'vite';
 
 interface DevSandboxCookieSession {
   sessionId: string;
@@ -155,12 +155,21 @@ function devSandboxSessionBridgePlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const enableDevSessionBridge =
+    mode !== 'production' &&
+    !env.VITE_API_BASE_URL?.trim() &&
+    env.VITE_ENABLE_DEV_SANDBOX !== 'false';
+
   return {
+    define: {
+      __OWBD_DEV_SESSION_BRIDGE__: JSON.stringify(enableDevSessionBridge),
+    },
     plugins: [
       react(),
       tailwindcss(),
-      devSandboxSessionBridgePlugin(),
+      ...(enableDevSessionBridge ? [devSandboxSessionBridgePlugin()] : []),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

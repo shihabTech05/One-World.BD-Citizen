@@ -28,6 +28,11 @@ import type {
 } from '../contracts/types';
 import { devSandboxServer } from '../devSandbox/sandboxServer';
 
+declare const __OWBD_DEV_SESSION_BRIDGE__: boolean | undefined;
+
+const DEV_BRIDGE_ACTIVE =
+  typeof __OWBD_DEV_SESSION_BRIDGE__ !== 'undefined' && __OWBD_DEV_SESSION_BRIDGE__;
+
 async function simulateLatency(signal?: AbortSignal): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(resolve, 65);
@@ -64,7 +69,7 @@ async function runSandboxOperation<T>(
 }
 
 async function persistSandboxHttpOnlyCookie(session: AuthSession): Promise<void> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  if (!DEV_BRIDGE_ACTIVE || !appConfig.useDevSandbox || typeof window === 'undefined' || typeof fetch !== 'function') return;
   try {
     await fetch('/__dev_sandbox/session', {
       method: 'POST',
@@ -83,7 +88,7 @@ async function persistSandboxHttpOnlyCookie(session: AuthSession): Promise<void>
 }
 
 async function clearSandboxHttpOnlyCookie(): Promise<void> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+  if (!DEV_BRIDGE_ACTIVE || !appConfig.useDevSandbox || typeof window === 'undefined' || typeof fetch !== 'function') return;
   try {
     await fetch('/__dev_sandbox/session', {
       method: 'DELETE',
@@ -95,7 +100,7 @@ async function clearSandboxHttpOnlyCookie(): Promise<void> {
 }
 
 async function readSandboxHttpOnlyCookie(signal?: AbortSignal): Promise<AuthSession | null> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  if (!DEV_BRIDGE_ACTIVE || !appConfig.useDevSandbox || typeof window === 'undefined' || typeof fetch !== 'function') return null;
   try {
     const res = await fetch('/__dev_sandbox/session', {
       method: 'GET',
@@ -317,9 +322,10 @@ export const citizenApi = {
         contract: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION,
         accessToken,
         signal,
+        suppressSessionInvalidation: true,
       });
     } catch (error) {
-      if (error instanceof ApiClientError && (error.shape.statusCode === 401 || error.shape.code === 'UNAUTHORIZED')) {
+      if (error instanceof ApiClientError && error.shape.code === 'UNAUTHORIZED') {
         return null;
       }
       throw error;
@@ -338,6 +344,7 @@ export const citizenApi = {
     return executeRemoteHttpRequest<AuthSession>({
       contract: CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION,
       accessToken,
+      suppressSessionInvalidation: true,
     });
   },
 
@@ -369,6 +376,7 @@ export const citizenApi = {
     await executeRemoteHttpRequest<void>({
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
       accessToken,
+      suppressSessionInvalidation: true,
     });
   },
 

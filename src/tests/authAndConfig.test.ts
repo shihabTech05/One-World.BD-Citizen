@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CITIZEN_API_OPERATIONS, getOperationContract } from '../api/contracts/operations';
+import {
+  ALL_BACKEND_HANDOFF_GAPS,
+  B01_BACKEND_HANDOFF_GAPS,
+  CITIZEN_API_OPERATIONS,
+  getOperationContract,
+} from '../api/contracts/operations';
 import {
   ApiClientError,
   detectSessionInvalidationFromError,
@@ -11,7 +16,9 @@ import {
 import { devSandboxServer } from '../api/devSandbox/sandboxServer';
 import { evaluateApiConfiguration, validateConfiguredApiUrl } from '../app/configuration/env';
 import {
+  isAuthFailureError,
   isPortalPathAllowedForUser,
+  isRecoverableNetworkError,
   isSessionExpired,
   isValidLoginIdentifier,
   resolvePostAuthDestination,
@@ -20,15 +27,24 @@ import {
 import { en } from '../localization/en';
 import { bn } from '../localization/bn';
 
-test('CIT-01: Centralized operation registry has unique operation IDs and authoritative metadata', () => {
+test('CIT-01: Centralized operation registry has all 35 unique operations and individual handoff records', () => {
   const entries = Object.values(CITIZEN_API_OPERATIONS);
+  assert.equal(entries.length, 35);
   const ids = entries.map((entry) => entry.operationId);
-  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(new Set(ids).size, 35);
+  assert.equal(ALL_BACKEND_HANDOFF_GAPS.length, 35);
+  assert.equal(B01_BACKEND_HANDOFF_GAPS.length, 10);
 
   for (const entry of entries) {
     assert.ok(entry.authoritativeRef.length > 0);
     assert.ok(entry.contractGroup === 'A01-A86' || entry.contractGroup === 'OW13');
     assert.ok(entry.path.startsWith('/api/v1/'));
+  }
+
+  for (const gap of ALL_BACKEND_HANDOFF_GAPS) {
+    assert.ok(gap.operationId.startsWith('OW_CIT_'));
+    assert.ok(gap.expectedContract.includes('/api/v1/'));
+    assert.ok(gap.requiredBackendAction.includes('VITE_API_BASE_URL'));
   }
 
   assert.equal(getOperationContract('AUTH_CONFIRM_RECOVERY').operationId, 'OW_CIT_AUTH_007');
@@ -100,6 +116,23 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, a
   assert.equal(isSessionExpired(new Date(Date.now() + 60_000).toISOString()), false);
   assert.equal(isSessionExpired(new Date(Date.now() - 1000).toISOString()), true);
   assert.equal(isSessionExpired('invalid-date'), true);
+
+  const networkErr = new ApiClientError({
+    code: 'NETWORK_ERROR',
+    message: 'Offline',
+    operationId: 'OW_CIT_AUTH_005',
+    statusCode: 0,
+  });
+  const unauthErr = new ApiClientError({
+    code: 'UNAUTHORIZED',
+    message: 'Unauthorized',
+    operationId: 'OW_CIT_AUTH_005',
+    statusCode: 401,
+  });
+  assert.equal(isRecoverableNetworkError(networkErr), true);
+  assert.equal(isRecoverableNetworkError(unauthErr), false);
+  assert.deepEqual(isAuthFailureError(unauthErr), { invalidated: true, reason: 'EXPIRED' });
+  assert.deepEqual(isAuthFailureError(networkErr), { invalidated: false, reason: null });
 });
 
 test('CIT-02: HTTP client normalizes error envelopes, unwraps data envelopes, and preserves AbortError', async () => {

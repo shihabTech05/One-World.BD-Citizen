@@ -81,3 +81,12 @@ export function isAuthFailureError(
   }
   return { invalidated: false, reason: null };
 }
+
+export function isRecoverableNetworkError(err: unknown): boolean {
+  if (!err || typeof err !== 'object' || !('shape' in err)) {
+    return false;
+  }
+  const shape = (err as { shape?: Partial<ApiErrorShape> }).shape;
+  if (!shape) return false;
+  return shape.code === 'NETWORK_ERROR' || (typeof shape.statusCode === 'number' && shape.statusCode >= 502);
+}

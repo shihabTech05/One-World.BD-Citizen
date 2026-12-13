@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
+import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import { isValidLoginIdentifier } from '../../app/configuration/sessionRules';
@@ -89,7 +90,16 @@ export function RecoveryPage() {
     try {
       await requestChallenge(identifier.trim());
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      if (
+        err instanceof ApiClientError &&
+        (err.shape.code === 'NOT_FOUND' ||
+          err.shape.code === 'UNAUTHORIZED' ||
+          err.shape.code === 'RECOVERY_INVALID_OR_EXPIRED')
+      ) {
+        setErrorMessage(dict.auth.recoveryNeutralError);
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -101,7 +111,16 @@ export function RecoveryPage() {
     try {
       await requestChallenge(identifier.trim());
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      if (
+        err instanceof ApiClientError &&
+        (err.shape.code === 'NOT_FOUND' ||
+          err.shape.code === 'UNAUTHORIZED' ||
+          err.shape.code === 'RECOVERY_INVALID_OR_EXPIRED')
+      ) {
+        setErrorMessage(dict.auth.recoveryNeutralError);
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -137,7 +156,16 @@ export function RecoveryPage() {
       );
       setStep('COMPLETED');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      if (
+        err instanceof ApiClientError &&
+        (err.shape.code === 'NOT_FOUND' ||
+          err.shape.code === 'UNAUTHORIZED' ||
+          err.shape.code === 'RECOVERY_INVALID_OR_EXPIRED')
+      ) {
+        setErrorMessage(dict.auth.recoveryNeutralError);
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      }
     } finally {
       setSubmitting(false);
     }
