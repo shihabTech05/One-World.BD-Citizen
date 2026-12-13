@@ -1,0 +1,67 @@
+name: Citizen Pages build and release
+on:
+  push:
+    branches: [main, 'fix/citizen-pages-build']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pre-release source recovery bundle and restore check
+        run: |
+          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" 8a03765661eb254da1ea0cb9c55f41c0dba5713a --branches --tags
+          git bundle verify "$RUNNER_TEMP/citizen-pre-release.bundle"
+          git clone --no-checkout "$RUNNER_TEMP/citizen-pre-release.bundle" "$RUNNER_TEMP/restore-check"
+          git -C "$RUNNER_TEMP/restore-check" checkout --detach 8a03765661eb254da1ea0cb9c55f41c0dba5713a
+          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "8a03765661eb254da1ea0cb9c55f41c0dba5713a"
+          git -C "$RUNNER_TEMP/restore-check" fsck --full
+          (cd "$RUNNER_TEMP" && sha256sum citizen-pre-release.bundle > citizen-pre-release.bundle.sha256 && sha256sum -c citizen-pre-release.bundle.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: citizen-pre-release-recovery
+          path: |
+            ${{ runner.temp }}/citizen-pre-release.bundle
+            ${{ runner.temp }}/citizen-pre-release.bundle.sha256
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun x tsx --test src/tests/*.test.ts
+      - name: Build production bundle
+        env:
+          VITE_PUBLIC_BASE: /One-World.BD-Citizen/
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_ENABLE_DEV_SANDBOX: 'false'
+        run: bun run build
+      - name: Verify compiled entry and SPA fallback
+        run: |
+          test -f dist/index.html
+          test -f dist/404.html
+          test -f dist/release.json
+          if grep -q '/src/main.tsx' dist/index.html; then exit 1; fi
+          grep -q '/One-World.BD-Citizen/assets/' dist/index.html
+          find dist/assets -type f -name '*.js' | grep -q .
+          cmp dist/index.html dist/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy compiled artifact
+        id: deployment
+        uses: actions/deploy-pages@v4

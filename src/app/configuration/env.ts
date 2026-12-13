@@ -136,7 +136,7 @@ const metaEnv = (import.meta as { env?: Record<string, string | boolean | undefi
 export const appConfig: AppRuntimeConfig = evaluateApiConfiguration(metaEnv);
 
 export const BRAND_ASSETS = {
-  heroCorridor: '/src/assets/images/hero_citizen_corridor_1797139517538.jpg',
-  wellbeingBanner: '/src/assets/images/wellbeing_guidance_banner_1797139517618.jpg',
-  officeCoordination: '/src/assets/images/office_coordination_editorial_1797139519540.jpg',
+  heroCorridor: `${import.meta.env.BASE_URL}src/assets/images/hero_citizen_corridor_1797139517538.jpg`,
+  wellbeingBanner: `${import.meta.env.BASE_URL}src/assets/images/wellbeing_guidance_banner_1797139517618.jpg`,
+  officeCoordination: `${import.meta.env.BASE_URL}src/assets/images/office_coordination_editorial_1797139519540.jpg`,
 } as const;

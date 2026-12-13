@@ -155,14 +155,15 @@ function devSandboxSessionBridgePlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const enableDevSessionBridge =
-    mode !== 'production' &&
+    command === 'serve' && mode !== 'production' &&
     !env.VITE_API_BASE_URL?.trim() &&
     env.VITE_ENABLE_DEV_SANDBOX !== 'false';
 
   return {
+    base: env.VITE_PUBLIC_BASE || '/',
     define: {
       __OWBD_DEV_SESSION_BRIDGE__: JSON.stringify(enableDevSessionBridge),
     },
@@ -185,6 +186,12 @@ export default defineConfig(({ mode }) => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const indexPath = path.join(distDir, 'index.html');
+          if (fs.existsSync(indexPath)) {
+            fs.copyFileSync(indexPath, path.join(distDir, '404.html'));
+            fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
+            fs.writeFileSync(path.join(distDir, 'release.json'), JSON.stringify({ commit: process.env.GITHUB_SHA || 'local', app: 'One-World.BD-Citizen' }));
           }
         },
       },
