@@ -16,11 +16,11 @@ jobs:
           fetch-depth: 0
       - name: Pre-release source recovery bundle and restore check
         run: |
-          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" 8a03765661eb254da1ea0cb9c55f41c0dba5713a --branches --tags
+          git bundle create "$RUNNER_TEMP/citizen-pre-release.bundle" 5b952d9a27df9fc200e701416be99a9e1cbedd63 --branches --tags
           git bundle verify "$RUNNER_TEMP/citizen-pre-release.bundle"
           git clone --no-checkout "$RUNNER_TEMP/citizen-pre-release.bundle" "$RUNNER_TEMP/restore-check"
-          git -C "$RUNNER_TEMP/restore-check" checkout --detach 8a03765661eb254da1ea0cb9c55f41c0dba5713a
-          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "8a03765661eb254da1ea0cb9c55f41c0dba5713a"
+          git -C "$RUNNER_TEMP/restore-check" checkout --detach 5b952d9a27df9fc200e701416be99a9e1cbedd63
+          test "$(git -C "$RUNNER_TEMP/restore-check" rev-parse HEAD)" = "5b952d9a27df9fc200e701416be99a9e1cbedd63"
           git -C "$RUNNER_TEMP/restore-check" fsck --full
           (cd "$RUNNER_TEMP" && sha256sum citizen-pre-release.bundle > citizen-pre-release.bundle.sha256 && sha256sum -c citizen-pre-release.bundle.sha256)
       - uses: actions/upload-artifact@v4
@@ -48,6 +48,7 @@ jobs:
           grep -q '/One-World.BD-Citizen/assets/' dist/index.html
           find dist/assets -type f -name '*.js' | grep -q .
           cmp dist/index.html dist/404.html
+          for route in wellbeing guidance auth/login auth/register auth/recovery auth/activate portal portal/individual portal/company portal/company/roster portal/applications portal/applications/new portal/reports portal/notifications portal/profile; do cmp dist/index.html "dist/$route/index.html"; done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

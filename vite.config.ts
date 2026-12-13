@@ -190,6 +190,12 @@ export default defineConfig(({ mode, command }) => {
           const indexPath = path.join(distDir, 'index.html');
           if (fs.existsSync(indexPath)) {
             fs.copyFileSync(indexPath, path.join(distDir, '404.html'));
+            // Serve existing static routes directly on GitHub Pages; dynamic case routes retain the SPA fallback.
+            for (const route of ["wellbeing","guidance","auth/login","auth/register","auth/recovery","auth/activate","portal","portal/individual","portal/company","portal/company/roster","portal/applications","portal/applications/new","portal/reports","portal/notifications","portal/profile"]) {
+              const routeDir = path.join(distDir, route);
+              fs.mkdirSync(routeDir, { recursive: true });
+              fs.copyFileSync(indexPath, path.join(routeDir, 'index.html'));
+            }
             fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
             fs.writeFileSync(path.join(distDir, 'release.json'), JSON.stringify({ commit: process.env.GITHUB_SHA || 'local', app: 'One-World.BD-Citizen' }));
           }
