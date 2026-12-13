@@ -355,16 +355,20 @@ export function buildContractRequestHeaders(options: {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
-    'x-owbd-context': JSON.stringify({
+
+  };
+
+  // On Supabase, x-owbd-context is a workspace selector, not JSON metadata.
+  // Public reads require no workspace context. Keep legacy protected/gateway behavior
+  // until each authenticated wire contract is reconciled; do not guess a Company scope.
+  if (!isSupabaseEdge || options.contract.authRequired) {
+    headers['x-owbd-context'] = JSON.stringify({
       op: options.contract.ledgerOperationId,
       ref: options.contract.authoritativeRef,
       ...(options.idempotencyKey ? { requestKey: options.idempotencyKey } : {}),
-      ...(options.expectedRevision !== undefined
-        ? { expectedVersion: options.expectedRevision }
-        : {}),
-    }),
-  };
-
+      ...(options.expectedRevision !== undefined ? { expectedVersion: options.expectedRevision } : {}),
+    });
+  }
   if (options.supabaseAnonKey) {
     headers.apikey = options.supabaseAnonKey;
   }
