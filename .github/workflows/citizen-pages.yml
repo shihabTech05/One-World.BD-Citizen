@@ -128,20 +128,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+  # Preview is a downloadable CI artifact only. The public Pages environment is production.
   deploy_preview:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.release_channel == 'preview'
+    if: false
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy non-certified preview artifact
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - run: echo "Preview publication intentionally disabled on production Pages."
   deploy_certified_production:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.release_channel == 'certified-production'
     needs: build
