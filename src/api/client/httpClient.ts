@@ -391,6 +391,17 @@ export function buildContractRequestHeaders(options: {
 }
 
 const inFlightRequests = new Map<string, Promise<unknown>>();
+const validatorIdentities = new WeakMap<object, number>();
+let nextValidatorIdentity = 0;
+
+function responseValidatorIdentity(validator: object | undefined): number | null {
+  if (!validator) return null;
+  const existing = validatorIdentities.get(validator);
+  if (existing !== undefined) return existing;
+  const identity = ++nextValidatorIdentity;
+  validatorIdentities.set(validator, identity);
+  return identity;
+}
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -632,9 +643,10 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
 
   // Share only identical requests from the same authorization context. A different
   // bearer token, path, payload or revision must reach the server independently.
-  // Never coalesce requests with independent cancellation or validation callbacks.
+  // Never coalesce independently cancellable requests or distinct validation contracts.
+  // Identical validators can share an identical request without bypassing validation.
   const eligibleForSharing =
-    !options.signal && !options.responseValidator &&
+    !options.signal && Boolean(options.responseValidator || options.expectVoid) &&
     (options.contract.method === 'GET' || Boolean(options.idempotencyKey));
   const dedupeKey = eligibleForSharing
     ? JSON.stringify([
@@ -646,6 +658,8 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
         options.expectedRevision ?? null,
         options.body === undefined ? null : JSON.stringify(options.body),
         Boolean(options.suppressSessionInvalidation),
+        responseValidatorIdentity(options.responseValidator),
+        Boolean(options.expectVoid),
       ])
     : null;
 
