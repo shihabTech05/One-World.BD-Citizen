@@ -39,24 +39,52 @@ export function getDefaultPortalHome(user: Pick<AuthUserProfile, 'accountType'>)
   return user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
 }
 
-export function hasAccountPermission(
-  user: Pick<AuthUserProfile, 'accountType' | 'permissions'> | null | undefined,
-  permission: CitizenPermission
+export function isAuthoritativeUserScopeConsistent(
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> | null | undefined
 ): boolean {
   if (!user || !Array.isArray(user.permissions) || user.permissions.length === 0) {
     return false;
   }
-  return user.permissions.includes(permission);
+  if (!user.permissions.includes('CITIZEN_PORTAL_ACCESS')) {
+    return false;
+  }
+  const hasCompanyId = typeof user.companyId === 'string' && user.companyId.trim().length > 0;
+  if (user.accountType === 'COMPANY') {
+    if (!hasCompanyId) return false;
+    if (user.permissions.includes('MANAGE_INDIVIDUAL_APPLICATIONS')) return false;
+    return true;
+  }
+  if (user.accountType === 'INDIVIDUAL') {
+    if (hasCompanyId) return false;
+    if (
+      user.permissions.includes('MANAGE_COMPANY_ROSTER') ||
+      user.permissions.includes('SUBMIT_ROSTER_APPLICATIONS')
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function hasAccountPermission(
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> | null | undefined,
+  permission: CitizenPermission
+): boolean {
+  if (!isAuthoritativeUserScopeConsistent(user)) {
+    return false;
+  }
+  return user!.permissions!.includes(permission);
 }
 
 export function isPortalPathAllowedForUser(
-  user: Pick<AuthUserProfile, 'accountType' | 'permissions'>,
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'>,
   pathname: string
 ): boolean {
   if (!pathname.startsWith('/portal')) {
     return false;
   }
-  if (!hasAccountPermission(user, 'CITIZEN_PORTAL_ACCESS')) {
+  if (!isAuthoritativeUserScopeConsistent(user)) {
     return false;
   }
   if (user.accountType === 'INDIVIDUAL' && pathname.startsWith('/portal/company')) {
@@ -75,7 +103,7 @@ export function isPortalPathAllowedForUser(
 }
 
 export function resolvePostAuthDestination(
-  user: Pick<AuthUserProfile, 'accountType' | 'permissions'>,
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'>,
   requestedPath: string | null | undefined
 ): string {
   const defaultHome = getDefaultPortalHome(user);

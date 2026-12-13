@@ -179,6 +179,7 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, m
   };
   const compUser = {
     accountType: 'COMPANY' as const,
+    companyId: 'comp-001',
     permissions: [
       'CITIZEN_PORTAL_ACCESS',
       'MANAGE_COMPANY_ROSTER',

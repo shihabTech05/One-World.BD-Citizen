@@ -13,6 +13,10 @@ import {
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import type { LanguageCode } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
@@ -50,7 +54,8 @@ export function ProfilePage() {
     },
     onError: (err) => {
       setSaved(false);
-      setErrorMsg(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('ProfilePage.updateProfile', err);
+      setErrorMsg(formatUserFacingApiError(err, dict));
     },
   });
 

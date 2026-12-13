@@ -16,6 +16,7 @@ import {
 } from '../../design-system/components/FeedbackStates';
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import type { CitizenApplication } from '../../api/contracts/types';
 import { formatDateTime } from '../../utilities/format';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
@@ -172,7 +173,7 @@ export function IndividualDashboardPage() {
         <LoadingSkeleton rows={5} />
       ) : error ? (
         <ErrorState
-          message={(error as Error).message}
+          message={formatUserFacingApiError(error, dict)}
           onRetry={() => {
             summaryQuery.refetch();
             appsQuery.refetch();

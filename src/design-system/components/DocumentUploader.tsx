@@ -23,6 +23,10 @@ import type {
   DocumentSlotCode,
   DocumentSlotDefinition,
 } from '../../api/contracts/types';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import { useLocalization } from '../../localization/i18n';
 import { validateFileForSlot } from '../../utilities/validation';
 import { formatDateTime, formatFileSize, toLocaleDigits } from '../../utilities/format';
@@ -138,7 +142,8 @@ export function DocumentUploader({
       const grant = await onAuthorizePreview(doc.documentId);
       setAuthorizedPreview(grant);
     } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('DocumentUploader.openPreview', err);
+      setPreviewError(formatUserFacingApiError(err, dict));
     } finally {
       setPreviewLoading(false);
     }

@@ -13,10 +13,18 @@ import { SendOutlined as SendOutlinedIcon } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import type { DocumentSlotCode } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
+import {
+  isSerbianMissingBackendTranslation,
+  selectLocalizedText,
+} from '../../utilities/localizeRecord';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
@@ -68,7 +76,8 @@ export function EvidenceResponsePage() {
     },
     onError: (err) => {
       setConfirmOpen(false);
-      setErrorMsg(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('EvidenceResponsePage.respond', err);
+      setErrorMsg(formatUserFacingApiError(err, dict));
     },
   });
 
@@ -91,7 +100,8 @@ export function EvidenceResponsePage() {
       );
       queryClient.setQueryData(['application-detail', applicationId], updated);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('EvidenceResponsePage.uploadReplacement', err);
+      setErrorMsg(formatUserFacingApiError(err, dict));
     } finally {
       setUploadingSlot(null);
     }
@@ -102,9 +112,10 @@ export function EvidenceResponsePage() {
 
   if (appQuery.isLoading || refQuery.isLoading) return <LoadingSkeleton rows={4} />;
   if (appQuery.error || !appQuery.data || !refQuery.data) {
+    const errObj = appQuery.error ?? refQuery.error;
     return (
       <ErrorState
-        message={(appQuery.error as Error)?.message ?? dict.common.somethingWentWrong}
+        message={errObj ? formatUserFacingApiError(errObj, dict) : dict.common.somethingWentWrong}
         onRetry={() => appQuery.refetch()}
       />
     );
@@ -164,8 +175,17 @@ export function EvidenceResponsePage() {
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
               {dict.tracking.officeLabels[openRequest.office]} · {formatDateTime(openRequest.createdAt, language)}
             </Typography>
+            {isSerbianMissingBackendTranslation(language, openRequest.reasonSr) && (
+              <Alert severity="info" sx={{ mb: 1.5 }}>
+                {dict.common.backendContentEnglishNotice}
+              </Alert>
+            )}
             <Typography variant="body1">
-              {language === 'bn' ? openRequest.reasonBn : openRequest.reasonEn}
+              {selectLocalizedText(language, {
+                en: openRequest.reasonEn,
+                bn: openRequest.reasonBn,
+                sr: openRequest.reasonSr,
+              })}
             </Typography>
           </CardContent>
         </Card>

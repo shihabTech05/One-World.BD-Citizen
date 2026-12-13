@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -13,10 +14,15 @@ import { ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { formatDateTime } from '../../utilities/format';
+import {
+  isSerbianMissingBackendTranslation,
+  selectLocalizedText,
+} from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function NotificationsPage() {
@@ -93,37 +99,52 @@ export function NotificationsPage() {
       {notifQuery.isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : notifQuery.error ? (
-        <ErrorState message={(notifQuery.error as Error).message} onRetry={() => notifQuery.refetch()} />
+        <ErrorState
+          message={formatUserFacingApiError(notifQuery.error, dict)}
+          onRetry={() => notifQuery.refetch()}
+        />
       ) : filtered.length === 0 ? (
         <EmptyState title={dict.notifications.emptyTitle} description={dict.notifications.emptyDesc} />
       ) : (
-        <Card variant="outlined">
-          <Stack divider={<Divider />}>
-            {filtered.map((item) => (
-              <CardContent
-                key={item.notificationId}
-                sx={{
-                  p: 2.5,
-                  backgroundColor: item.read ? 'background.paper' : DESIGN_TOKENS.colors.brandPrimaryLight,
-                }}
-              >
-                <Stack
-                  direction={{ xs: 'column', sm: 'row' }}
-                  spacing={1.5}
-                 sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between" }}>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                      <Typography variant="subtitle2" sx={{ fontWeight: item.read ? 600 : 700 }}>
-                        {language === 'bn' ? item.titleBn : item.titleEn}
+        <Stack spacing={2}>
+          {filtered.some((item) => isSerbianMissingBackendTranslation(language, item.titleSr)) && (
+            <Alert severity="info">{dict.common.backendContentEnglishNotice}</Alert>
+          )}
+          <Card variant="outlined">
+            <Stack divider={<Divider />}>
+              {filtered.map((item) => (
+                <CardContent
+                  key={item.notificationId}
+                  sx={{
+                    p: 2.5,
+                    backgroundColor: item.read ? 'background.paper' : DESIGN_TOKENS.colors.brandPrimaryLight,
+                  }}
+                >
+                  <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    spacing={1.5}
+                   sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: item.read ? 600 : 700 }}>
+                          {selectLocalizedText(language, {
+                            en: item.titleEn,
+                            bn: item.titleBn,
+                            sr: item.titleSr,
+                          })}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" className="tabular-nums">
+                          · {formatDateTime(item.createdAt, language, true)}
+                        </Typography>
+                      </Stack>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {selectLocalizedText(language, {
+                          en: item.bodyEn,
+                          bn: item.bodyBn,
+                          sr: item.bodySr,
+                        })}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary" className="tabular-nums">
-                        · {formatDateTime(item.createdAt, language, true)}
-                      </Typography>
-                    </Stack>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                      {language === 'bn' ? item.bodyBn : item.bodyEn}
-                    </Typography>
-                  </Box>
+                    </Box>
                   <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
                     {!item.read && (
                       <Button
@@ -150,9 +171,10 @@ export function NotificationsPage() {
                   </Stack>
                 </Stack>
               </CardContent>
-            ))}
-          </Stack>
-        </Card>
+              ))}
+            </Stack>
+          </Card>
+        </Stack>
       )}
     </Box>
   );

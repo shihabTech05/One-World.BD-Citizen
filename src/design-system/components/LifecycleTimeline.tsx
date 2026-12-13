@@ -1,10 +1,14 @@
 import React from 'react';
-import { Box, Stack, Typography } from '@mui/material';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import { CheckCircle as CheckCircleIcon } from '@mui/icons-material';
 import { RadioButtonChecked as RadioButtonCheckedIcon } from '@mui/icons-material';
 import type { ApplicationTimelineEvent } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { formatDateTime } from '../../utilities/format';
+import {
+  isSerbianMissingBackendTranslation,
+  selectLocalizedText,
+} from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { StatusChip } from './StatusChip';
 
@@ -15,9 +19,17 @@ export function LifecycleTimeline({
 }) {
   const { language, dict } = useLocalization();
   const ordered = [...events].reverse();
+  const showEnglishSourceNotice = ordered.some((evt) =>
+    isSerbianMissingBackendTranslation(language, evt.titleSr)
+  );
 
   return (
     <Stack spacing={0}>
+      {showEnglishSourceNotice && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {dict.common.backendContentEnglishNotice}
+        </Alert>
+      )}
       {ordered.map((evt, idx) => {
         const isLatest = idx === 0;
         const isLast = idx === ordered.length - 1;
@@ -39,7 +51,11 @@ export function LifecycleTimeline({
                 spacing={0.75}
                sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between" }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                  {language === 'bn' ? evt.titleBn : evt.titleEn}
+                  {selectLocalizedText(language, {
+                    en: evt.titleEn,
+                    bn: evt.titleBn,
+                    sr: evt.titleSr,
+                  })}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" className="tabular-nums">
                   {formatDateTime(evt.timestamp, language, true)}
@@ -49,7 +65,11 @@ export function LifecycleTimeline({
                 {dict.tracking.officeLabels[evt.office]}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                {language === 'bn' ? evt.descriptionBn : evt.descriptionEn}
+                {selectLocalizedText(language, {
+                  en: evt.descriptionEn,
+                  bn: evt.descriptionBn,
+                  sr: evt.descriptionSr,
+                })}
               </Typography>
               <Box sx={{ mt: 1 }}>
                 <StatusChip status={evt.statusAfter} />

@@ -20,6 +20,7 @@ import type {
 import { useLocalization } from '../../../localization/i18n';
 import { StatusChip } from '../../../design-system/components/StatusChip';
 import { formatCurrencyEur } from '../../../utilities/format';
+import { selectLocalizedText } from '../../../utilities/localizeRecord';
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
   return (
@@ -55,26 +56,32 @@ export function FM07ReviewSubmitStep({
 
   const getDiv = (code: string) => {
     const f = dataset.divisions.find((d) => d.code === code);
-    return f ? (language === 'bn' ? f.nameBn : f.nameEn) : code;
+    return f ? selectLocalizedText(language, { en: f.nameEn, bn: f.nameBn, sr: f.nameSr }) : code;
   };
   const getDis = (code: string) => {
     const f = dataset.districts.find((d) => d.code === code);
-    return f ? (language === 'bn' ? f.nameBn : f.nameEn) : code;
+    return f ? selectLocalizedText(language, { en: f.nameEn, bn: f.nameBn, sr: f.nameSr }) : code;
   };
   const getNationality = (codeOrLabel: string) => {
     const normalized = codeOrLabel === 'Bangladeshi' ? 'BD' : codeOrLabel;
     const f = dataset.nationalities?.find(
       (n) => n.code === normalized || n.labelEn === codeOrLabel
     );
-    return f ? (language === 'bn' ? f.labelBn : f.labelEn) : codeOrLabel;
+    return f
+      ? selectLocalizedText(language, { en: f.labelEn, bn: f.labelBn, sr: f.labelSr })
+      : codeOrLabel;
   };
   const getTrade = (code: string) => {
     const f = dataset.trades.find((tr) => tr.code === code);
-    return f ? (language === 'bn' ? f.labelBn : f.labelEn) : code;
+    return f
+      ? selectLocalizedText(language, { en: f.labelEn, bn: f.labelBn, sr: f.labelSr })
+      : code;
   };
   const getCity = (code: string) => {
     const f = dataset.serbiaCities.find((c) => c.code === code);
-    return f ? (language === 'bn' ? f.labelBn : f.labelEn) : code;
+    return f
+      ? selectLocalizedText(language, { en: f.labelEn, bn: f.labelBn, sr: f.labelSr })
+      : code;
   };
 
   const errorCount = Object.keys(errors).length;
@@ -88,13 +95,7 @@ export function FM07ReviewSubmitStep({
         </Typography>
       </Box>
 
-      {errorCount > 0 && (
-        <Alert severity="error">
-          {language === 'bn'
-            ? 'জমা দেওয়ার আগে অনুগ্রহ করে পূর্ববর্তী ধাপগুলোর আবশ্যিক ঘর ও ঘোষণাগুলো সম্পন্ন করুন।'
-            : 'Please complete all required fields, mandatory documents, and declarations before submitting.'}
-        </Alert>
-      )}
+      {errorCount > 0 && <Alert severity="error">{dict.wizard.fm07.completeRequiredAlert}</Alert>}
 
       {/* FM02 Summary */}
       <Box>

@@ -16,19 +16,29 @@ import { ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
 import { CheckCircleOutlined as CheckCircleOutlineIcon } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { useLocalization } from '../../localization/i18n';
 import { BRAND_ASSETS } from '../../app/configuration/env';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { formatDateTime } from '../../utilities/format';
+import {
+  isSerbianMissingBackendTranslation,
+  selectLocalizedStringList,
+  selectLocalizedText,
+} from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function WellbeingPage() {
   const { dict, language } = useLocalization();
 
   const { data: articles = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['public-wellbeing'],
-    queryFn: ({ signal }) => citizenApi.getWellbeingContent(signal),
+    queryKey: ['public-wellbeing', language],
+    queryFn: ({ signal }) => citizenApi.getWellbeingContent(signal, language),
   });
+
+  const showBackendEnglishNotice =
+    articles.length > 0 &&
+    articles.some((article) => isSerbianMissingBackendTranslation(language, article.titleSr));
 
   const faqs = [
     { q: dict.wellbeing.faq1Q, a: dict.wellbeing.faq1A },
@@ -72,37 +82,56 @@ export function WellbeingPage() {
       {isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : error ? (
-        <ErrorState message={(error as Error).message} onRetry={() => refetch()} />
+        <ErrorState message={formatUserFacingApiError(error, dict)} onRetry={() => refetch()} />
       ) : (
-        <Grid container spacing={3} sx={{ mb: 6 }}>
-          {articles.map((article) => (
-            <Grid key={article.articleId} size={{ xs: 12, md: 6 }}>
-              <Card variant="outlined" sx={{ height: '100%' }}>
-                <CardContent sx={{ p: 3 }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
-                    {formatDateTime(article.updatedAt, language)}
-                  </Typography>
-                  <Typography variant="h6" sx={{ mb: 1 }}>
-                    {language === 'bn' ? article.titleBn : article.titleEn}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    {language === 'bn' ? article.summaryBn : article.summaryEn}
-                  </Typography>
-                  <Stack spacing={1.25}>
-                    {(language === 'bn' ? article.pointsBn : article.pointsEn).map((pt) => (
-                      <Stack key={pt} direction="row" spacing={1.25} sx={{ alignItems: "flex-start" }}>
-                        <CheckCircleOutlineIcon
-                          sx={{ fontSize: 18, color: DESIGN_TOKENS.colors.brandPrimary, mt: 0.3, flexShrink: 0 }}
-                        />
-                        <Typography variant="body2">{pt}</Typography>
-                      </Stack>
-                    ))}
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
+        <Box sx={{ mb: 6 }}>
+          {showBackendEnglishNotice && (
+            <Alert severity="info" sx={{ mb: 2.5 }}>
+              {dict.common.backendContentEnglishNotice}
+            </Alert>
+          )}
+          <Grid container spacing={3}>
+            {articles.map((article) => (
+              <Grid key={article.articleId} size={{ xs: 12, md: 6 }}>
+                <Card variant="outlined" sx={{ height: '100%' }}>
+                  <CardContent sx={{ p: 3 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.75 }}>
+                      {formatDateTime(article.updatedAt, language)}
+                    </Typography>
+                    <Typography variant="h6" sx={{ mb: 1 }}>
+                      {selectLocalizedText(language, {
+                        en: article.titleEn,
+                        bn: article.titleBn,
+                        sr: article.titleSr,
+                      })}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      {selectLocalizedText(language, {
+                        en: article.summaryEn,
+                        bn: article.summaryBn,
+                        sr: article.summarySr,
+                      })}
+                    </Typography>
+                    <Stack spacing={1.25}>
+                      {selectLocalizedStringList(language, {
+                        en: article.pointsEn,
+                        bn: article.pointsBn,
+                        sr: article.pointsSr,
+                      }).map((pt) => (
+                        <Stack key={pt} direction="row" spacing={1.25} sx={{ alignItems: "flex-start" }}>
+                          <CheckCircleOutlineIcon
+                            sx={{ fontSize: 18, color: DESIGN_TOKENS.colors.brandPrimary, mt: 0.3, flexShrink: 0 }}
+                          />
+                          <Typography variant="body2">{pt}</Typography>
+                        </Stack>
+                      ))}
+                    </Stack>
+                  </CardContent>
+                </Card>
+              </Grid>
+            ))}
+          </Grid>
+        </Box>
       )}
 
       <Box sx={{ maxWidth: 880 }}>

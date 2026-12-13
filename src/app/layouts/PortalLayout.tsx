@@ -35,6 +35,7 @@ import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { LanguageSelector } from '../../design-system/components/LanguageSelector';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
+import { selectDisplayName } from '../../utilities/localizeRecord';
 import { hasAccountPermission } from '../configuration/sessionRules';
 import { useAuth } from '../providers/AuthProvider';
 
@@ -114,7 +115,7 @@ export function PortalLayout() {
           }}
         >
           <Typography variant="subtitle2" noWrap>
-            {language === 'bn' ? user.fullNameBn : user.fullNameEn}
+            {selectDisplayName(language, user.fullNameEn, user.fullNameBn)}
           </Typography>
           <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
             {isCompany ? user.companyName : user.email}

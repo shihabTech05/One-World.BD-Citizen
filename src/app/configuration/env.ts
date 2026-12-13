@@ -131,6 +131,9 @@ function resolveCredentialsMode(
   return 'include';
 }
 
+export const APP_VERSION = 'R3.2.1';
+export const APP_REVISION = 'B01-V1.4';
+
 export function evaluateApiConfiguration(
   env: Record<string, string | boolean | undefined>
 ): AppRuntimeConfig {
@@ -157,7 +160,7 @@ export function evaluateApiConfiguration(
       useDevSandbox: false,
       configurationStatus: 'INVALID_API_URL',
       configurationIssue: issue,
-      appVersion: 'R3.2.0',
+      appVersion: APP_VERSION,
     };
   }
 
@@ -172,7 +175,7 @@ export function evaluateApiConfiguration(
       useDevSandbox: false,
       configurationStatus: 'INVALID_API_URL',
       configurationIssue: supabaseUrlCheck.issue.replace('VITE_API_BASE_URL', 'VITE_SUPABASE_URL'),
-      appVersion: 'R3.2.0',
+      appVersion: APP_VERSION,
     };
   }
 
@@ -187,7 +190,7 @@ export function evaluateApiConfiguration(
       useDevSandbox: false,
       configurationStatus: 'INVALID_API_URL',
       configurationIssue: supabaseKeyCheck.issue,
-      appVersion: 'R3.2.0',
+      appVersion: APP_VERSION,
     };
   }
 
@@ -204,7 +207,7 @@ export function evaluateApiConfiguration(
       useDevSandbox: false,
       configurationStatus: 'CONFIGURED_REMOTE',
       configurationIssue: null,
-      appVersion: 'R3.2.0',
+      appVersion: APP_VERSION,
     };
   }
 
@@ -221,7 +224,7 @@ export function evaluateApiConfiguration(
       configurationStatus: 'MISSING_PRODUCTION_API_URL',
       configurationIssue:
         'Authoritative Citizen API URL (VITE_API_BASE_URL) is not configured for production.',
-      appVersion: 'R3.2.0',
+      appVersion: APP_VERSION,
     };
   }
 
@@ -237,7 +240,7 @@ export function evaluateApiConfiguration(
       configurationStatus: 'MISSING_PRODUCTION_API_URL',
       configurationIssue:
         'Development sandbox is disabled and VITE_API_BASE_URL is not configured.',
-      appVersion: 'R3.2.0',
+      appVersion: APP_VERSION,
     };
   }
 
@@ -251,7 +254,7 @@ export function evaluateApiConfiguration(
     useDevSandbox: true,
     configurationStatus: 'DEV_SANDBOX',
     configurationIssue: null,
-    appVersion: 'R3.2.0',
+    appVersion: APP_VERSION,
   };
 }
 

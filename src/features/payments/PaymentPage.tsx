@@ -17,6 +17,10 @@ import { ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
@@ -57,7 +61,8 @@ export function PaymentPage() {
       queryClient.invalidateQueries({ queryKey: ['applications'] });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('PaymentPage.createOrder', err);
+      setActionError(formatUserFacingApiError(err, dict));
     },
   });
 
@@ -81,7 +86,8 @@ export function PaymentPage() {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('PaymentPage.simulatePayment', err);
+      setActionError(formatUserFacingApiError(err, dict));
     },
   });
 
@@ -92,7 +98,11 @@ export function PaymentPage() {
   if (appQuery.error || !appQuery.data) {
     return (
       <ErrorState
-        message={(appQuery.error as Error)?.message ?? dict.common.somethingWentWrong}
+        message={
+          appQuery.error
+            ? formatUserFacingApiError(appQuery.error, dict)
+            : dict.common.somethingWentWrong
+        }
         onRetry={() => appQuery.refetch()}
       />
     );

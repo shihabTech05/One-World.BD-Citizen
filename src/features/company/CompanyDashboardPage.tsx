@@ -15,8 +15,10 @@ import {
 } from '../../design-system/components/FeedbackStates';
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import type { CitizenApplication } from '../../api/contracts/types';
 import { formatDateTime } from '../../utilities/format';
+import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function CompanyDashboardPage() {
@@ -57,9 +59,11 @@ export function CompanyDashboardPage() {
       render: (row) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {language === 'bn'
-              ? row.formData.fm02.fm02_full_name_bn
-              : row.formData.fm02.fm02_full_name_en}
+            {selectDisplayName(
+              language,
+              row.formData.fm02.fm02_full_name_en,
+              row.formData.fm02.fm02_full_name_bn
+            )}
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
             {row.formData.fm03.fm03_passport_number || '—'}
@@ -173,7 +177,7 @@ export function CompanyDashboardPage() {
         <LoadingSkeleton rows={5} />
       ) : error ? (
         <ErrorState
-          message={(error as Error).message}
+          message={formatUserFacingApiError(error, dict)}
           onRetry={() => {
             summaryQuery.refetch();
             appsQuery.refetch();
@@ -244,9 +248,11 @@ export function CompanyDashboardPage() {
                     <StatusChip status={row.status} />
                   </Stack>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    {language === 'bn'
-                      ? row.formData.fm02.fm02_full_name_bn
-                      : row.formData.fm02.fm02_full_name_en}
+                    {selectDisplayName(
+                      language,
+                      row.formData.fm02.fm02_full_name_en,
+                      row.formData.fm02.fm02_full_name_bn
+                    )}
                   </Typography>
                   <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
                     <StatusChip status={row.citizenClaimStatus} />

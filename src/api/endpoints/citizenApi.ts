@@ -15,8 +15,20 @@ import {
   validateAuthResendVerificationResponse,
   validateAuthSession,
   validateAuthUserProfile,
+  validateAuthorizedDocumentPreview,
+  validateAuthorizedReportDownload,
+  validateCitizenApplication,
+  validateCitizenApplicationList,
   validateClaimActivationResponse,
+  validateCompanyRosterCitizen,
+  validateCompanyRosterList,
   validateDashboardSummary,
+  validateNotificationItem,
+  validateNotificationList,
+  validatePaymentOrder,
+  validateReferenceDataset,
+  validateVerificationReportList,
+  validateWellbeingArticles,
 } from '../contracts/runtimeValidators';
 import type {
   AccountType,
@@ -52,6 +64,10 @@ const DEV_BRIDGE_ACTIVE =
 const SANDBOX_ENABLED =
   (typeof __OWBD_DEV_SESSION_BRIDGE__ === 'undefined' || __OWBD_DEV_SESSION_BRIDGE__) &&
   appConfig.useDevSandbox;
+
+function isSupabaseEdgeApiBaseUrl(url: string): boolean {
+  return /\.supabase\.co(\/|$)/i.test(url);
+}
 
 async function simulateLatency(signal?: AbortSignal): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -188,10 +204,14 @@ export const citizenApi = {
     return executeRemoteHttpRequest<ReferenceDataset>({
       contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
       signal,
+      responseValidator: validateReferenceDataset,
     });
   },
 
-  async getWellbeingContent(signal?: AbortSignal): Promise<readonly PublishedWellbeingArticle[]> {
+  async getWellbeingContent(
+    signal?: AbortSignal,
+    locale?: LanguageCode
+  ): Promise<readonly PublishedWellbeingArticle[]> {
     if (SANDBOX_ENABLED) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
@@ -201,7 +221,9 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<readonly PublishedWellbeingArticle[]>({
       contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
+      query: locale ? { locale: locale.toUpperCase() } : undefined,
       signal,
+      responseValidator: validateWellbeingArticles,
     });
   },
 
@@ -215,7 +237,15 @@ export const citizenApi = {
       await persistSandboxHttpOnlyCookie(session);
       return session;
     }
-    if (appConfig.managedAuthReady && (!appConfig.apiBaseUrl || identifier.includes('@') || identifier.startsWith('+880'))) {
+    // When direct Supabase Managed Auth is configured (or apiBaseUrl points to Supabase Edge Functions
+    // where /auth/v1/token does not exist), route through managedAuthClient cleanly.
+    if (
+      appConfig.managedAuthReady &&
+      (!appConfig.apiBaseUrl ||
+        isSupabaseEdgeApiBaseUrl(appConfig.apiBaseUrl) ||
+        identifier.includes('@') ||
+        identifier.startsWith('+880'))
+    ) {
       return managedAuthClient.signInWithPassword(identifier, payload.password);
     }
     return executeRemoteHttpRequest<AuthSession>({
@@ -361,7 +391,16 @@ export const citizenApi = {
     if (appConfig.configurationStatus !== 'CONFIGURED_REMOTE') {
       return null;
     }
-    if (appConfig.managedAuthReady && !appConfig.apiBaseUrl) {
+    // Reconciled Fix 03 session restoration:
+    // - When Supabase Managed Auth is active (with or without Supabase Edge apiBaseUrl),
+    //   always validate via managedAuthClient (/auth/v1/user) instead of hitting an Edge Function.
+    //   Never store bearer tokens in localStorage/sessionStorage or invent a fake cookie service.
+    // - When an authoritative first-party HttpOnly cookie gateway is configured (non-Supabase
+    //   apiBaseUrl with credentialsMode === 'include'), restore cleanly via cookie-authenticated GET.
+    if (appConfig.managedAuthReady || isSupabaseEdgeApiBaseUrl(appConfig.apiBaseUrl)) {
+      if (!accessToken) {
+        return null;
+      }
       return managedAuthClient.getSession(accessToken, signal);
     }
     try {
@@ -398,7 +437,15 @@ export const citizenApi = {
       await persistSandboxHttpOnlyCookie(refreshed);
       return refreshed;
     }
-    if (appConfig.managedAuthReady && refreshToken) {
+    if (appConfig.managedAuthReady) {
+      if (!refreshToken) {
+        throw new ApiClientError({
+          code: 'SESSION_EXPIRED',
+          message: 'Managed Auth refresh requires an active in-memory refresh token.',
+          operationId: CITIZEN_API_OPERATIONS.AUTH_REFRESH_SESSION.operationId,
+          statusCode: 401,
+        });
+      }
       return managedAuthClient.refreshSession(refreshToken);
     }
     return executeRemoteHttpRequest<AuthSession>({
@@ -439,9 +486,15 @@ export const citizenApi = {
         () => devSandboxServer.recoverClaimActivation(payload, idempotencyKey)
       );
     }
+    // Reconciled A18 public contract: clientRef + requestKey (plus optional passportNumber)
     return executeRemoteHttpRequest<AuthClaimRecoveryResponse>({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
-      body: payload,
+      body: {
+        clientRef: payload.clientReference.trim(),
+        clientReference: payload.clientReference.trim(),
+        requestKey: idempotencyKey,
+        ...(payload.passportNumber ? { passportNumber: payload.passportNumber.trim().toUpperCase() } : {}),
+      },
       idempotencyKey,
       responseValidator: validateAuthClaimRecoveryResponse,
     });
@@ -498,6 +551,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
       accessToken,
       signal,
+      responseValidator: validateCompanyRosterList,
     });
   },
 
@@ -525,6 +579,7 @@ export const citizenApi = {
       accessToken,
       body: payload,
       idempotencyKey,
+      responseValidator: validateCompanyRosterCitizen,
     });
   },
 
@@ -543,6 +598,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.APP_LIST,
       accessToken,
       signal,
+      responseValidator: validateCitizenApplicationList,
     });
   },
 
@@ -563,6 +619,7 @@ export const citizenApi = {
       accessToken,
       pathParams: { applicationId },
       signal,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -582,6 +639,7 @@ export const citizenApi = {
       accessToken,
       body: payload,
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -603,6 +661,7 @@ export const citizenApi = {
       pathParams: { applicationId },
       body: { formData },
       expectedRevision,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -624,6 +683,7 @@ export const citizenApi = {
       pathParams: { applicationId },
       expectedRevision,
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -655,6 +715,7 @@ export const citizenApi = {
       body: fileMeta,
       expectedRevision,
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -681,6 +742,7 @@ export const citizenApi = {
       accessToken,
       pathParams: { applicationId, documentId },
       expectedRevision,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -702,6 +764,7 @@ export const citizenApi = {
       accessToken,
       pathParams: { applicationId, documentId },
       signal,
+      responseValidator: validateAuthorizedDocumentPreview,
     });
   },
 
@@ -732,6 +795,7 @@ export const citizenApi = {
       body: { formData },
       expectedRevision,
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -751,6 +815,7 @@ export const citizenApi = {
       accessToken,
       pathParams: { applicationId },
       idempotencyKey,
+      responseValidator: validatePaymentOrder,
     });
   },
 
@@ -772,6 +837,7 @@ export const citizenApi = {
       pathParams: { paymentId },
       body: { outcome },
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -792,6 +858,7 @@ export const citizenApi = {
       accessToken,
       pathParams: { applicationId },
       signal,
+      responseValidator: validatePaymentOrder,
     });
   },
 
@@ -824,6 +891,7 @@ export const citizenApi = {
       body: { responseNote },
       expectedRevision,
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -856,6 +924,7 @@ export const citizenApi = {
       body: { formData, correctionNote },
       expectedRevision,
       idempotencyKey,
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -874,6 +943,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.REPORT_LIST,
       accessToken,
       signal,
+      responseValidator: validateVerificationReportList,
     });
   },
 
@@ -894,6 +964,7 @@ export const citizenApi = {
       accessToken,
       pathParams: { reportId },
       signal,
+      responseValidator: validateAuthorizedReportDownload,
     });
   },
 
@@ -912,6 +983,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.NOTIF_LIST,
       accessToken,
       signal,
+      responseValidator: validateNotificationList,
     });
   },
 
@@ -929,6 +1001,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
       accessToken,
       pathParams: { notificationId },
+      responseValidator: validateNotificationItem,
     });
   },
 

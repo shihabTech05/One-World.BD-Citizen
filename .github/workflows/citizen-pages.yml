@@ -51,6 +51,34 @@ jobs:
           find dist/assets -type f -name '*.js' | grep -q .
           cmp dist/index.html dist/404.html
           for route in wellbeing guidance auth/login auth/register auth/recovery auth/activate portal portal/individual portal/company portal/company/roster portal/applications portal/applications/new portal/reports portal/notifications portal/profile; do cmp dist/index.html "dist/$route/index.html"; done
+      - name: Public deployment security audit (block internal docs, secrets, SQL & sandbox artifacts)
+        run: |
+          set -e
+          if [ -d public/assets/aistudio ] || [ -d dist/assets/aistudio ]; then
+            echo "SECURITY FAIL: internal aistudio artifact directory detected" >&2
+            exit 1
+          fi
+          if find public dist -type f \( -iname '*ledger*' -o -iname '*.sql' -o -iname '*.bundle' \) | grep -q .; then
+            echo "SECURITY FAIL: internal ledger, SQL, or bundle file detected in public/ or dist/" >&2
+            exit 1
+          fi
+          if grep -rnEI '(sb_secret_[A-Za-z0-9_-]{6,}|dev-synthetic-pass|ariful\.islam@example\.test|rep@dhakatalent\.example\.test|nabila\.rahman@example\.test|/__dev_sandbox/session)' dist/; then
+            echo "SECURITY FAIL: forbidden secret or synthetic test credential found in dist/" >&2
+            exit 1
+          fi
+      - name: Verify release metadata and hosted acceptance release gate
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          grep -q '"version": "R3.2.1"' dist/release.json
+          grep -q '"revision": "B01-V1.4"' dist/release.json
+          if [ -z "$VITE_API_BASE_URL" ] || [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "RELEASE GATE STATUS: HOSTED_ACCEPTANCE_BLOCKED (production API / managed auth vars not provisioned; frontend build & local verification passed, complete hosted B01 functional acceptance NOT claimed)."
+          else
+            echo "RELEASE GATE STATUS: PRODUCTION_CONFIG_PRESENT (verify live hosted acceptance suite before sign-off)."
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

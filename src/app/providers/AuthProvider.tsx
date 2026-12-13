@@ -18,6 +18,7 @@ import type { AuthSession, AuthUserProfile } from '../../api/contracts/types';
 import { appConfig } from '../configuration/env';
 import {
   hasAccountPermission,
+  isAuthoritativeUserScopeConsistent,
   isAuthFailureError,
   isRecoverableNetworkError,
   isSessionExpired,
@@ -59,8 +60,9 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function isValidAuthenticatedSession(candidate: AuthSession | null): candidate is AuthSession {
-  if (!candidate || !candidate.accessToken || !candidate.user) return false;
+  if (!candidate || !candidate.accessToken || !candidate.user || !candidate.user.userId) return false;
   if (isSessionExpired(candidate.expiresAt)) return false;
+  if (!isAuthoritativeUserScopeConsistent(candidate.user)) return false;
   if (!hasAccountPermission(candidate.user, 'CITIZEN_PORTAL_ACCESS')) return false;
   return true;
 }
@@ -87,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const restoreControllerRef = useRef<AbortController | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
 
-  const broadcastAuthEvent = useCallback((type: 'SIGNED_OUT' | 'SESSION_REVOKED') => {
+  const broadcastAuthEvent = useCallback((type: 'SIGNED_OUT' | 'SESSION_REVOKED' | 'SESSION_EXPIRED') => {
     try {
       broadcastChannelRef.current?.postMessage({ type });
     } catch {
@@ -108,8 +110,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void queryClient.cancelQueries();
       queryClient.clear();
 
-      if (!fromCrossTab && reason === 'REVOKED') {
-        broadcastAuthEvent('SESSION_REVOKED');
+      if (!fromCrossTab) {
+        broadcastAuthEvent(reason === 'REVOKED' ? 'SESSION_REVOKED' : 'SESSION_EXPIRED');
       }
 
       if (
@@ -127,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [broadcastAuthEvent, queryClient]
   );
 
-  // Cross-tab logout & revocation propagation (never transmits raw tokens)
+  // Cross-tab logout, expiry & revocation propagation (never transmits raw tokens)
   useEffect(() => {
     if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
       return;
@@ -147,6 +149,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         queryClient.clear();
       } else if (event.data?.type === 'SESSION_REVOKED') {
         handleSessionInvalidated('REVOKED', true);
+      } else if (event.data?.type === 'SESSION_EXPIRED') {
+        handleSessionInvalidated('EXPIRED', true);
       }
     };
     return () => {
@@ -361,9 +365,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [handleSessionInvalidated, queryClient]
   );
 
-  const updateSessionUser = useCallback((updatedUser: AuthUserProfile) => {
-    setSession((prev) => (prev ? { ...prev, user: updatedUser } : prev));
-  }, []);
+  const updateSessionUser = useCallback(
+    (updatedUser: AuthUserProfile) => {
+      setSession((prev) => {
+        if (!prev) return prev;
+        if (
+          prev.user.userId !== updatedUser.userId ||
+          prev.user.accountType !== updatedUser.accountType ||
+          prev.user.companyId !== updatedUser.companyId ||
+          !isAuthoritativeUserScopeConsistent(updatedUser)
+        ) {
+          return prev;
+        }
+        return { ...prev, user: updatedUser };
+      });
+    },
+    []
+  );
 
   const clearSessionInvalidationNotice = useCallback(() => {
     setSessionInvalidationReason(null);

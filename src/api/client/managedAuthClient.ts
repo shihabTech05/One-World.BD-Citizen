@@ -48,7 +48,7 @@ const STAFF_ROLES = new Set([
 
 function isStaffOnlyAccount(user: SupabaseUserPayload): boolean {
   const role = String(
-    user.app_metadata?.role ?? user.app_metadata?.owbd_role ?? user.user_metadata?.staffRole ?? ''
+    user.app_metadata?.role ?? user.app_metadata?.owbd_role ?? user.app_metadata?.staff_role ?? ''
   )
     .trim()
     .toUpperCase();
@@ -101,20 +101,64 @@ function validateSupabaseTokenPayload(
 
 /**
  * Maps a Supabase Managed Auth user payload into an AuthUserProfile.
- * SECURITY: Never fabricates or assigns default Citizen permissions locally; permissions
- * must come exclusively from authoritative backend-signed `app_metadata.permissions`.
+ * SECURITY (Fix 02):
+ * - Authorization-sensitive attributes (`accountType`, `companyId`, `clientReference`, `permissions`)
+ *   MUST come exclusively from backend-signed `app_metadata`. Never falls back to user-writable `user_metadata`.
+ * - Never defaults a missing or invalid `app_metadata.account_type` to `INDIVIDUAL` (fail-closed).
+ * - Requires authoritative `app_metadata.company_id` for `COMPANY` accounts and forbids `company_id`
+ *   or cross-account permissions on `INDIVIDUAL` accounts (and vice versa).
+ * - `user_metadata` is strictly limited to non-authorization display attributes.
  */
-export function mapSupabaseUserToCitizenProfile(user: SupabaseUserPayload): AuthUserProfile {
+export function mapSupabaseUserToCitizenProfile(
+  user: SupabaseUserPayload,
+  operationId: string = CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId
+): AuthUserProfile {
   const meta = user.user_metadata ?? {};
   const appMeta = user.app_metadata ?? {};
 
-  const rawType = String(appMeta.account_type ?? meta.accountType ?? '')
-    .trim()
-    .toUpperCase();
-  const accountType: AccountType = rawType === 'COMPANY' ? 'COMPANY' : 'INDIVIDUAL';
+  const rawType =
+    typeof appMeta.account_type === 'string' ? appMeta.account_type.trim().toUpperCase() : '';
+  if (rawType !== 'INDIVIDUAL' && rawType !== 'COMPANY') {
+    throw new ApiClientError({
+      code: 'FORBIDDEN',
+      message:
+        'Backend did not return an authoritative app_metadata.account_type (INDIVIDUAL or COMPANY).',
+      operationId,
+      statusCode: 403,
+    });
+  }
+  const accountType: AccountType = rawType;
 
   // Strictly extract backend-signed permissions from app_metadata only (fail-closed if absent)
   const verifiedPermissions = validateCitizenPermissions(appMeta.permissions);
+
+  const authoritativeCompanyId =
+    typeof appMeta.company_id === 'string' && appMeta.company_id.trim()
+      ? appMeta.company_id.trim()
+      : undefined;
+
+  if (accountType === 'COMPANY' && !authoritativeCompanyId) {
+    throw new ApiClientError({
+      code: 'FORBIDDEN',
+      message: 'Company account is missing authoritative app_metadata.company_id.',
+      operationId,
+      statusCode: 403,
+    });
+  }
+
+  if (accountType === 'INDIVIDUAL' && authoritativeCompanyId) {
+    throw new ApiClientError({
+      code: 'FORBIDDEN',
+      message: 'Individual account must not carry an authoritative company_id scope.',
+      operationId,
+      statusCode: 403,
+    });
+  }
+
+  const authoritativeClientRef =
+    typeof appMeta.client_reference === 'string' && appMeta.client_reference.trim()
+      ? appMeta.client_reference.trim()
+      : undefined;
 
   const preferredLanguage = normalizeLanguageCode(
     typeof meta.preferredLanguage === 'string' ? meta.preferredLanguage : 'en'
@@ -122,12 +166,7 @@ export function mapSupabaseUserToCitizenProfile(user: SupabaseUserPayload): Auth
 
   return {
     userId: user.id,
-    clientReference:
-      typeof appMeta.client_reference === 'string'
-        ? appMeta.client_reference
-        : typeof meta.clientReference === 'string'
-          ? meta.clientReference
-          : undefined,
+    clientReference: authoritativeClientRef,
     accountType,
     fullNameEn:
       typeof meta.fullNameEn === 'string' && meta.fullNameEn.trim()
@@ -151,16 +190,19 @@ export function mapSupabaseUserToCitizenProfile(user: SupabaseUserPayload): Auth
     accountActivated: Boolean(user.email_confirmed_at || user.phone_confirmed_at),
     preferredLanguage,
     permissions: verifiedPermissions,
-    companyId:
-      typeof appMeta.company_id === 'string'
-        ? appMeta.company_id
-        : typeof meta.companyId === 'string'
-          ? meta.companyId
-          : undefined,
-    companyName: typeof meta.companyName === 'string' ? meta.companyName : undefined,
-    companyRegNumber: typeof meta.companyRegNumber === 'string' ? meta.companyRegNumber : undefined,
+    companyId: authoritativeCompanyId,
+    companyName:
+      accountType === 'COMPANY' && typeof meta.companyName === 'string'
+        ? meta.companyName
+        : undefined,
+    companyRegNumber:
+      accountType === 'COMPANY' && typeof meta.companyRegNumber === 'string'
+        ? meta.companyRegNumber
+        : undefined,
     representativeTitle:
-      typeof meta.representativeTitle === 'string' ? meta.representativeTitle : undefined,
+      accountType === 'COMPANY' && typeof meta.representativeTitle === 'string'
+        ? meta.representativeTitle
+        : undefined,
   };
 }
 
@@ -196,6 +238,45 @@ function assertAuthorizedCitizenAccount(
       statusCode: 403,
     });
   }
+
+  if (profile.accountType === 'COMPANY') {
+    if (!profile.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Company account is missing authoritative company_id ownership.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+    if (profile.permissions.includes('MANAGE_INDIVIDUAL_APPLICATIONS')) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Company account received incompatible individual application permission.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+  } else {
+    if (profile.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Individual account received incompatible company ownership scope.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+    if (
+      profile.permissions.includes('MANAGE_COMPANY_ROSTER') ||
+      profile.permissions.includes('SUBMIT_ROSTER_APPLICATIONS')
+    ) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Individual account received incompatible company roster permissions.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+  }
 }
 
 export function buildSessionFromSupabasePayload(
@@ -211,7 +292,7 @@ export function buildSessionFromSupabasePayload(
     });
   }
 
-  const profile = mapSupabaseUserToCitizenProfile(payload.user);
+  const profile = mapSupabaseUserToCitizenProfile(payload.user, operationId);
   assertAuthorizedCitizenAccount(payload.user, profile, operationId);
 
   // Strictly derive expiry from server-issued `expires_at` or signed JWT `exp` claim; never estimate locally
@@ -548,7 +629,10 @@ export const managedAuthClient = {
       rawUser,
       CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId
     );
-    const profile = mapSupabaseUserToCitizenProfile(user);
+    const profile = mapSupabaseUserToCitizenProfile(
+      user,
+      CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId
+    );
     assertAuthorizedCitizenAccount(
       user,
       profile,
@@ -585,7 +669,7 @@ export const managedAuthClient = {
     if (!accessToken) return;
     await callSupabaseAuth({
       contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
-      path: '/auth/v1/logout?scope=local',
+      path: '/auth/v1/logout?scope=global',
       method: 'POST',
       accessToken,
     });

@@ -76,6 +76,23 @@ export const BRAND_EMBLEM_ASSETS = {
   serbia: serbiaCoatOfArmsSvg,
 } as const;
 
+export const BRAND_EMBLEM_PROVENANCE = {
+  bangladesh: {
+    localPath: 'src/assets/emblems/bangladesh-national-emblem.svg',
+    officialName: 'National Emblem of Bangladesh',
+    provenance: 'Public-domain official national emblem SVG bundled locally (zero external hotlinks)',
+    naturalViewBox: '0 0 132.29167 132.29167',
+    preservesOriginalColorsAndRatio: true,
+  },
+  serbia: {
+    localPath: 'src/assets/emblems/serbia-coat-of-arms.svg',
+    officialName: 'Coat of Arms of the Republic of Serbia',
+    provenance: 'Public-domain official state coat of arms SVG bundled locally (zero external hotlinks)',
+    naturalViewBox: '0 0 214.1 423.75',
+    preservesOriginalColorsAndRatio: true,
+  },
+} as const;
+
 /**
  * Shared Sohojkor-style institutional brand lockup:
  * Bangladesh national emblem | Serbian coat of arms | One World.BD

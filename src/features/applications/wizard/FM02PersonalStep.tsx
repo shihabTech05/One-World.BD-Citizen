@@ -2,9 +2,15 @@ import React from 'react';
 import { Grid, MenuItem, TextField, Typography } from '@mui/material';
 import type { FM02PersonalInfo, ReferenceOption } from '../../../api/contracts/types';
 import { useLocalization } from '../../../localization/i18n';
+import { selectLocalizedText } from '../../../utilities/localizeRecord';
 
 const FALLBACK_NATIONALITIES: readonly ReferenceOption[] = [
-  { code: 'BD', labelEn: 'Bangladesh (Bangladeshi)', labelBn: 'বাংলাদেশ (বাংলাদেশি)' },
+  {
+    code: 'BD',
+    labelEn: 'Bangladesh (Bangladeshi)',
+    labelBn: 'বাংলাদেশ (বাংলাদেশি)',
+    labelSr: 'Бангладеш (бангладешки)',
+  },
 ];
 
 export function FM02PersonalStep({
@@ -148,7 +154,11 @@ export function FM02PersonalStep({
           >
             {nationalityOptions.map((option) => (
               <MenuItem key={option.code} value={option.code}>
-                {language === 'bn' ? option.labelBn : option.labelEn}
+                {selectLocalizedText(language, {
+                  en: option.labelEn,
+                  bn: option.labelBn,
+                  sr: option.labelSr,
+                })}
               </MenuItem>
             ))}
           </TextField>

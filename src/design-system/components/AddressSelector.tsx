@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Grid, MenuItem, TextField } from '@mui/material';
 import type { ReferenceDataset } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
+import { selectLocalizedText } from '../../utilities/localizeRecord';
 
 export interface AddressValue {
   division: string;
@@ -61,7 +62,11 @@ export function AddressSelector({
         >
           {dataset.divisions.map((div) => (
             <MenuItem key={div.code} value={div.code}>
-              {language === 'bn' ? div.nameBn : div.nameEn}
+              {selectLocalizedText(language, {
+                en: div.nameEn,
+                bn: div.nameBn,
+                sr: div.nameSr,
+              })}
             </MenuItem>
           ))}
         </TextField>
@@ -87,7 +92,11 @@ export function AddressSelector({
         >
           {availableDistricts.map((dis) => (
             <MenuItem key={dis.code} value={dis.code}>
-              {language === 'bn' ? dis.nameBn : dis.nameEn}
+              {selectLocalizedText(language, {
+                en: dis.nameEn,
+                bn: dis.nameBn,
+                sr: dis.nameSr,
+              })}
             </MenuItem>
           ))}
         </TextField>

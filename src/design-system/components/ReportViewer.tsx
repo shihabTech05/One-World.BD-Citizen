@@ -18,9 +18,18 @@ import {
 } from '@mui/material';
 import { DownloadOutlined as DownloadOutlinedIcon } from '@mui/icons-material';
 import { VerifiedUserOutlined as VerifiedUserOutlinedIcon } from '@mui/icons-material';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import type { AuthorizedReportDownload, VerificationReport } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { formatDateTime, toLocaleDigits } from '../../utilities/format';
+import {
+  isSerbianMissingBackendTranslation,
+  selectDisplayName,
+  selectLocalizedText,
+} from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { BrandIdentity } from './BrandIdentity';
 import { StatusChip } from './StatusChip';
@@ -49,22 +58,38 @@ export function ReportViewer({
         const authorized = await onAuthorizeDownload(report.reportId);
         summaryText = authorized.contentText;
       } else {
+        const localizedSummary = selectLocalizedText(language, {
+          en: report.verificationSummaryEn,
+          bn: report.verificationSummaryBn,
+          sr: report.verificationSummarySr,
+        });
         summaryText = [
-          `ONE WORLD.BD — AUTHORIZED VERIFICATION REPORT`,
-          `Report ID: ${report.reportId}`,
-          `Application Code: ${report.applicationCode}`,
-          `Applicant: ${report.applicantNameEn} (${report.applicantNameBn})`,
-          `Version: ${report.version}`,
-          `Status: ${report.status}`,
-          `Issued At: ${report.issuedAt}`,
+          dict.reports.exportHeading,
+          `${dict.reports.reportIdLabel}: ${report.reportId}`,
+          `${dict.common.applicationId}: ${report.applicationCode}`,
+          `${dict.common.applicant}: ${report.applicantNameEn} (${report.applicantNameBn})`,
+          `${dict.reports.versionLabel}: ${report.version}`,
+          `${dict.common.status}: ${dict.status[report.status]}`,
+          `${dict.reports.issuedAt}: ${formatDateTime(report.issuedAt, language, true)}`,
           ``,
-          `Summary:`,
-          report.verificationSummaryEn,
+          `${dict.reports.summaryHeading}:`,
+          localizedSummary,
           ``,
-          `Findings:`,
-          ...report.findings.map((f) => `- ${f.checkNameEn}: [${f.outcome}] ${f.detailEn}`),
+          `${dict.reports.findingsHeading}:`,
+          ...report.findings.map(
+            (f) =>
+              `- ${selectLocalizedText(language, {
+                en: f.checkNameEn,
+                bn: f.checkNameBn,
+                sr: f.checkNameSr,
+              })}: [${f.outcome}] ${selectLocalizedText(language, {
+                en: f.detailEn,
+                bn: f.detailBn,
+                sr: f.detailSr,
+              })}`
+          ),
           ``,
-          `Notice: ${dict.reports.nonGovNotice}`,
+          dict.reports.nonGovNotice,
         ].join('\n');
       }
 
@@ -79,7 +104,8 @@ export function ReportViewer({
       URL.revokeObjectURL(url);
       setDownloadedNotice(true);
     } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('ReportViewer.handleDownload', err);
+      setDownloadError(formatUserFacingApiError(err, dict));
     } finally {
       setDownloading(false);
     }
@@ -105,7 +131,7 @@ export function ReportViewer({
                   {toLocaleDigits(report.version, language)}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  {language === 'bn' ? report.applicantNameBn : report.applicantNameEn} ·{' '}
+                  {selectDisplayName(language, report.applicantNameEn, report.applicantNameBn)} ·{' '}
                   {dict.tracking.officeLabels[report.officeOrigin]} ·{' '}
                   {formatDateTime(report.issuedAt, language)}
                 </Typography>
@@ -140,14 +166,26 @@ export function ReportViewer({
           )}
           {(report.status === 'WITHDRAWN' || report.status === 'REVOKED') && (
             <Alert severity="error" sx={{ mb: 2 }}>
-              {language === 'bn'
-                ? report.withdrawalNoticeBn ?? dict.reports.withdrawnNotice
-                : report.withdrawalNoticeEn ?? dict.reports.withdrawnNotice}
+              {selectLocalizedText(language, {
+                en: report.withdrawalNoticeEn ?? dict.reports.withdrawnNotice,
+                bn: report.withdrawalNoticeBn ?? dict.reports.withdrawnNotice,
+                sr: report.withdrawalNoticeSr ?? dict.reports.withdrawnNotice,
+              })}
+            </Alert>
+          )}
+
+          {isSerbianMissingBackendTranslation(language, report.verificationSummarySr) && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {dict.common.backendContentEnglishNotice}
             </Alert>
           )}
 
           <Typography variant="body1" sx={{ mb: 2.5 }}>
-            {language === 'bn' ? report.verificationSummaryBn : report.verificationSummaryEn}
+            {selectLocalizedText(language, {
+              en: report.verificationSummaryEn,
+              bn: report.verificationSummaryBn,
+              sr: report.verificationSummarySr,
+            })}
           </Typography>
 
           {report.findings.length > 0 && report.status === 'RELEASED' && (
@@ -169,13 +207,21 @@ export function ReportViewer({
                     {report.findings.map((finding) => (
                       <TableRow key={finding.checkNameEn}>
                         <TableCell sx={{ fontWeight: 600 }}>
-                          {language === 'bn' ? finding.checkNameBn : finding.checkNameEn}
+                          {selectLocalizedText(language, {
+                            en: finding.checkNameEn,
+                            bn: finding.checkNameBn,
+                            sr: finding.checkNameSr,
+                          })}
                         </TableCell>
                         <TableCell>
                           <StatusChip status={finding.outcome === 'CONFIRMED' ? 'VERIFIED' : 'UPLOADED'} />
                         </TableCell>
                         <TableCell>
-                          {language === 'bn' ? finding.detailBn : finding.detailEn}
+                          {selectLocalizedText(language, {
+                            en: finding.detailEn,
+                            bn: finding.detailBn,
+                            sr: finding.detailSr,
+                          })}
                         </TableCell>
                       </TableRow>
                     ))}

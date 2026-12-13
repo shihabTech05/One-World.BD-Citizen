@@ -98,6 +98,8 @@ export const en = {
     yes: 'Yes',
     no: 'No',
     clearFilters: 'Clear filters',
+    backendContentEnglishNotice:
+      'Official record text below is displayed in its authoritative English source where Serbian backend content is not yet published.',
   },
   status: {
     DRAFT: 'Draft',
@@ -210,9 +212,9 @@ export const en = {
     devAccountsHeading: 'Synthetic Development Test Accounts',
     devAccountsHint:
       'Development sandbox only. Use one of these synthetic accounts to test Individual isolation, Company roster workflows, or Citizen claim activation.',
-    useIndividualDev: 'Fill Individual Applicant (Ariful Islam)',
-    useIndividualRefDev: 'Fill Client Reference (OWBD-CIT-10421)',
-    useCompanyDev: 'Fill Company Representative (Dhaka Talent Global)',
+    useIndividualDev: 'Fill Individual Test Account',
+    useIndividualRefDev: 'Fill Individual Client Reference',
+    useCompanyDev: 'Fill Company Representative Test Account',
     registerTitle: 'Create Citizen Account',
     registerSubtitle: 'Enroll as an Individual Applicant or Authorized Company Representative.',
     accountTypeLabel: 'Account Type',
@@ -272,7 +274,7 @@ export const en = {
     claimRecoveryBtn: 'Request Activation Notice',
     claimRecoverySuccess:
       'If an eligible pending claim matches that reference, activation instructions have been issued to the verified contact on record.',
-    devClaimHint: 'Dev sandbox pending claim: Code CLM-2026-9910 · Passport E07219482 · OTP 123456',
+    devClaimHint: 'Development sandbox mode is active. Use the local synthetic claim record configured in the dev sandbox.',
     apiConfigErrorTitle: 'Authoritative API Configuration Required',
     apiConfigMissingBody:
       'No authorized Citizen API URL is configured for this environment. Development sandbox fallback is disabled.',
@@ -318,6 +320,8 @@ export const en = {
     title: 'Unified Citizen Application (FM02–FM07)',
     subtitle: 'Complete all sections accurately. Save as draft anytime and resume later.',
     companyBehalfBanner: 'Submitting as Authorized Company Representative for roster citizen:',
+    selectRosterNotice:
+      'As an Authorized Company Representative, select a citizen from your Company Roster to start an individual application on their behalf.',
     stepFM02: 'FM02 Personal',
     stepFM03: 'FM03 Passport',
     stepFM04: 'FM04 Contact & Address',
@@ -446,6 +450,8 @@ export const en = {
         'I understand that One World.BD is a private facilitation and verification platform and does not guarantee visa or government permit issuance.',
       privacyAck:
         'I consent to authorized review of this application by Bangladesh Office and Serbia Office verification teams.',
+      completeRequiredAlert:
+        'Please complete all required fields, mandatory documents, and declarations before submitting.',
     },
   },
   payment: {
@@ -526,6 +532,9 @@ export const en = {
     supersededNotice: 'This report version has been superseded by a newer released version.',
     withdrawnNotice: 'This report has been withdrawn or revoked and is no longer valid for download.',
     downloadSuccess: 'Authorized report copy downloaded.',
+    exportHeading: 'ONE WORLD.BD — AUTHORIZED VERIFICATION REPORT',
+    reportIdLabel: 'Report ID',
+    summaryHeading: 'Summary',
   },
   notifications: {
     title: 'Notifications',
@@ -587,7 +596,7 @@ export const en = {
     fileTooLarge: 'File exceeds the maximum allowed size for this slot.',
     passwordMin: 'Password must be at least 6 characters.',
     loginIdentifier:
-      'Enter a valid email address, Bangladesh mobile number, or client reference (e.g., OWBD-CIT-10421).',
+      'Enter a valid email address, Bangladesh mobile number, or client reference (e.g., OWBD-CIT-XXXXX).',
     passwordMin8: 'New password must be at least 8 characters.',
     passwordMismatch: 'Password confirmation does not match.',
     recoveryCodeFormat: 'Enter the 6-digit numeric recovery code.',

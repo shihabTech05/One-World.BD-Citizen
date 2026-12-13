@@ -214,9 +214,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'All 36 Citizen operations (35 original + A18 claim recovery) reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, permissions, live-verified /help (A61 EN/BN 200 OK; SR 422), /reference/options (A62 403 FORBIDDEN on acceptance v3), and /auth/v1/* (A73-A77) paths.',
+      'All 36 Citizen operations (35 original + A18 claim recovery) reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, permissions, live-verified /help (A61 EN/BN 200 OK; SR 422), /reference/options (A62 403 FORBIDDEN on acceptance v3), /auth/v1/* (A73-A77), A18 public clientRef + requestKey contract, and client-reference auth gateway dependency.',
     backendDependency:
-      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll; /help?locale=SR returns 422 VALIDATION_FAILED; /reference/options returns 403 FORBIDDEN on acceptance v3; 34 non-public routes await production owbd-api release and A18 candidate mismatch fix.',
+      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll (re-verified 2026-12-13); /help?locale=SR returns 422 VALIDATION_FAILED; /reference/options returns 403 FORBIDDEN on acceptance v3; 34 non-public routes await production owbd-api release, A18 candidate mismatch fix, and client-reference login gateway.',
   },
   {
     requirementId: 'CIT-02',
@@ -224,7 +224,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'Runtime schema/envelope validators (src/api/contracts/runtimeValidators.ts) replace unsafe response casts; live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED).',
+      'Runtime schema/envelope validators (src/api/contracts/runtimeValidators.ts) cover 100% of applicable remote API operations in citizenApi.ts; zero raw err.message renders in UI; live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN) and owbd-api-candidate v15 (OPTIONS CORS allowlist + 401 UNAUTHENTICATED).',
     backendDependency:
       'Authenticated write/read response DTOs and SR locale content support await production owbd-api deployment and active managed Auth session.',
   },
@@ -234,9 +234,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Supabase Managed Auth adapter (A73/A74/A75/A77) enforces fail-closed JWT exp verification and backend-signed app_metadata.permissions (zero locally fabricated expiry or default permissions), staff-role isolation, production sandbox stripping, and localized user-facing error normalization.',
+      'Supabase Managed Auth adapter (A73/A74/A75/A77) enforces fail-closed JWT exp verification, strictly requires backend-signed app_metadata.account_type (INDIVIDUAL/COMPANY, never defaulting to INDIVIDUAL), requires app_metadata.company_id for COMPANY accounts, removes all user_metadata authorization fallbacks, enforces Individual/Company ownership & permission isolation, and strips dev sandbox artifacts from production bundles.',
     backendDependency:
-      '0 active Citizen managed Auth users on kxnwyeqyutuedowmrjll (Rev13 ledger: user_banned / revoked fixtures), no VITE_SUPABASE_ANON_KEY, and no production owbd-api A78 projection handoff.',
+      '0 active Citizen managed Auth users on kxnwyeqyutuedowmrjll, no publishable VITE_SUPABASE_ANON_KEY handed off, no production owbd-api A78 projection, and no client-reference lookup gateway.',
   },
   {
     requirementId: 'CIT-04',
@@ -244,9 +244,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'In-memory token storage (zero localStorage/sessionStorage secrets), fail-closed permission guards, HttpOnly cookie restore, proactive pre-expiry refresh, expired/revoked interception, explicit server-side logout revocation failure warning, and BroadcastChannel cross-tab logout verified.',
+      'In-memory bearer token lifecycle (zero localStorage/sessionStorage token storage), reconciled Managed Auth vs first-party HttpOnly cookie gateway routing in citizenApi.getSession, server-side global logout revocation (/auth/v1/logout?scope=global) with explicit revocation-failure warnings, fail-closed ownership/permission guards, proactive refresh, and BroadcastChannel cross-tab sync (SIGNED_OUT/EXPIRED/REVOKED).',
     backendDependency:
-      'Live hosted session persistence and A77 grant-revocation E2E require active managed Auth credentials and deployed production owbd-api.',
+      'Live hosted session persistence across browser reload without client-side token storage requires an authorized first-party HttpOnly cookie gateway/BFF plus active managed Auth users and deployed production owbd-api.',
   },
   {
     requirementId: 'CIT-05',
@@ -254,9 +254,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 claim notice recovery with runtime validators, idempotency keys, and cooldown timers verified in unit and E2E browser tests.',
+      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 public clientRef + requestKey claim recovery with runtime validators, idempotency keys, and cooldown timers verified in unit and E2E browser tests.',
     backendDependency:
-      'A18 has a confirmed contract mismatch in owbd-api-candidate v15; real recovery/activation token delivery requires production owbd-api and active managed Auth delivery.',
+      'A18 has a confirmed contract mismatch in owbd-api-candidate v15 (Rev08 caseId helper vs approved public clientRef + requestKey); real recovery/activation delivery requires production owbd-api and active managed Auth delivery.',
   },
   {
     requirementId: 'CIT-06',
@@ -264,8 +264,51 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode, zero sandbox code in production dist/, and strictly separated hosted diagnostic vs functional acceptance tests (404 on production owbd-api is never treated as passing functional acceptance).',
+      'Strict HTTPS validation, automatic service-role JWT & secret key rejection, CORS-compliant credentialsMode, build-time & CI public deployment security gates blocking internal docs/SQL/secrets/sandbox credentials, and strictly separated hosted diagnostic vs functional acceptance release gates.',
     backendDependency:
       'Production owbd-api Edge Function is not deployed (HTTP 404 NOT_FOUND); VITE_API_BASE_URL, VITE_SUPABASE_URL, and publishable VITE_SUPABASE_ANON_KEY must be supplied once production release is live.',
   },
 ] as const;
+
+export type ReleaseGateTestState = 'PASS' | 'FAIL' | 'BLOCKED' | 'SKIPPED';
+
+export interface ReleaseGateEvaluation {
+  readonly completeHostedAcceptanceAllowed: boolean;
+  readonly overallStatus: 'ACCEPTED' | 'BLOCKED_PENDING_HOSTED_BACKEND' | 'FAILED';
+  readonly blockingReasons: readonly string[];
+}
+
+/**
+ * Enforces Fix 08 release-gate honesty: complete B01 functional acceptance can NEVER be claimed
+ * while any mandatory hosted check is FAIL, BLOCKED, or SKIPPED.
+ */
+export function evaluateB01ReleaseGate(results: {
+  readonly localUnitAndSecurity: ReleaseGateTestState;
+  readonly hostedPublicHelpContract: ReleaseGateTestState;
+  readonly hostedProductionApiAvailability: ReleaseGateTestState;
+  readonly hostedManagedAuthFlows: ReleaseGateTestState;
+  readonly hostedSessionRestoreAndLogout: ReleaseGateTestState;
+}): ReleaseGateEvaluation {
+  const entries = Object.entries(results) as [string, ReleaseGateTestState][];
+  const failed = entries.filter(([, state]) => state === 'FAIL').map(([name]) => name);
+  if (failed.length > 0) {
+    return {
+      completeHostedAcceptanceAllowed: false,
+      overallStatus: 'FAILED',
+      blockingReasons: failed.map((name) => `Mandatory check failed: ${name}`),
+    };
+  }
+  const notPassed = entries.filter(([, state]) => state !== 'PASS');
+  if (notPassed.length > 0) {
+    return {
+      completeHostedAcceptanceAllowed: false,
+      overallStatus: 'BLOCKED_PENDING_HOSTED_BACKEND',
+      blockingReasons: notPassed.map(([name, state]) => `${name} is ${state}`),
+    };
+  }
+  return {
+    completeHostedAcceptanceAllowed: true,
+    overallStatus: 'ACCEPTED',
+    blockingReasons: [],
+  };
+}

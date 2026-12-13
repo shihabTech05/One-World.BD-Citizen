@@ -226,8 +226,10 @@ export interface ApplicationTimelineEvent {
   readonly office: 'CITIZEN_PORTAL' | 'BD_OFFICE' | 'SERBIA_OFFICE' | 'PAYMENT_SYSTEM';
   readonly titleEn: string;
   readonly titleBn: string;
+  readonly titleSr?: string;
   readonly descriptionEn: string;
   readonly descriptionBn: string;
+  readonly descriptionSr?: string;
   readonly statusAfter: ApplicationStatus;
 }
 
@@ -240,6 +242,7 @@ export interface EvidenceRequestItem {
   readonly status: EvidenceRequestStatus;
   readonly reasonEn: string;
   readonly reasonBn: string;
+  readonly reasonSr?: string;
   readonly requiredSlots: readonly DocumentSlotCode[];
   readonly allowReopenedCorrection: boolean;
   readonly applicantResponseNote?: string;
@@ -295,15 +298,19 @@ export interface VerificationReport {
   readonly officeOrigin: 'BD_OFFICE' | 'SERBIA_OFFICE';
   readonly verificationSummaryEn: string;
   readonly verificationSummaryBn: string;
+  readonly verificationSummarySr?: string;
   readonly findings: readonly {
     readonly checkNameEn: string;
     readonly checkNameBn: string;
+    readonly checkNameSr?: string;
     readonly outcome: 'CONFIRMED' | 'NOTED' | 'PENDING';
     readonly detailEn: string;
     readonly detailBn: string;
+    readonly detailSr?: string;
   }[];
   readonly withdrawalNoticeEn?: string;
   readonly withdrawalNoticeBn?: string;
+  readonly withdrawalNoticeSr?: string;
   readonly downloadToken: string;
 }
 
@@ -348,8 +355,10 @@ export interface NotificationItem {
   readonly category: 'APPLICATION' | 'PAYMENT' | 'EVIDENCE' | 'REPORT' | 'ACCOUNT';
   readonly titleEn: string;
   readonly titleBn: string;
+  readonly titleSr?: string;
   readonly bodyEn: string;
   readonly bodyBn: string;
+  readonly bodySr?: string;
   readonly read: boolean;
   readonly actionPath?: string;
   readonly relatedApplicationId?: string;
@@ -370,6 +379,7 @@ export interface ReferenceGeoDivision {
   readonly code: string;
   readonly nameEn: string;
   readonly nameBn: string;
+  readonly nameSr?: string;
 }
 
 export interface ReferenceGeoDistrict {
@@ -377,6 +387,7 @@ export interface ReferenceGeoDistrict {
   readonly divisionCode: string;
   readonly nameEn: string;
   readonly nameBn: string;
+  readonly nameSr?: string;
 }
 
 export interface ReferenceGeoUpazila {
@@ -384,12 +395,14 @@ export interface ReferenceGeoUpazila {
   readonly districtCode: string;
   readonly nameEn: string;
   readonly nameBn: string;
+  readonly nameSr?: string;
 }
 
 export interface ReferenceOption {
   readonly code: string;
   readonly labelEn: string;
   readonly labelBn: string;
+  readonly labelSr?: string;
 }
 
 export interface ReferenceDataset {
@@ -408,10 +421,13 @@ export interface PublishedWellbeingArticle {
   readonly updatedAt: string;
   readonly titleEn: string;
   readonly titleBn: string;
+  readonly titleSr?: string;
   readonly summaryEn: string;
   readonly summaryBn: string;
+  readonly summarySr?: string;
   readonly pointsEn: readonly string[];
   readonly pointsBn: readonly string[];
+  readonly pointsSr?: readonly string[];
 }
 
 export type ApiErrorCode =

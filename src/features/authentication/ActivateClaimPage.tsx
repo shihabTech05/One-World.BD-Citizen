@@ -238,7 +238,7 @@ export function ActivateClaimPage() {
               <TextField
                 id="claim-code"
                 label={dict.auth.claimCodeLabel}
-                placeholder="CLM-2026-9910"
+                placeholder="CLM-YYYY-XXXX"
                 required
                 value={claimCode}
                 error={Boolean(fieldErrors.claimCode)}
@@ -251,7 +251,7 @@ export function ActivateClaimPage() {
               <TextField
                 id="claim-passport"
                 label={dict.auth.passportLabel}
-                placeholder="E07219482"
+                placeholder="A00000000"
                 required
                 value={passportNumber}
                 error={Boolean(fieldErrors.passportNumber)}
@@ -265,7 +265,7 @@ export function ActivateClaimPage() {
                 id="claim-email"
                 label={dict.auth.emailLabel}
                 type="email"
-                placeholder="nabila.rahman@example.test"
+                placeholder="name@example.com"
                 value={email}
                 error={Boolean(fieldErrors.email)}
                 helperText={fieldErrors.email}
@@ -347,7 +347,7 @@ export function ActivateClaimPage() {
                   <TextField
                     id="claim-recovery-ref"
                     label={dict.auth.claimRecoveryRefLabel}
-                    placeholder="CLM-2026-9910"
+                    placeholder="CLM-YYYY-XXXX"
                     size="small"
                     required
                     value={recoveryClientRef}
@@ -359,7 +359,7 @@ export function ActivateClaimPage() {
                   <TextField
                     id="claim-recovery-passport"
                     label={`${dict.auth.passportLabel} (${dict.common.optional})`}
-                    placeholder="E07219482"
+                    placeholder="A00000000"
                     size="small"
                     value={recoveryPassport}
                     onChange={(e) => {

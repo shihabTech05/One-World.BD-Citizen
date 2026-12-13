@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Stack } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -34,7 +35,10 @@ export function ReportsPage() {
       {reportsQuery.isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : reportsQuery.error ? (
-        <ErrorState message={(reportsQuery.error as Error).message} onRetry={() => reportsQuery.refetch()} />
+        <ErrorState
+          message={formatUserFacingApiError(reportsQuery.error, dict)}
+          onRetry={() => reportsQuery.refetch()}
+        />
       ) : (reportsQuery.data?.length ?? 0) === 0 ? (
         <EmptyState title={dict.reports.emptyTitle} description={dict.reports.emptyDesc} />
       ) : (

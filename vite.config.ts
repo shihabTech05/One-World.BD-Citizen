@@ -197,7 +197,65 @@ export default defineConfig(({ mode, command }) => {
               fs.copyFileSync(indexPath, path.join(routeDir, 'index.html'));
             }
             fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
-            fs.writeFileSync(path.join(distDir, 'release.json'), JSON.stringify({ commit: process.env.GITHUB_SHA || 'local', app: 'One-World.BD-Citizen' }));
+            fs.writeFileSync(
+              path.join(distDir, 'release.json'),
+              JSON.stringify(
+                {
+                  app: 'One-World.BD-Citizen',
+                  version: 'R3.2.1',
+                  revision: 'B01-V1.4',
+                  commit: process.env.GITHUB_SHA || 'local',
+                  builtAt: new Date().toISOString(),
+                },
+                null,
+                2
+              )
+            );
+          }
+
+          // Mandatory build-time public deployment security audit (Fix 01)
+          const walkDist = (dir: string): string[] => {
+            const files: string[] = [];
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                if (entry.name.toLowerCase() === 'aistudio') {
+                  throw new Error(`Public deployment security violation: forbidden directory in dist/: ${full}`);
+                }
+                files.push(...walkDist(full));
+              } else {
+                files.push(full);
+              }
+            }
+            return files;
+          };
+
+          const forbiddenFilePatterns = [/ledger/i, /\.sql$/i, /\.bundle$/i, /aistudio/i];
+          const forbiddenContentPatterns = [
+            /sb_secret_[A-Za-z0-9_-]{6,}/i,
+            /dev-synthetic-pass/i,
+            /ariful\.islam@example\.test/i,
+            /rep@dhakatalent\.example\.test/i,
+            /nabila\.rahman@example\.test/i,
+            /\/__dev_sandbox\/session/i,
+          ];
+          for (const filePath of walkDist(distDir)) {
+            const rel = path.relative(distDir, filePath);
+            for (const fp of forbiddenFilePatterns) {
+              if (fp.test(rel)) {
+                throw new Error(`Public deployment security violation: forbidden file in dist/: ${rel}`);
+              }
+            }
+            if (/\.(js|mjs|html|json|txt|css)$/i.test(filePath)) {
+              const text = fs.readFileSync(filePath, 'utf8');
+              for (const cp of forbiddenContentPatterns) {
+                if (cp.test(text)) {
+                  throw new Error(
+                    `Public deployment security violation: forbidden internal/sandbox token (${cp}) found in dist/${rel}`
+                  );
+                }
+              }
+            }
           }
         },
       },

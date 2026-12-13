@@ -9,8 +9,10 @@ import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import type { CitizenApplication } from '../../api/contracts/types';
 import { formatDateTime } from '../../utilities/format';
+import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function ApplicationsListPage() {
@@ -44,9 +46,11 @@ export function ApplicationsListPage() {
       label: dict.common.applicant,
       render: (row) => (
         <Typography variant="body2" sx={{ fontWeight: 500 }}>
-          {language === 'bn'
-            ? row.formData.fm02.fm02_full_name_bn || row.formData.fm02.fm02_full_name_en
-            : row.formData.fm02.fm02_full_name_en}
+          {selectDisplayName(
+            language,
+            row.formData.fm02.fm02_full_name_en,
+            row.formData.fm02.fm02_full_name_bn
+          )}
         </Typography>
       ),
     },
@@ -131,7 +135,10 @@ export function ApplicationsListPage() {
       {appsQuery.isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : appsQuery.error ? (
-        <ErrorState message={(appsQuery.error as Error).message} onRetry={() => appsQuery.refetch()} />
+        <ErrorState
+          message={formatUserFacingApiError(appsQuery.error, dict)}
+          onRetry={() => appsQuery.refetch()}
+        />
       ) : (
         <DataTable
           rows={appsQuery.data ?? []}
@@ -164,9 +171,11 @@ export function ApplicationsListPage() {
                 <StatusChip status={row.status} />
               </Stack>
               <Typography variant="body2">
-                {language === 'bn'
-                  ? row.formData.fm02.fm02_full_name_bn
-                  : row.formData.fm02.fm02_full_name_en}
+                {selectDisplayName(
+                  language,
+                  row.formData.fm02.fm02_full_name_en,
+                  row.formData.fm02.fm02_full_name_bn
+                )}
               </Typography>
               <Box>
                 <Button

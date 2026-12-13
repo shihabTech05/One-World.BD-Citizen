@@ -14,6 +14,7 @@ import { ReceiptLongOutlined as ReceiptLongOutlinedIcon } from '@mui/icons-mater
 import type { CitizenApplication, PaymentOrder } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { formatCurrencyBdt, formatDateTime } from '../../utilities/format';
+import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { BrandIdentity } from './BrandIdentity';
 import { StatusChip } from './StatusChip';
@@ -52,9 +53,11 @@ export function PaymentSummaryCard({
               {dict.common.applicant}
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {language === 'bn'
-                ? application.formData.fm02.fm02_full_name_bn
-                : application.formData.fm02.fm02_full_name_en}
+              {selectDisplayName(
+                language,
+                application.formData.fm02.fm02_full_name_en,
+                application.formData.fm02.fm02_full_name_bn
+              )}
             </Typography>
           </Stack>
 

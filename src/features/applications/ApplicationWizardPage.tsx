@@ -21,6 +21,10 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { ApiClientError } from '../../api/client/httpClient';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import type {
   ApplicationFormData,
   CitizenApplication,
@@ -38,6 +42,7 @@ import {
   validateFullApplication,
 } from '../../utilities/validation';
 import { createIdempotencyKey, toLocaleDigits } from '../../utilities/format';
+import { selectDisplayName, selectLocalizedText } from '../../utilities/localizeRecord';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
@@ -99,7 +104,8 @@ export function ApplicationWizardPage() {
       navigate(`/portal/applications/${created.applicationId}/edit`, { replace: true });
     },
     onError: (err) => {
-      setBannerError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('ApplicationWizardPage.createDraft', err);
+      setBannerError(formatUserFacingApiError(err, dict));
     },
   });
 
@@ -125,10 +131,11 @@ export function ApplicationWizardPage() {
   }, [applicationId, accessToken, user?.accountType, citizenRosterId]);
 
   const handleApiError = (err: unknown) => {
+    reportClientDiagnostic('ApplicationWizardPage.mutation', err);
     if (err instanceof ApiClientError && err.shape.code === 'CONFLICT_REVISION') {
       setRevisionConflict(true);
     }
-    setBannerError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+    setBannerError(formatUserFacingApiError(err, dict));
   };
 
   const saveDraftMutation = useMutation({
@@ -328,9 +335,7 @@ export function ApplicationWizardPage() {
             </Button>
           }
         >
-          {language === 'bn'
-            ? 'কোম্পানি প্রতিনিধি হিসেবে নতুন আবেদন শুরু করতে প্রথমে অনুমোদিত নাগরিক রোস্টার থেকে নাগরিক নির্বাচন করুন।'
-            : 'As an Authorized Company Representative, select a citizen from your Authorized Roster to start an individual FM02–FM07 application.'}
+          {dict.wizard.selectRosterNotice}
         </Alert>
       </Box>
     );
@@ -345,10 +350,10 @@ export function ApplicationWizardPage() {
   }
 
   if (refQuery.error || existingAppQuery.error || !refQuery.data) {
-    const errObj = (refQuery.error ?? existingAppQuery.error) as Error | null;
+    const errObj = refQuery.error ?? existingAppQuery.error;
     return (
       <ErrorState
-        message={errObj?.message ?? dict.common.somethingWentWrong}
+        message={errObj ? formatUserFacingApiError(errObj, dict) : dict.common.somethingWentWrong}
         onRetry={() => {
           refQuery.refetch();
           if (applicationId) existingAppQuery.refetch();
@@ -411,9 +416,11 @@ export function ApplicationWizardPage() {
         <Alert severity="info" sx={{ mb: 2.5 }}>
           {dict.wizard.companyBehalfBanner}{' '}
           <strong>
-            {language === 'bn'
-              ? formData.fm02.fm02_full_name_bn || formData.fm02.fm02_full_name_en
-              : formData.fm02.fm02_full_name_en}
+            {selectDisplayName(
+              language,
+              formData.fm02.fm02_full_name_en,
+              formData.fm02.fm02_full_name_bn
+            )}
           </strong>{' '}
           ({draftApp.submittedByCompanyName})
         </Alert>
@@ -426,9 +433,11 @@ export function ApplicationWizardPage() {
           </Typography>
           <Typography variant="body2">
             {reopenPrompt
-              ? language === 'bn'
-                ? reopenPrompt.reasonBn
-                : reopenPrompt.reasonEn
+              ? selectLocalizedText(language, {
+                  en: reopenPrompt.reasonEn,
+                  bn: reopenPrompt.reasonBn,
+                  sr: reopenPrompt.reasonSr,
+                })
               : dict.wizard.reopenedBannerBody}
           </Typography>
         </Alert>

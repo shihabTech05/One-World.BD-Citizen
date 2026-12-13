@@ -18,6 +18,7 @@ import { EditNoteOutlined as EditNoteOutlinedIcon } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -25,6 +26,7 @@ import { StatusChip } from '../../design-system/components/StatusChip';
 import { LifecycleTimeline } from '../../design-system/components/LifecycleTimeline';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
 import { formatCurrencyEur, formatDateTime, toLocaleDigits } from '../../utilities/format';
+import { selectLocalizedText } from '../../utilities/localizeRecord';
 
 function DetailField({ label, value }: { label: string; value: string }) {
   return (
@@ -61,9 +63,10 @@ export function ApplicationDetailPage() {
 
   if (appQuery.isLoading || refQuery.isLoading) return <LoadingSkeleton rows={6} />;
   if (appQuery.error || !appQuery.data || !refQuery.data) {
+    const errObj = appQuery.error ?? refQuery.error;
     return (
       <ErrorState
-        message={(appQuery.error as Error)?.message ?? dict.common.somethingWentWrong}
+        message={errObj ? formatUserFacingApiError(errObj, dict) : dict.common.somethingWentWrong}
         onRetry={() => appQuery.refetch()}
       />
     );
@@ -170,9 +173,11 @@ export function ApplicationDetailPage() {
               (req) => req.status === 'OPEN' && req.allowReopenedCorrection
             );
             return reopenPrompt
-              ? language === 'bn'
-                ? reopenPrompt.reasonBn
-                : reopenPrompt.reasonEn
+              ? selectLocalizedText(language, {
+                  en: reopenPrompt.reasonEn,
+                  bn: reopenPrompt.reasonBn,
+                  sr: reopenPrompt.reasonSr,
+                })
               : dict.wizard.reopenedBannerBody;
           })()}
         </Alert>

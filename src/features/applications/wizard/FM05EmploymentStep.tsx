@@ -2,6 +2,7 @@ import React from 'react';
 import { Grid, MenuItem, TextField, Typography } from '@mui/material';
 import type { FM05EmploymentInfo, ReferenceDataset } from '../../../api/contracts/types';
 import { useLocalization } from '../../../localization/i18n';
+import { selectLocalizedText } from '../../../utilities/localizeRecord';
 
 export function FM05EmploymentStep({
   value,
@@ -67,7 +68,11 @@ export function FM05EmploymentStep({
           >
             {dataset.trades.map((tr) => (
               <MenuItem key={tr.code} value={tr.code}>
-                {language === 'bn' ? tr.labelBn : tr.labelEn}
+                {selectLocalizedText(language, {
+                  en: tr.labelEn,
+                  bn: tr.labelBn,
+                  sr: tr.labelSr,
+                })}
               </MenuItem>
             ))}
           </TextField>
@@ -130,7 +135,11 @@ export function FM05EmploymentStep({
           >
             {dataset.serbiaCities.map((city) => (
               <MenuItem key={city.code} value={city.code}>
-                {language === 'bn' ? city.labelBn : city.labelEn}
+                {selectLocalizedText(language, {
+                  en: city.labelEn,
+                  bn: city.labelBn,
+                  sr: city.labelSr,
+                })}
               </MenuItem>
             ))}
           </TextField>

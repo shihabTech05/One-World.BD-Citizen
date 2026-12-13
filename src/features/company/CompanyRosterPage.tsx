@@ -22,8 +22,13 @@ import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import {
+  formatUserFacingApiError,
+  reportClientDiagnostic,
+} from '../../api/contracts/runtimeValidators';
 import type { CompanyRosterCitizen } from '../../api/contracts/types';
 import { createIdempotencyKey, toLocaleDigits } from '../../utilities/format';
+import { selectDisplayName, selectLocalizedText } from '../../utilities/localizeRecord';
 import { isValidBdPhone, isValidEmail, isValidNid, isValidPassport } from '../../utilities/validation';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
@@ -75,7 +80,8 @@ export function CompanyRosterPage() {
       setFormError(null);
     },
     onError: (err) => {
-      setFormError(err instanceof Error ? err.message : dict.common.somethingWentWrong);
+      reportClientDiagnostic('CompanyRosterPage.addCitizen', err);
+      setFormError(formatUserFacingApiError(err, dict));
     },
   });
 
@@ -109,7 +115,11 @@ export function CompanyRosterPage() {
   const getTradeLabel = (code: string) => {
     const found = trades.find((item) => item.code === code);
     if (!found) return code;
-    return language === 'bn' ? found.labelBn : found.labelEn;
+    return selectLocalizedText(language, {
+      en: found.labelEn,
+      bn: found.labelBn,
+      sr: found.labelSr,
+    });
   };
 
   const columns: DataTableColumn<CompanyRosterCitizen>[] = [
@@ -119,7 +129,7 @@ export function CompanyRosterPage() {
       render: (row) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {language === 'bn' ? row.fullNameBn : row.fullNameEn}
+            {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {row.email}
@@ -205,7 +215,10 @@ export function CompanyRosterPage() {
       {rosterQuery.isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : rosterQuery.error ? (
-        <ErrorState message={(rosterQuery.error as Error).message} onRetry={() => rosterQuery.refetch()} />
+        <ErrorState
+          message={formatUserFacingApiError(rosterQuery.error, dict)}
+          onRetry={() => rosterQuery.refetch()}
+        />
       ) : (
         <DataTable
           rows={rosterQuery.data ?? []}
@@ -230,7 +243,7 @@ export function CompanyRosterPage() {
             <Stack spacing={1.25}>
               <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                  {language === 'bn' ? row.fullNameBn : row.fullNameEn}
+                  {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
                 </Typography>
                 <StatusChip status={row.claimStatus} />
               </Stack>
@@ -303,7 +316,11 @@ export function CompanyRosterPage() {
               >
                 {trades.map((tr) => (
                   <MenuItem key={tr.code} value={tr.code}>
-                    {language === 'bn' ? tr.labelBn : tr.labelEn}
+                    {selectLocalizedText(language, {
+                      en: tr.labelEn,
+                      bn: tr.labelBn,
+                      sr: tr.labelSr,
+                    })}
                   </MenuItem>
                 ))}
               </TextField>
