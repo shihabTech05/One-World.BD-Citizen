@@ -42,6 +42,7 @@ import {
   validateHostedReferencePage,
   mergeHostedReferenceLocales,
   type HostedReferenceOption,
+  type HostedReferencePage,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
   validateVerificationReportList,
@@ -310,7 +311,7 @@ export const citizenApi = {
       const items: HostedReferenceOption[] = [];
       do {
         // Do not attach a bearer token to these specifically public reference sets.
-        const page = await executeRemoteHttpRequest({ contract: scopedSetContract,
+        const page: HostedReferencePage = await executeRemoteHttpRequest<HostedReferencePage>({ contract: scopedSetContract,
           pathParams: { set }, query: { locale: language, parent: query.parentId, limit: '50', cursor, version },
           signal, responseValidator: validateHostedReferencePage });
         total ??= page.total;
