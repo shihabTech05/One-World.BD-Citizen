@@ -955,6 +955,33 @@ class DevelopmentSandboxServer {
     return this.roster.filter((c) => c.companyId === user.companyId);
   }
 
+  public getCompanyRosterCitizenDetail(
+    token: string | null | undefined,
+    citizenId: string
+  ): CompanyRosterCitizen {
+    const user = this.requireAuth(token, 'OW_CIT_COMP_001');
+    if (user.accountType !== 'COMPANY' || !user.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Company roster is accessible only to authorized Company accounts.',
+        operationId: 'OW_CIT_COMP_001',
+        statusCode: 403,
+      });
+    }
+    const found = this.roster.find(
+      (c) => c.citizenId === citizenId && c.companyId === user.companyId
+    );
+    if (!found) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Roster citizen record not found in your company scope.',
+        operationId: 'OW_CIT_COMP_001',
+        statusCode: 404,
+      });
+    }
+    return found;
+  }
+
   public addCompanyRosterCitizen(
     token: string | null | undefined,
     payload: {
@@ -965,6 +992,8 @@ class DevelopmentSandboxServer {
       phone: string;
       email: string;
       tradeCategory: string;
+      authorityConfirmed?: boolean;
+      authorityNoticeVersion?: string;
     },
     idempotencyKey?: string
   ): CompanyRosterCitizen {
@@ -975,6 +1004,15 @@ class DevelopmentSandboxServer {
         message: 'Only authorized Company representatives can manage a citizen roster.',
         operationId: 'OW_CIT_COMP_002',
         statusCode: 403,
+      });
+    }
+    if (payload.authorityConfirmed === false) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Company authority confirmation is required before adding a worker to the roster.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 400,
+        fieldErrors: { authorityConfirmed: 'validation.required' },
       });
     }
     if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
@@ -1009,6 +1047,9 @@ class DevelopmentSandboxServer {
       claimCode: `CLM-2026-${Math.floor(1000 + Math.random() * 8999)}`,
       activeApplicationCount: 0,
       addedAt: new Date().toISOString(),
+      revision: 1,
+      authorityConfirmed: payload.authorityConfirmed ?? true,
+      authorityNoticeVersion: payload.authorityNoticeVersion ?? 'v1.0-2026',
     };
     this.roster.unshift(created);
     if (idempotencyKey) {
@@ -1970,15 +2011,6 @@ class DevelopmentSandboxServer {
         statusCode: 409,
       });
     }
-    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
-      throw new ApiClientError({
-        code: 'CONFLICT_REVISION',
-        message: 'Record revision mismatch. Refresh the page and retry.',
-        operationId: 'OW_CIT_EVD_001',
-        statusCode: 409,
-      });
-    }
-
     const targetReq = app.evidenceRequests.find((r) => r.requestId === requestId && r.status === 'OPEN');
     if (!targetReq) {
       throw new ApiClientError({
@@ -1986,6 +2018,18 @@ class DevelopmentSandboxServer {
         message: 'Open evidence request not found.',
         operationId: 'OW_CIT_EVD_001',
         statusCode: 404,
+      });
+    }
+    const requestVersion = targetReq.version ?? targetReq.revision ?? 1;
+    if (
+      !checkRevisionConcurrency(expectedRevision, requestVersion) &&
+      !checkRevisionConcurrency(expectedRevision, app.revision)
+    ) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Record revision mismatch. Refresh the page and retry.',
+        operationId: 'OW_CIT_EVD_001',
+        statusCode: 409,
       });
     }
 
@@ -2012,6 +2056,7 @@ class DevelopmentSandboxServer {
           ? {
               ...r,
               status: 'SUBMITTED',
+              version: (r.version ?? 1) + 1,
               applicantResponseNote: responseNote.trim(),
               respondedAt: now,
             }

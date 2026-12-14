@@ -8,11 +8,12 @@ import {
   Typography,
 } from '@mui/material';
 import { EditOutlined as EditOutlinedIcon } from '@mui/icons-material';
-import type {
-  ApplicationDocument,
-  ApplicationFormData,
-  FM07DeclarationInfo,
-  ReferenceDataset,
+import {
+  CONSENT_NOTICE_VERSION,
+  type ApplicationDocument,
+  type ApplicationFormData,
+  type FM07DeclarationInfo,
+  type ReferenceDataset,
 } from '../../../api/contracts/types';
 import { SectionHeader } from '../../../design-system/components/FeedbackStates';
 import { CitizenCheckboxField } from '../../../design-system/components/FormControls';
@@ -287,8 +288,11 @@ export function FM07ReviewSubmitStep({
           borderColor: DESIGN_TOKENS.colors.borderStrong,
         }}
       >
-        <Typography variant="subtitle1" sx={{ mb: 1.5, fontWeight: 700 }}>
+        <Typography variant="subtitle1" sx={{ mb: 0.5, fontWeight: 700 }}>
           {dict.wizard.fm07.declarationHeading}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+          {dict.wizard.fm07.consentVersionLabel}: {CONSENT_NOTICE_VERSION}
         </Typography>
         <Stack spacing={1.25}>
           <CitizenCheckboxField

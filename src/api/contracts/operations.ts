@@ -64,11 +64,10 @@ export interface ApiOperationContract {
  *      non-public routes enforce 401 UNAUTHENTICATED prior to route dispatch.
  *    - /auth/v1/* (Supabase Managed Auth): active, requires publishable apikey header
  *
- * Reconciliation count: 27/36 operations hold evidence-backed standalone `authoritativePath` entries;
- * 3/36 composite/collection operations (`OW_CIT_APP_001`, `OW_CIT_DASH_001`, `OW_CIT_RPT_001`) have fully
- * reconciled frontend contracts and authoritative `lifecyclePaths` while retaining honest `authoritativePath: null`;
- * 6/36 operations (`OW_CIT_CLAIM_001`, `OW_CIT_CLAIM_002`, `OW_CIT_COMP_001`, `OW_CIT_COMP_002`,
- * `OW_CIT_EVD_001`, `OW_CIT_EVD_002`) remain `authoritativePath: null` and guarded fail-closed awaiting backend publication.
+ * Reconciliation count: 32/36 operations hold evidence-backed standalone `authoritativePath` entries;
+ * 4/36 composite/collection operations (`OW_CIT_APP_001`, `OW_CIT_DASH_001`, `OW_CIT_RPT_001`, `OW_CIT_EVD_002`)
+ * have fully reconciled frontend contracts and authoritative `lifecyclePaths` while retaining honest `authoritativePath: null`.
+ * Total reconciled Citizen frontend contracts: 36/36.
  * Admin-only, internal worker (A13/A43/A55/A81/A82), and service-only operations remain excluded from the Citizen portal.
  */
 export const CITIZEN_API_OPERATIONS = {
@@ -330,9 +329,9 @@ export const CITIZEN_API_OPERATIONS = {
     path: '/account/activation/claim',
     authoritativePath: '/account/activation/claim',
     module: 'C11',
-    authRequired: false,
-    authorizedAccounts: ['PUBLIC', 'INDIVIDUAL'],
-    requiredPermissions: [],
+    authRequired: true,
+    authorizedAccounts: ['INDIVIDUAL'],
+    requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: true,
     requiresRevisionCheck: false,
   },
@@ -382,41 +381,45 @@ export const CITIZEN_API_OPERATIONS = {
   },
   COMPANY_LIST_ROSTER: {
     operationId: 'OW_CIT_COMP_001',
-    authoritativeRef: 'OW13-COMPANY-ROSTER-LIST',
+    authoritativeRef: 'OW13-A05-A06-COMPANY-CITIZENS-READ',
     ledgerOperationId: 'OW13-A05/OW13-A06',
     contractGroup: 'OW13',
-    transport: 'GATEWAY_EXTENSION',
+    transport: 'EDGE_HTTP',
     authMechanism: 'BEARER_JWT_AND_APIKEY',
-    handoffStatus: 'PENDING_BACKEND_HANDOFF',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
     method: 'GET',
-    path: '/company/roster',
-    authoritativePath: null,
+    path: '/company/citizens',
+    authoritativePath: '/company/citizens',
     module: 'C04',
     authRequired: true,
     authorizedAccounts: ['COMPANY'],
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS', 'MANAGE_COMPANY_ROSTER'],
     requiresIdempotency: false,
     requiresRevisionCheck: false,
+    lifecyclePaths: {
+      list: '/company/citizens',
+      detail: '/company/citizens/:citizenId',
+    },
   },
   COMPANY_ADD_ROSTER_CITIZEN: {
     operationId: 'OW_CIT_COMP_002',
-    authoritativeRef: 'OW13-COMPANY-ROSTER-ADD',
+    authoritativeRef: 'OW13-A04-COMPANY-CITIZEN-CREATE',
     ledgerOperationId: 'OW13-A04',
     contractGroup: 'OW13',
-    transport: 'GATEWAY_EXTENSION',
+    transport: 'EDGE_HTTP',
     authMechanism: 'BEARER_JWT_AND_APIKEY',
-    handoffStatus: 'PENDING_BACKEND_HANDOFF',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
     method: 'POST',
-    path: '/company/roster',
-    authoritativePath: null,
+    path: '/company/citizens',
+    authoritativePath: '/company/citizens',
     module: 'C04',
     authRequired: true,
     authorizedAccounts: ['COMPANY'],
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS', 'MANAGE_COMPANY_ROSTER'],
     requiresIdempotency: true,
-    requiresRevisionCheck: false,
+    requiresRevisionCheck: true,
   },
 
   // C05 / C06 / C08 / C09 Applications & Draft Lifecycle (Shared FINAL R3 A01-A03, A07-A08, A17, A70)
@@ -502,7 +505,7 @@ export const CITIZEN_API_OPERATIONS = {
     authRequired: true,
     authorizedAccounts: ['INDIVIDUAL', 'COMPANY'],
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
-    requiresIdempotency: false,
+    requiresIdempotency: true,
     requiresRevisionCheck: true,
   },
   APP_CANCEL_DRAFT: {

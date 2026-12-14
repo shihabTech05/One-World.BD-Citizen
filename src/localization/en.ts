@@ -289,6 +289,8 @@ export const en = {
       'No authorized Citizen API URL is configured for this environment. Development sandbox fallback is disabled.',
     apiConfigInvalidBody:
       'The configured Citizen API URL does not satisfy security requirements. Contact your administrator.',
+    claimSignInRequiredNotice:
+      'Please sign in with your Individual Citizen account before claiming an activation token in connected mode, or request a new activation notice below.',
   },
   dashboard: {
     individualTitle: 'Individual Citizen Dashboard',
@@ -329,6 +331,21 @@ export const en = {
     startAppForCitizen: 'New Application',
     emptyRosterTitle: 'No citizens in roster yet',
     emptyRosterDesc: 'Add a citizen to your company roster before starting an assisted application.',
+    viewCitizenBtn: 'Details',
+    detailDialogTitle: 'Roster Citizen Details',
+    authorityConfirmLabel:
+      'I confirm that the company holds written citizen authorization to register this profile and initiate an application.',
+    authorityNoticeVersionLabel: 'Authority Notice Version',
+    detailPassportLabel: 'Passport (Authorized View)',
+    detailNidLabel: 'National ID (NID)',
+    detailPhoneLabel: 'Verified Phone',
+    detailTradeLabel: 'Primary Trade',
+    detailClaimCodeLabel: 'Claim Reference',
+    detailClaimStatusLabel: 'Account Claim Status',
+    detailRemoteMaskedNote:
+      'Identity numbers in remote roster responses are security-masked to protect citizen privacy.',
+    remoteEditDisabledNotice:
+      'Remote company roster profile edits are disabled by backend policy (only add, list, and detail views are authorized).',
   },
   wizard: {
     title: 'Unified Citizen Application (FM02–FM07)',
@@ -477,6 +494,7 @@ export const en = {
         'I consent to authorized review of this application by Bangladesh Office and Serbia Office verification teams.',
       completeRequiredAlert:
         'Please complete all required fields, mandatory documents, and declarations before submitting.',
+      consentVersionLabel: 'Consent Notice Version',
     },
   },
   payment: {
@@ -539,6 +557,8 @@ export const en = {
     confirmBody:
       'Your uploaded replacement files and note will be attached to the case and routed back to the reviewing office.',
     noOpenRequest: 'There are currently no open evidence requests for this application.',
+    missingRequestVersion:
+      'The open evidence request is missing a valid server version. Reload the case and try again.',
   },
   reports: {
     title: 'Verification Reports',

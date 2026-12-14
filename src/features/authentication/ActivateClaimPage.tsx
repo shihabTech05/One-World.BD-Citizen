@@ -31,7 +31,7 @@ import { isValidEmail, isValidPassport } from '../../utilities/validation';
 
 export function ActivateClaimPage() {
   const { dict } = useLocalization();
-  const { setAuthenticatedSession } = useAuth();
+  const { session, setAuthenticatedSession } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -127,12 +127,14 @@ export function ActivateClaimPage() {
     try {
       const result = await citizenApi.claimAndActivateCitizen(
         {
+          token: claimCode.trim(),
           claimCode: claimCode.trim(),
           passportNumber: passportNumber.trim().toUpperCase(),
           email: email.trim(),
           otpCode: otpCode.trim(),
         },
-        claimIdempotencyRef.current
+        claimIdempotencyRef.current,
+        { accessToken: session?.accessToken }
       );
       claimIdempotencyRef.current = null;
       setAuthenticatedSession(result.session);
@@ -221,6 +223,12 @@ export function ActivateClaimPage() {
       {appConfig.useDevSandbox && (
         <Alert severity="info" sx={{ mb: 2.5 }}>
           {dict.auth.devClaimHint}
+        </Alert>
+      )}
+
+      {!appConfig.useDevSandbox && !apiMisconfigured && !session?.accessToken && (
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          {dict.auth.claimSignInRequiredNotice}
         </Alert>
       )}
 

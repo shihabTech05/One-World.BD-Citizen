@@ -11,6 +11,7 @@ import {
 import { SendOutlined as SendOutlinedIcon } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import {
   formatUserFacingApiError,
@@ -74,14 +75,27 @@ export function EvidenceResponsePage() {
         requestsQuery.data && requestsQuery.data.length > 0
           ? requestsQuery.data
           : app.evidenceRequests;
-      const openReq = resolvedRequests.find((r) => r.status === 'OPEN')!;
+      const openReq = resolvedRequests.find((r) => r.status === 'OPEN');
+      const requestVersion = openReq?.version ?? openReq?.revision;
+      if (!openReq || !Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: dict.evidence.missingRequestVersion,
+          operationId: 'A27',
+          statusCode: 400,
+        });
+      }
+      const replacementSlotDocuments = openReq.requiredSlots
+        .map((slot) => app.documents.find((doc) => doc.slotCode === slot)?.documentId)
+        .filter((id): id is string => Boolean(id));
       return citizenApi.respondToEvidenceRequest(
         accessToken,
         app.applicationId,
         openReq.requestId,
         responseNote,
-        app.revision,
-        createIdempotencyKey(`evd-${openReq.requestId}`)
+        requestVersion!,
+        createIdempotencyKey(`evd-${openReq.requestId}`),
+        { replacementSlotDocuments }
       );
     },
     onSuccess: (updated) => {

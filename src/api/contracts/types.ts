@@ -179,13 +179,20 @@ export interface AuthClaimRecoveryResponse {
   readonly cooldownSeconds: number;
 }
 
+export const CONSENT_NOTICE_VERSION = 'v1.0-2026';
+export const AUTHORITY_NOTICE_VERSION = 'v1.0-2026';
+
+export type DraftFormSectionId = 'FM02' | 'FM03' | 'FM04' | 'FM05' | 'FM07';
+
 export interface CompanyRosterCitizen {
   readonly citizenId: string;
   readonly companyId: string;
   readonly fullNameEn: string;
   readonly fullNameBn: string;
   readonly passportNumber: string;
+  readonly passportMasked?: string;
   readonly nidNumber: string;
+  readonly nidMasked?: string;
   readonly phone: string;
   readonly email: string;
   readonly tradeCategory: string;
@@ -193,6 +200,22 @@ export interface CompanyRosterCitizen {
   readonly claimCode?: string;
   readonly activeApplicationCount: number;
   readonly addedAt: string;
+  readonly revision?: number;
+  readonly authorityConfirmed?: boolean;
+  readonly authorityNoticeVersion?: string;
+}
+
+export interface CompanyRosterCitizenCreatePayload {
+  readonly fullNameEn: string;
+  readonly fullNameBn: string;
+  readonly passportNumber: string;
+  readonly nidNumber: string;
+  readonly phone: string;
+  readonly email: string;
+  readonly tradeCategory: string;
+  readonly authorityConfirmed?: boolean;
+  readonly authorityNoticeVersion?: string;
+  readonly expectedVersion?: number;
 }
 
 export interface CompanyRosterCitizenUpdatePayload {
@@ -203,6 +226,11 @@ export interface CompanyRosterCitizenUpdatePayload {
   readonly phone: string;
   readonly email: string;
   readonly tradeCategory: string;
+}
+
+export interface EvidenceResponseOptions {
+  readonly baseUrlOverride?: string;
+  readonly replacementSlotDocuments?: readonly string[];
 }
 
 export interface FM02PersonalInfo {
@@ -319,6 +347,8 @@ export interface EvidenceRequestItem {
   readonly reasonSr?: string;
   readonly requiredSlots: readonly DocumentSlotCode[];
   readonly allowReopenedCorrection: boolean;
+  readonly version?: number;
+  readonly revision?: number;
   readonly applicantResponseNote?: string;
   readonly respondedAt?: string;
 }

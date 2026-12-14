@@ -707,6 +707,7 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
             'আপলোড করা চাকরির অফারের ২য় পৃষ্ঠায় নিয়োগকর্তার সিল ও স্বাক্ষর কেটে গেছে। অনুগ্রহ করে মূল আবেদন লক থাকা অবস্থাতেই একটি সম্পূর্ণ ও স্পষ্ট পিডিএফ বা স্ক্যান পুনরায় আপলোড করুন।',
           requiredSlots: ['DOC_JOB_OFFER'],
           allowReopenedCorrection: false,
+          version: 1,
         },
       ],
       payment: {
@@ -1260,6 +1261,7 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
             'চুক্তি রেফারেন্স MPS-2026-3104 অনুযায়ী গাজীপুরের ঠিকানা বা মাসিক বেতনের তথ্য যাচাই করে FM02–FM07 ফর্ম সংশোধন ও পুনরায় জমা দিন।',
           requiredSlots: [],
           allowReopenedCorrection: true,
+          version: 1,
         },
       ],
       payment: {
