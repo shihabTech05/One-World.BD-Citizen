@@ -1566,12 +1566,7 @@ function validateCompanyCaseRow(raw: unknown, operationId: string): CompanyCaseR
   if (typeof rawRevision !== 'number' || !Number.isSafeInteger(rawRevision) || rawRevision < 1) {
     throwUnexpectedResponse(operationId, 'CompanyCaseRow revision/version must be an integer >= 1.');
   }
-  const updatedAt =
-    optionalIsoTimestamp(raw, 'updatedAt', operationId, 'CompanyCaseRow') ??
-    optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyCaseRow');
-  if (!updatedAt) {
-    throwUnexpectedResponse(operationId, 'CompanyCaseRow is missing valid updatedAt timestamp.');
-  }
+  const updatedAt = optionalIsoTimestamp(raw, 'updatedAt', operationId, 'CompanyCaseRow');
   const createdAt = optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyCaseRow');
   const isLocked =
     raw.isLocked !== undefined && raw.isLocked !== null
@@ -1584,7 +1579,7 @@ function validateCompanyCaseRow(raw: unknown, operationId: string): CompanyCaseR
     status,
     ...(paymentStatus ? { paymentStatus } : {}),
     revision: rawRevision,
-    updatedAt,
+    ...(updatedAt ? { updatedAt } : {}),
     ...(createdAt ? { createdAt } : {}),
     ...(isLocked !== undefined ? { isLocked } : {}),
   };
@@ -1619,8 +1614,7 @@ export function validateCompanyCasePage(raw: unknown, operationId: string): Comp
  */
 export function validateCompanyCitizenCreateResponse(
   raw: unknown,
-  operationId: string,
-  fallbackOwner?: Partial<Pick<CitizenApplication, 'ownerAccountType' | 'ownerUserId' | 'submittedByCompanyId'>>
+  operationId: string
 ): CompanyCitizenCreateResponse {
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'OW13-A04 response must be an object.');
@@ -1629,11 +1623,7 @@ export function validateCompanyCitizenCreateResponse(
     const citizen = validateCompanyRosterCitizen(raw.citizen, operationId);
     let createdCase: CitizenApplication | undefined;
     if ('case' in raw && raw.case !== undefined && raw.case !== null) {
-      const normalizedCase = normalizeCaseViewToApplicationInput(raw.case, {
-        ownerAccountType: 'COMPANY',
-        ownerUserId: fallbackOwner?.ownerUserId ?? citizen.citizenId,
-        submittedByCompanyId: fallbackOwner?.submittedByCompanyId ?? citizen.companyId,
-      });
+      const normalizedCase = normalizeCaseViewToApplicationInput(raw.case);
       createdCase = validateCitizenApplication(normalizedCase, operationId);
     }
     return {
@@ -2299,11 +2289,11 @@ export function validateApplicationFormData(raw: unknown, operationId: string): 
     return value as T;
   };
 
-  const f02 = raw.fm02;
-  const f03 = raw.fm03;
-  const f04 = raw.fm04;
-  const f05 = raw.fm05;
-  const f07 = raw.fm07;
+  const f02 = raw.fm02 as Record<string, unknown>;
+  const f03 = raw.fm03 as Record<string, unknown>;
+  const f04 = raw.fm04 as Record<string, unknown>;
+  const f05 = raw.fm05 as Record<string, unknown>;
+  const f07 = raw.fm07 as Record<string, unknown>;
   const rawNationalities = f02.fm03_current_nationalities;
   let currentNationalities: string[] | undefined;
   if (rawNationalities !== undefined && rawNationalities !== null) {
@@ -2314,7 +2304,7 @@ export function validateApplicationFormData(raw: unknown, operationId: string): 
     ) {
       throwUnexpectedResponse(operationId, 'FM02.fm03_current_nationalities must contain at most five country codes.');
     }
-    currentNationalities = rawNationalities.map((code) => code.trim());
+    currentNationalities = rawNationalities.map((code) => (code as string).trim());
   }
 
   const contactRouteRaw = f04.fm03_contact_route;

@@ -36,7 +36,11 @@ export function PaymentSummaryCard({
       <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
         <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 2 }}>
           <Typography variant="h6">{dict.payment.summaryHeading}</Typography>
-          <StatusChip status={order?.status ?? application.paymentStatus} />
+          {(order?.status ?? application.paymentStatus) ? (
+            <StatusChip status={(order?.status ?? application.paymentStatus)!} />
+          ) : (
+            <Typography variant="body2" color="text.secondary">—</Typography>
+          )}
         </Stack>
 
         <Stack spacing={1.5}>

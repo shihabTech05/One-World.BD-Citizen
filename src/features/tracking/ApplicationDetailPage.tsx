@@ -250,7 +250,7 @@ export function ApplicationDetailPage() {
               <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
                 <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 2 }}>
                   <Typography variant="h6">{dict.tracking.lockedSnapshot}</Typography>
-                  <StatusChip status={app.paymentStatus} />
+                  {app.paymentStatus ? <StatusChip status={app.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>}
                 </Stack>
                 <Grid container spacing={1.75}>
                   <DetailField
@@ -304,11 +304,11 @@ export function ApplicationDetailPage() {
                   />
                   <DetailField
                     label={dict.common.updated}
-                    value={formatDateTime(app.updatedAt, language, true)}
+                    value={app.updatedAt ? formatDateTime(app.updatedAt, language, true) : '—'}
                   />
                   <DetailField
                     label={dict.company.claimStatusCol}
-                    value={dict.status[app.citizenClaimStatus]}
+                    value={app.citizenClaimStatus ? dict.status[app.citizenClaimStatus] : '—'}
                   />
                 </Grid>
               </CardContent>

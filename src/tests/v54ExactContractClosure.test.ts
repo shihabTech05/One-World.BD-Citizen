@@ -256,7 +256,7 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
           sampleApp.applicationId,
           sampleApp.formData,
           6,
-          { baseUrlOverride: PROD_BASE_URL, formId: 'FM02', contactRoute: 'SMS' }
+          { baseUrlOverride: PROD_BASE_URL, formId: 'FM02', contactRoute: 'SMS' as never }
         ),
       (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
     );

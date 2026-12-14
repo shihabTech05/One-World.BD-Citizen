@@ -265,7 +265,7 @@ export function EvidenceResponsePage() {
                 variant="outlined"
                 disabled={uploadingFile}
               >
-                {uploadingFile ? dict.common.loading : dict.wizard.fm06.uploadButton}
+                {uploadingFile ? dict.common.loading : dict.wizard.fm06.uploadBtn}
                 <input
                   hidden
                   type="file"

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   AppBar,
   Box,
@@ -22,90 +22,28 @@ import {
   Menu as MenuIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
 import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { LanguageSelector } from '../../design-system/components/LanguageSelector';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { useAuth } from '../providers/AuthProvider';
-import { AuthModalProvider, useAuthModal, type AuthModalMode } from '../../features/authentication/AuthModal';
 
-type SectionId = 'overview' | 'wellbeing';
-
-function PublicLayoutInner() {
+export function PublicLayout() {
   const { dict } = useLocalization();
   const { isAuthenticated, user } = useAuth();
-  const { openAuthModal, mode: activeModalMode } = useAuthModal();
   const location = useLocation();
-  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionId>(
-    location.pathname === '/wellbeing' || location.pathname === '/guidance' ? 'wellbeing' : 'overview'
-  );
 
   const portalDestination =
     user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
 
-  // Keep active section indicator synced with scroll position on the one-page site
-  useEffect(() => {
-    const handleScroll = () => {
-      const wellbeingEl = document.getElementById('wellbeing');
-      if (!wellbeingEl) return;
-      const rect = wellbeingEl.getBoundingClientRect();
-      setActiveSection(rect.top <= 160 ? 'wellbeing' : 'overview');
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  const scrollToSection = (sectionId: SectionId) => {
-    setActiveSection(sectionId);
-    if (location.pathname !== '/') {
-      navigate('/', { replace: true });
-      window.setTimeout(() => {
-        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 40);
-      return;
-    }
-    const target = document.getElementById(sectionId);
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else if (sectionId === 'overview') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handlePrimaryAuthClick = () => {
-    setMobileMenuOpen(false);
-    if (isAuthenticated && user) {
-      navigate(portalDestination);
-      return;
-    }
-    openAuthModal('login');
-  };
-
-  const handleOpenModal = (mode: AuthModalMode) => {
-    setMobileMenuOpen(false);
-    openAuthModal(mode);
-  };
-
-  const navItems: Array<
-    | { key: string; label: string; kind: 'section'; sectionId: SectionId }
-    | { key: string; label: string; kind: 'modal'; modalMode: AuthModalMode }
-  > = [
-    { key: 'overview', label: dict.nav.home, kind: 'section', sectionId: 'overview' },
-    { key: 'wellbeing', label: dict.nav.wellbeing, kind: 'section', sectionId: 'wellbeing' },
-    { key: 'activate', label: dict.nav.activateClaim, kind: 'modal', modalMode: 'activate' },
-    { key: 'register', label: dict.nav.register, kind: 'modal', modalMode: 'register' },
+  const navItems = [
+    { label: dict.nav.home, to: '/' },
+    { label: dict.nav.wellbeing, to: '/wellbeing' },
+    { label: dict.nav.activateClaim, to: '/auth/activate' },
+    { label: dict.nav.register, to: '/auth/register' },
   ];
-
-  const isNavItemActive = (item: (typeof navItems)[number]) => {
-    if (item.kind === 'modal') {
-      return activeModalMode === item.modalMode;
-    }
-    return !activeModalMode && activeSection === item.sectionId;
-  };
 
   return (
     <Box
@@ -143,9 +81,8 @@ function PublicLayoutInner() {
               </Typography>
             </Stack>
             <MuiLink
-              component="button"
-              type="button"
-              onClick={() => handleOpenModal('activate')}
+              component={RouterLink}
+              to="/auth/activate"
               underline="hover"
               sx={{
                 color: '#FFFFFF',
@@ -194,17 +131,12 @@ function PublicLayoutInner() {
               sx={{ alignItems: 'center', display: { xs: 'none', lg: 'flex' } }}
             >
               {navItems.map((item) => {
-                const active = isNavItemActive(item);
+                const active = location.pathname === item.to;
                 return (
                   <MuiLink
-                    key={item.key}
-                    component="button"
-                    type="button"
-                    onClick={() =>
-                      item.kind === 'section'
-                        ? scrollToSection(item.sectionId)
-                        : handleOpenModal(item.modalMode)
-                    }
+                    key={item.to}
+                    component={RouterLink}
+                    to={item.to}
                     underline="none"
                     sx={{
                       minHeight: DESIGN_TOKENS.controls.touchTargetMin,
@@ -240,8 +172,8 @@ function PublicLayoutInner() {
                 <LanguageSelector variant="compact" />
               </Box>
               <Button
-                type="button"
-                onClick={handlePrimaryAuthClick}
+                component={RouterLink}
+                to={isAuthenticated ? portalDestination : '/auth/login'}
                 variant="contained"
                 size="medium"
                 sx={{ display: { xs: 'none', md: 'inline-flex' } }}
@@ -275,36 +207,28 @@ function PublicLayoutInner() {
         </Stack>
         <Divider sx={{ mb: 1.5 }} />
         <List>
-          {navItems.map((item) => {
-            const active = isNavItemActive(item);
-            return (
-              <ListItemButton
-                key={item.key}
-                selected={active}
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  if (item.kind === 'section') {
-                    scrollToSection(item.sectionId);
-                  } else {
-                    handleOpenModal(item.modalMode);
-                  }
-                }}
-                sx={{
-                  borderRadius: 1.5,
-                  mb: 0.5,
-                  '&.Mui-selected': {
-                    backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
-                    color: DESIGN_TOKENS.colors.brandPrimary,
-                  },
-                }}
-              >
-                <ListItemText
-                  primary={item.label}
-                  slotProps={{ primary: { sx: { fontSize: '1rem', fontWeight: active ? 700 : 500 } } }}
-                />
-              </ListItemButton>
-            );
-          })}
+          {navItems.map((item) => (
+            <ListItemButton
+              key={item.to}
+              component={RouterLink}
+              to={item.to}
+              selected={location.pathname === item.to}
+              onClick={() => setMobileMenuOpen(false)}
+              sx={{
+                borderRadius: 1.5,
+                mb: 0.5,
+                '&.Mui-selected': {
+                  backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
+                  color: DESIGN_TOKENS.colors.brandPrimary,
+                },
+              }}
+            >
+              <ListItemText
+                primary={item.label}
+                slotProps={{ primary: { sx: { fontSize: '1rem', fontWeight: location.pathname === item.to ? 700 : 500 } } }}
+              />
+            </ListItemButton>
+          ))}
         </List>
         <Divider sx={{ my: 1.5 }} />
         <Stack spacing={2} sx={{ px: 1 }}>
@@ -313,10 +237,11 @@ function PublicLayoutInner() {
             onSelected={() => setMobileMenuOpen(false)}
           />
           <Button
-            type="button"
-            onClick={handlePrimaryAuthClick}
+            component={RouterLink}
+            to={isAuthenticated ? portalDestination : '/auth/login'}
             variant="contained"
             fullWidth
+            onClick={() => setMobileMenuOpen(false)}
           >
             {isAuthenticated ? dict.nav.portal : dict.nav.signIn}
           </Button>
@@ -354,11 +279,10 @@ function PublicLayoutInner() {
               <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.primary' }}>
                 {dict.publicHome.footerPortalGroup}
               </Typography>
-              <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+              <Stack spacing={0.5}>
                 <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => scrollToSection('overview')}
+                  component={RouterLink}
+                  to="/"
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
@@ -366,9 +290,8 @@ function PublicLayoutInner() {
                   {dict.nav.home}
                 </MuiLink>
                 <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => scrollToSection('wellbeing')}
+                  component={RouterLink}
+                  to="/wellbeing"
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
@@ -382,11 +305,10 @@ function PublicLayoutInner() {
               <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.primary' }}>
                 {dict.publicHome.footerAccessGroup}
               </Typography>
-              <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+              <Stack spacing={0.5}>
                 <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => handleOpenModal('login')}
+                  component={RouterLink}
+                  to="/auth/login"
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
@@ -394,9 +316,8 @@ function PublicLayoutInner() {
                   {dict.nav.signIn}
                 </MuiLink>
                 <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => handleOpenModal('register')}
+                  component={RouterLink}
+                  to="/auth/register"
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
@@ -404,9 +325,8 @@ function PublicLayoutInner() {
                   {dict.nav.register}
                 </MuiLink>
                 <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => handleOpenModal('activate')}
+                  component={RouterLink}
+                  to="/auth/activate"
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
@@ -434,13 +354,5 @@ function PublicLayoutInner() {
         </Container>
       </Box>
     </Box>
-  );
-}
-
-export function PublicLayout() {
-  return (
-    <AuthModalProvider>
-      <PublicLayoutInner />
-    </AuthModalProvider>
   );
 }

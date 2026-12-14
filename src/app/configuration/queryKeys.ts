@@ -57,14 +57,6 @@ export const citizenQueryKeys = {
       applicationId ?? 'none',
     ] as const,
 
-  applicationPreview: (scope: ProtectedQueryScope, applicationId: string | undefined) =>
-    [
-      'protected',
-      ...serializeScope(scope),
-      'application-preview',
-      applicationId ?? 'none',
-    ] as const,
-
   caseRequests: (scope: ProtectedQueryScope, applicationId: string | undefined) =>
     [
       'protected',

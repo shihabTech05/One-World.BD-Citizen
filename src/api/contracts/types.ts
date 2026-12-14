@@ -263,7 +263,7 @@ export interface CompanyCaseRow {
   readonly status: ApplicationStatus;
   readonly paymentStatus?: PaymentStatus;
   readonly revision: number;
-  readonly updatedAt: string;
+  readonly updatedAt?: string;
   readonly createdAt?: string;
   readonly isLocked?: boolean;
 }

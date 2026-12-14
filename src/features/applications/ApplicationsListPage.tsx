@@ -68,14 +68,14 @@ export function ApplicationsListPage() {
     {
       id: 'payment',
       label: dict.common.payment,
-      render: (row) => <StatusChip status={row.paymentStatus} />,
+      render: (row) => {row.paymentStatus ? <StatusChip status={row.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>},
     },
     {
       id: 'updated',
       label: dict.common.updated,
       render: (row) => (
         <Typography variant="body2" color="text.secondary" className="tabular-nums" sx={{ whiteSpace: 'nowrap' }}>
-          {formatDateTime(row.updatedAt, language)}
+          {row.updatedAt ? formatDateTime(row.updatedAt, language) : '—'}
         </Typography>
       ),
     },
@@ -215,7 +215,7 @@ export function ApplicationsListPage() {
                 )}
               </Typography>
               <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <StatusChip status={row.paymentStatus} />
+                {row.paymentStatus ? <StatusChip status={row.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>}
                 <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                   {row.status === 'DRAFT' && (
                     <Button

@@ -31,7 +31,7 @@ export function FM04ContactAddressStep({
 }) {
   const { dict, language, t } = useLocalization();
   const countryOptions = useMemo<readonly SelectOption[]>(
-    () => dataset.nationalities.map((option) => ({
+    () => (dataset.nationalities ?? []).map((option) => ({
       value: option.code,
       label: selectLocalizedText(language, { en: option.labelEn, bn: option.labelBn, sr: option.labelSr }),
     })),

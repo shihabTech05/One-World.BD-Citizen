@@ -653,7 +653,7 @@ export function ApplicationWizardPage() {
             {activeStep === 0 && (
               <FM02PersonalStep
                 value={formData.fm02}
-                nationalities={refQuery.data.nationalities}
+                nationalities={refQuery.data.nationalities ?? []}
                 referenceLoading={refQuery.isFetching}
                 referenceUnavailable={Boolean(refQuery.error)}
                 errors={stepErrors}
@@ -665,9 +665,9 @@ export function ApplicationWizardPage() {
             {activeStep === 1 && (
               <FM03PassportStep
                 value={formData.fm03}
-                nationalities={refQuery.data.nationalities}
+                nationalities={refQuery.data.nationalities ?? []}
                 referenceLoading={refQuery.isFetching}
-                referenceUnavailable={Boolean(refQuery.error) || refQuery.data.nationalities.length === 0}
+                referenceUnavailable={Boolean(refQuery.error) || (refQuery.data.nationalities?.length ?? 0) === 0}
                 errors={stepErrors}
                 disabled={isReadOnly}
                 onChange={(fm03) => setFormData((prev) => ({ ...prev, fm03 }))}

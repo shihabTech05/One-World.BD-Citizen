@@ -36,6 +36,7 @@ import type {
   LanguageCode,
   NotificationItem,
   PaymentOrder,
+  PaymentStatus,
   PublishedWellbeingArticle,
   ReferenceDataset,
   ReferenceOption,
@@ -80,6 +81,18 @@ const DEFAULT_COMPANY_PERMISSIONS: readonly CitizenPermission[] = [
   'VIEW_VERIFICATION_REPORTS',
   'RESPOND_EVIDENCE',
 ];
+
+function requireSandboxPaymentStatus(app: CitizenApplication, operationId: string): PaymentStatus {
+  if (!app.paymentStatus) {
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Sandbox application is missing its canonical payment status.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+  return app.paymentStatus;
+}
 
 function normalizePhone(phone: string): string {
   const compact = phone.replace(/[\s-]/g, '');
@@ -733,7 +746,7 @@ class DevelopmentSandboxServer {
           ],
           allowedActions: deriveAllowedActions(
             nextStatus,
-            app.paymentStatus,
+            requireSandboxPaymentStatus(app, 'OW_CIT_CLAIM_001'),
             app.reports.some((r) => r.status === 'RELEASED')
           ),
         };
@@ -1803,7 +1816,7 @@ class DevelopmentSandboxServer {
           statusAfter: 'SUBMITTED_PENDING_PAYMENT',
         },
       ],
-      allowedActions: deriveAllowedActions('SUBMITTED_PENDING_PAYMENT', app.paymentStatus, false),
+      allowedActions: deriveAllowedActions('SUBMITTED_PENDING_PAYMENT', requireSandboxPaymentStatus(app, 'OW_CIT_APP_006'), false),
     };
     this.applications[index] = updated;
 
@@ -1835,7 +1848,7 @@ class DevelopmentSandboxServer {
     }
 
     const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_PAY_001');
-    const guard = canInitiatePayment(app.status, app.paymentStatus);
+    const guard = canInitiatePayment(app.status, requireSandboxPaymentStatus(app, 'OW_CIT_PAY_001'));
     if (!guard.allowed) {
       throw new ApiClientError({
         code: guard.reason ?? 'STATE_TRANSITION_DENIED',
@@ -2075,7 +2088,7 @@ class DevelopmentSandboxServer {
           statusAfter: 'BD_OFFICE_INTAKE',
         },
       ],
-      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', app.paymentStatus, false),
+      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', requireSandboxPaymentStatus(app, 'OW_CIT_EVD_001'), false),
     };
     this.applications[index] = updated;
 
@@ -2256,6 +2269,15 @@ class DevelopmentSandboxServer {
   ): AuthorizedDocumentPreview {
     const grant = this.createFileGrant(token, applicationId, documentId);
     const { blob, document: doc } = this.fetchFileGrantBytes(token, grant.grantToken);
+    const uploadedAt = doc.uploadedAt;
+    if (!uploadedAt) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Authorized document is missing its canonical upload timestamp.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 502,
+      });
+    }
     const previewUrl =
       typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
         ? URL.createObjectURL(blob)
@@ -2270,7 +2292,7 @@ class DevelopmentSandboxServer {
       fileSizeBytes: doc.fileSizeBytes,
       version: doc.version,
       status: doc.status,
-      uploadedAt: doc.uploadedAt,
+      uploadedAt,
       previewSummary: doc.previewSummary ?? `${doc.fileName} (${doc.mimeType})`,
       grantExpiresAt: grant.expiresAt,
       grantToken: grant.grantToken,
@@ -2360,7 +2382,7 @@ class DevelopmentSandboxServer {
           statusAfter: 'BD_OFFICE_INTAKE',
         },
       ],
-      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', app.paymentStatus, false),
+      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', requireSandboxPaymentStatus(app, 'OW_CIT_APP_007'), false),
     };
     this.applications[index] = updated;
 

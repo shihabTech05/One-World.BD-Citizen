@@ -2124,7 +2124,7 @@ export const citizenApi = {
       accessToken,
       accountContext,
       pathParams: { stageId: stage.stageId },
-      expectedRevision,
+      expectedRevision: expectedVersion,
       idempotencyKey: createIdempotencyKey('evidence-attach'),
       responseValidator: validateRequestResponseUploadAttachmentView,
     });
