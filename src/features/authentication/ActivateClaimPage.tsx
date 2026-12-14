@@ -28,9 +28,16 @@ import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidEmail, isValidPassport } from '../../utilities/validation';
+import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
 
-export function ActivateClaimPage() {
+export function ActivateClaimPage({
+  embeddedInModal = false,
+  onBack,
+  onClose,
+  onSwitchMode,
+}: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
+  const formId = 'owbd-claim-activation-form';
   const { session, setAuthenticatedSession } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -228,8 +235,8 @@ export function ActivateClaimPage() {
     }
   };
 
-  return (
-    <AuthLayoutFrame title={dict.auth.activateTitle} subtitle={dict.auth.activateSubtitle}>
+  const content = (
+    <>
       {apiMisconfigured && (
         <Alert severity="error" sx={{ mb: 2.5 }}>
           <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
@@ -259,7 +266,7 @@ export function ActivateClaimPage() {
         </Alert>
       )}
 
-      <Box component="form" onSubmit={handleSubmit} noValidate>
+      <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
         <Stack spacing={2.5}>
           <CitizenTextField
             id="claim-code"
@@ -317,15 +324,17 @@ export function ActivateClaimPage() {
               claimIdempotencyRef.current = null;
             }}
           />
-          <Button
-            type="submit"
-            variant="contained"
-            size="large"
-            fullWidth
-            disabled={submitting || apiMisconfigured}
-          >
-            {submitting ? dict.common.loading : dict.auth.activateBtn}
-          </Button>
+          {!embeddedInModal && (
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={submitting || apiMisconfigured}
+            >
+              {submitting ? dict.common.loading : dict.auth.activateBtn}
+            </Button>
+          )}
         </Stack>
       </Box>
 
@@ -415,16 +424,52 @@ export function ActivateClaimPage() {
       </Box>
 
       <Box sx={{ mt: 1.5 }}>
-        <MuiLink
-          component={RouterLink}
-          to="/auth/login"
-          variant="body2"
-          underline="hover"
-          sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
-        >
-          {dict.common.back} · {dict.nav.signIn}
-        </MuiLink>
+        {embeddedInModal && onSwitchMode ? (
+          <MuiLink
+            component="button"
+            type="button"
+            onClick={() => onSwitchMode('login')}
+            variant="body2"
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+          >
+            {dict.common.back} · {dict.nav.signIn}
+          </MuiLink>
+        ) : (
+          <MuiLink
+            component={RouterLink}
+            to="/auth/login"
+            variant="body2"
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+          >
+            {dict.common.back} · {dict.nav.signIn}
+          </MuiLink>
+        )}
       </Box>
+    </>
+  );
+
+  if (embeddedInModal) {
+    return (
+      <AuthModalShell
+        title={dict.auth.activateTitle}
+        titleId="owbd-claim-modal-title"
+        formId={formId}
+        submitLabel={submitting ? dict.common.loading : dict.auth.activateBtn}
+        submitDisabled={submitting || apiMisconfigured}
+        submitReady={Boolean(claimCode.trim())}
+        onBack={onBack}
+        onClose={onClose}
+      >
+        {content}
+      </AuthModalShell>
+    );
+  }
+
+  return (
+    <AuthLayoutFrame title={dict.auth.activateTitle} subtitle={dict.auth.activateSubtitle}>
+      {content}
     </AuthLayoutFrame>
   );
 }
