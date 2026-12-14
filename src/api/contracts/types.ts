@@ -133,6 +133,16 @@ export interface AuthUserProfile {
   readonly representativeTitle?: string;
 }
 
+/** Authoritative A85/A20 AccountView. Not a replacement for managed Auth identity. */
+export interface HostedAccountPreferences {
+  readonly accountId: string;
+  readonly revision: number;
+  readonly status: 'ACTIVE' | 'PENDING_ACTIVATION';
+  readonly clientRef?: string;
+  readonly preferredLanguage: 'EN' | 'BN';
+  readonly allowedActions: readonly string[];
+}
+
 export interface AuthLoginPayload {
   readonly identifier: string;
   readonly email?: string;

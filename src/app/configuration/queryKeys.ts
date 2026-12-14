@@ -96,6 +96,9 @@ export const citizenQueryKeys = {
       applicationId ?? 'none',
     ] as const,
 
+  profilePreferences: (scope: ProtectedQueryScope) =>
+    ['protected', ...serializeScope(scope), 'profile-preferences'] as const,
+
   reports: (scope: ProtectedQueryScope) =>
     ['protected', ...serializeScope(scope), 'reports'] as const,
 

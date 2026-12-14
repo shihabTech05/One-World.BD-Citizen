@@ -1208,7 +1208,7 @@ export function validateWellbeingArticles(
       return {
         articleId: item.contentId,
         category: 'PRE_DEPARTURE' as const,
-        updatedAt: item.publishedAt ?? new Date().toISOString(),
+        updatedAt: item.publishedAt ?? throwUnexpectedResponse(operationId, 'Published help content is missing its publication timestamp.'),
         titleEn: item.title,
         titleBn: item.title,
         summaryEn: content,
@@ -2046,6 +2046,88 @@ export function validateCitizenApplicationList(
     throwUnexpectedResponse(operationId, 'Citizen application list payload must be an array.');
   }
   return list.map((item) => validateCitizenApplication(item, operationId));
+}
+
+/** Rev30 AccountView: verify identity/revision and stored locale without inferring auth grants. */
+export function validateHostedAccountPreferences(raw: unknown, operationId: string): import('./types').HostedAccountPreferences {
+  if (!isPlainObject(raw)) throwUnexpectedResponse(operationId, 'AccountView must be an object.');
+  const accountId = requireNonEmptyString(raw, 'accountId', operationId, 'AccountView');
+  const revision = requireNonNegativeNumber(raw, 'revision', operationId, 'AccountView');
+  const status = requireNonEmptyString(raw, 'status', operationId, 'AccountView');
+  const preferredLanguage = requireNonEmptyString(raw, 'preferredLanguage', operationId, 'AccountView');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId) ||
+      !Number.isSafeInteger(revision) || revision < 1 || (status !== 'ACTIVE' && status !== 'PENDING_ACTIVATION') ||
+      (preferredLanguage !== 'EN' && preferredLanguage !== 'BN')) {
+    throwUnexpectedResponse(operationId, 'AccountView identity, revision, status or locale is invalid.');
+  }
+  return { accountId, revision, status, preferredLanguage,
+    clientRef: optionalString(raw, 'clientRef', operationId, 'AccountView'),
+    allowedActions: requireStringArray(raw, 'allowedActions', operationId, 'AccountView') };
+}
+
+export function confirmHostedPreferenceWrite(
+  before: import('./types').HostedAccountPreferences,
+  result: import('./types').HostedAccountPreferences,
+  readback: import('./types').HostedAccountPreferences,
+  language: 'EN' | 'BN', operationId: string,
+): void {
+  if (result.accountId !== before.accountId || readback.accountId !== before.accountId ||
+      result.revision <= before.revision || readback.revision < result.revision ||
+      result.preferredLanguage !== language || readback.preferredLanguage !== language ||
+      (before.clientRef !== undefined && (result.clientRef !== before.clientRef || readback.clientRef !== before.clientRef))) {
+    throwUnexpectedResponse(operationId, 'Preference write was not confirmed by the same account readback.');
+  }
+}
+
+export interface HostedReferenceOption {
+  readonly set: string;
+  readonly code: string;
+  readonly label: string;
+  readonly parentCode?: string;
+  readonly order: number;
+  readonly version: string;
+  readonly enabled: boolean;
+}
+export interface HostedReferencePage {
+  readonly items: readonly HostedReferenceOption[];
+  readonly total: number;
+  readonly nextCursor?: string;
+}
+export function validateHostedReferencePage(raw: unknown, operationId: string): HostedReferencePage {
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) throwUnexpectedResponse(operationId, 'A62 reference page must contain items.');
+  const total = requireNonNegativeNumber(raw, 'total', operationId, 'OptionPage');
+  const nextCursor = optionalString(raw, 'nextCursor', operationId, 'OptionPage');
+  if (!Number.isSafeInteger(total) || raw.items.length > 50 || raw.items.length > total ||
+      (nextCursor !== undefined && (!nextCursor || nextCursor.length > 4096 || raw.items.length === 0))) {
+    throwUnexpectedResponse(operationId, 'Invalid A62 page total or cursor.');
+  }
+  const items = raw.items.map(item => {
+    if (!isPlainObject(item)) throwUnexpectedResponse(operationId, 'A62 option must be an object.');
+    const order = requireNonNegativeNumber(item, 'order', operationId, 'OptionView');
+    if (!Number.isSafeInteger(order)) throwUnexpectedResponse(operationId, 'A62 option order must be integral.');
+    return { set: requireNonEmptyString(item, 'set', operationId, 'OptionView'),
+      code: requireNonEmptyString(item, 'code', operationId, 'OptionView'),
+      label: requireNonEmptyString(item, 'label', operationId, 'OptionView'),
+      parentCode: optionalString(item, 'parentCode', operationId, 'OptionView'),
+      order, version: requireNonEmptyString(item, 'version', operationId, 'OptionView'),
+      enabled: requireBoolean(item, 'enabled', operationId, 'OptionView') };
+  });
+  return { items, total, nextCursor };
+}
+
+/** Exact multilingual option identity, never synthesize a missing translation or re-enable a disabled code. */
+export function mergeHostedReferenceLocales(en: readonly HostedReferenceOption[], bn: readonly HostedReferenceOption[], operationId: string): ReferenceOption[] {
+  const bnByCode = new Map(bn.map(row => [row.code, row]));
+  if (new Set(en.map(row => row.code)).size !== en.length || bnByCode.size !== bn.length || en.length !== bn.length) {
+    throwUnexpectedResponse(operationId, 'A62 locale catalog membership differs.');
+  }
+  return en.flatMap(row => {
+    const other = bnByCode.get(row.code);
+    if (!other || row.set !== other.set || row.parentCode !== other.parentCode || row.version !== other.version || row.order !== other.order || row.enabled !== other.enabled) {
+      throwUnexpectedResponse(operationId, 'A62 locale catalog versions or scope differ.');
+    }
+    return row.enabled ? [{ code: row.code, labelEn: row.label, labelBn: other.label }] : [];
+  });
 }
 
 export interface HostedNotice {

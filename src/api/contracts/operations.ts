@@ -775,14 +775,15 @@ export const CITIZEN_API_OPERATIONS = {
     handoffStatus: 'CANDIDATE_V15_RESTRICTED',
     liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
     method: 'PATCH',
-    path: '/profile/preferences',
+    path: '/me/preferences',
     authoritativePath: null,
     module: 'C16',
     authRequired: true,
     authorizedAccounts: ['INDIVIDUAL', 'COMPANY'],
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
-    requiresIdempotency: false,
-    requiresRevisionCheck: false,
+    requiresIdempotency: true,
+    requiresRevisionCheck: true,
+    lifecyclePaths: { readPreferences: '/me/preferences' },
   },
 } as const satisfies Record<string, ApiOperationContract>;
 

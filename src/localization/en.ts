@@ -579,6 +579,8 @@ export const en = {
     editableHeading: 'Eligible Contact & Preference Updates',
     preferredLanguage: 'Preferred Interface Language',
     companyScopeHeading: 'Authorized Company Details',
+    hostedPreferenceNotice: 'Names and contact details require a separate verified change process. This form saves only the server-supported language preference.',
+    hostedSerbianNotice: 'Serbian remains available in the interface. Saving it as an account preference is not supported by the current API.',
   },
   wellbeing: {
     title: 'Applicant Wellbeing & Service Guidance',

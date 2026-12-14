@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   ApiClientError,
   buildContractRequestHeaders,
+  buildWireTransportPayload,
   executeRemoteHttpRequest,
   unwrapApiResponseEnvelope,
 } from '../api/client/httpClient';
@@ -15,6 +16,10 @@ import {
   validateCitizenApplication,
   validateHostedHelpResponse,
   validateHostedNoticePage,
+  validateHostedAccountPreferences,
+  validateHostedReferencePage,
+  mergeHostedReferenceLocales,
+  confirmHostedPreferenceWrite,
   validateNoticeReadConfirmation,
   validatePaymentOrder,
   validateReferenceDataset,
@@ -642,4 +647,37 @@ test('A65/A66 exact Rev30 notice transport, strict page and acknowledgement vali
   const readNotice = { ...notice, readAt: '2026-12-14T00:01:00Z' };
   assert.doesNotThrow(() => validateNoticeReadConfirmation(readNotice, 'A66', id));
   assert.throws(() => validateNoticeReadConfirmation(readNotice, 'A66', 'different'));
+});
+
+
+test('A20/A85 canonical preference version and same-account readback are required', () => {
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const before = validateHostedAccountPreferences({ accountId: id, revision: 3, status: 'ACTIVE', preferredLanguage: 'EN', allowedActions: ['A20'] }, 'A85');
+  const after = validateHostedAccountPreferences({ ...before, revision: 4, preferredLanguage: 'BN' }, 'A20');
+  assert.doesNotThrow(() => confirmHostedPreferenceWrite(before, after, after, 'BN', 'A20'));
+  assert.throws(() => confirmHostedPreferenceWrite(before, after, before, 'BN', 'A20'));
+  assert.throws(() => confirmHostedPreferenceWrite(before, after, { ...after, accountId: '12345678-1234-4234-8234-123456789abd' }, 'BN', 'A20'));
+  assert.throws(() => validateHostedAccountPreferences({ ...before, revision: 0 }, 'A85'));
+  assert.throws(() => validateHostedAccountPreferences({ ...before, preferredLanguage: 'SR' }, 'A85'));
+  const contract = CITIZEN_API_OPERATIONS.PROFILE_UPDATE;
+  assert.equal(contract.path, '/me/preferences');
+  assert.equal(contract.method, 'PATCH');
+  const wire = buildWireTransportPayload(contract, { preferredLanguage: 'BN' }, undefined, id, before.revision);
+  assert.deepEqual(wire.effectiveBody, { preferredLanguage: 'BN', expectedVersion: 3, requestKey: id });
+});
+
+test('Hosted public guidance refuses a fabricated publication timestamp', () => {
+  assert.throws(() => validateWellbeingArticles({ total: 1, items: [{ contentId: 'test', title: 'Guidance', locale: 'EN', status: 'PUBLISHED', body: 'Public information' }] }, 'OW_CIT_PUBLIC_001'));
+});
+
+
+test('A62 scoped catalog uses exact bilingual identity, version, parent and enabled state', () => {
+  const row = { set: 'project_district', code: 'PBD-D01-01', label: 'Barguna', parentCode: 'PBD-D01', version: 'OWBD-OPTIONS-1.1', order: 1, enabled: true };
+  const en = validateHostedReferencePage({ items: [row], total: 1 }, 'A62');
+  const bn = validateHostedReferencePage({ items: [{ ...row, label: 'বরগুনা' }], total: 1 }, 'A62');
+  assert.deepEqual(mergeHostedReferenceLocales(en.items, bn.items, 'A62'), [{ code: row.code, labelEn: row.label, labelBn: 'বরগুনা' }]);
+  assert.throws(() => mergeHostedReferenceLocales(en.items, [{ ...bn.items[0], parentCode: 'wrong-parent' }], 'A62'));
+  assert.throws(() => mergeHostedReferenceLocales(en.items, [{ ...bn.items[0], version: 'different-version' }], 'A62'));
+  assert.throws(() => validateHostedReferencePage({ items: [], total: 1, nextCursor: 'invalid' }, 'A62'));
+  assert.deepEqual(mergeHostedReferenceLocales([{ ...row, enabled: false }], [{ ...row, label: 'বরগুনা', enabled: false }], 'A62'), []);
 });

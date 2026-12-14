@@ -24,7 +24,8 @@ import {
   validateAuthRegisterResponse,
   validateAuthResendVerificationResponse,
   validateAuthSession,
-  validateAuthUserProfile,
+  validateHostedAccountPreferences,
+  confirmHostedPreferenceWrite,
   validateAuthorizedDocumentPreview,
   validateAuthorizedReportDownload,
   validateCitizenApplication,
@@ -38,7 +39,9 @@ import {
   validateNoticeReadConfirmation,
   validatePaymentOrder,
   validateReferenceDataset,
-  validateReferenceSetResponse,
+  validateHostedReferencePage,
+  mergeHostedReferenceLocales,
+  type HostedReferenceOption,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
   validateVerificationReportList,
@@ -56,6 +59,7 @@ import type {
   AuthResendVerificationResponse,
   AuthSession,
   AuthUserProfile,
+  HostedAccountPreferences,
   AuthorizedDocumentPreview,
   AuthorizedReportDownload,
   CitizenApplication,
@@ -284,23 +288,51 @@ export const citizenApi = {
         signal
       );
     }
-    const scopedSetContract: ApiOperationContract = {
-      ...CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
-      path: '/reference/:set',
-      authoritativePath: null,
+    // Verified public A62 catalog names; do not assume fixture trade/city/document IDs exist in SQL.
+    const supported: Partial<Record<ReferenceSetQuery['set'], string>> = {
+      divisions: 'project_division', districts: 'project_district', nationalities: 'project_country',
     };
-    return executeRemoteHttpRequest<ReferenceSetResponse>({
-      contract: scopedSetContract,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { set: query.set },
-      query: {
-        parentId: query.parentId,
-        locale: locale.toUpperCase(),
-      },
-      signal,
-      responseValidator: validateReferenceSetResponse,
-    });
+    const set = supported[query.set];
+    const scopedSetContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.REF_GET_DATASETS, path: '/reference/:set', authoritativePath: null,
+      authRequired: false, authMechanism: 'NONE', authorizedAccounts: ['PUBLIC', 'INDIVIDUAL', 'COMPANY'], requiredPermissions: [],
+    };
+    const invalid = () => new ApiClientError({ code: 'UNEXPECTED_RESPONSE', operationId: scopedSetContract.operationId,
+      statusCode: 502, message: 'A62 returned an inconsistent catalog snapshot.' });
+    if (!set) throw new ApiClientError({ code: 'UNAVAILABLE', operationId: scopedSetContract.operationId,
+      statusCode: 503, message: 'No authoritative reference catalog mapping is available for this set.' });
+    const read = async (language: 'EN' | 'BN', version?: string): Promise<HostedReferenceOption[]> => {
+      let cursor: string | undefined;
+      let total: number | undefined;
+      let snapshotVersion = version;
+      const seenCodes = new Set<string>();
+      const seenCursors = new Set<string>();
+      const items: HostedReferenceOption[] = [];
+      do {
+        // Do not attach a bearer token to these specifically public reference sets.
+        const page = await executeRemoteHttpRequest({ contract: scopedSetContract,
+          pathParams: { set }, query: { locale: language, parent: query.parentId, limit: '50', cursor, version },
+          signal, responseValidator: validateHostedReferencePage });
+        total ??= page.total;
+        if (total !== page.total) throw invalid();
+        for (const item of page.items) {
+          snapshotVersion ??= item.version;
+          if (item.set !== set || item.version !== snapshotVersion || seenCodes.has(item.code) ||
+              (query.parentId && item.parentCode !== query.parentId)) throw invalid();
+          seenCodes.add(item.code);
+          items.push(item);
+        }
+        cursor = page.nextCursor;
+        if (items.length > total || (!cursor && items.length !== total) ||
+            (cursor && (items.length >= total || seenCursors.has(cursor)))) throw invalid();
+        if (cursor) seenCursors.add(cursor);
+      } while (cursor);
+      return items;
+    };
+    const en = await read('EN');
+    const bn = await read('BN', en[0]?.version);
+    return { set: query.set, parentId: query.parentId, locale,
+      items: mergeHostedReferenceLocales(en, bn, scopedSetContract.operationId) };
   },
 
   async getWellbeingContent(
@@ -316,7 +348,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<readonly PublishedWellbeingArticle[]>({
       contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
-      query: locale ? { locale: locale.toUpperCase() } : undefined,
+      query: { locale: locale === 'bn' ? 'BN' : 'EN' },
       signal,
       responseValidator: validateWellbeingArticles,
     });
@@ -1580,6 +1612,15 @@ export const citizenApi = {
     }
   },
 
+  async readProfilePreferences(accessToken: string | null, signal?: AbortSignal): Promise<HostedAccountPreferences> {
+    const contract: ApiOperationContract = { ...CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
+      operationId: 'A85', ledgerOperationId: 'A85', method: 'GET',
+      requiresIdempotency: false, requiresRevisionCheck: false };
+    return executeRemoteHttpRequest({ contract, accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken), signal,
+      responseValidator: validateHostedAccountPreferences });
+  },
+
   async updateProfile(
     accessToken: string | null,
     payload: {
@@ -1588,7 +1629,8 @@ export const citizenApi = {
       phone?: string;
       preferredLanguage?: LanguageCode;
       representativeTitle?: string;
-    }
+    },
+    hosted?: { user: AuthUserProfile; before: HostedAccountPreferences; requestKey: string },
   ): Promise<AuthUserProfile> {
     if (SANDBOX_ENABLED) {
       return runSandboxOperation(
@@ -1596,12 +1638,24 @@ export const citizenApi = {
         () => devSandboxServer.updateProfile(accessToken, payload)
       );
     }
-    return executeRemoteHttpRequest<AuthUserProfile>({
-      contract: CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
-      accessToken,
+    const contract = CITIZEN_API_OPERATIONS.PROFILE_UPDATE;
+    // A20 cannot update managed identity or verified contacts. Those require their own verified flow.
+    const language = payload.preferredLanguage === 'en' ? 'EN' : payload.preferredLanguage === 'bn' ? 'BN' : null;
+    if (!hosted || !language || !hosted.before.allowedActions.includes('A20') ||
+        (hosted.user.clientReference && hosted.before.clientRef !== hosted.user.clientReference) ||
+        (payload.fullNameEn !== undefined && payload.fullNameEn !== hosted.user.fullNameEn) ||
+        (payload.fullNameBn !== undefined && payload.fullNameBn !== hosted.user.fullNameBn) ||
+        (payload.phone !== undefined && payload.phone !== hosted.user.phone) ||
+        (payload.representativeTitle !== undefined && payload.representativeTitle !== hosted.user.representativeTitle)) {
+      throw new ApiClientError({ code: 'VALIDATION_ERROR', operationId: contract.operationId,
+        statusCode: 422, message: 'Only an authorized EN/BN preference change is supported by A20.' });
+    }
+    const updated = await executeRemoteHttpRequest({ contract, accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
-      body: payload,
-      responseValidator: validateAuthUserProfile,
-    });
+      body: { preferredLanguage: language }, idempotencyKey: hosted.requestKey,
+      expectedRevision: hosted.before.revision, responseValidator: validateHostedAccountPreferences });
+    const readback = await citizenApi.readProfilePreferences(accessToken);
+    confirmHostedPreferenceWrite(hosted.before, updated, readback, language, contract.operationId);
+    return { ...hosted.user, preferredLanguage: language === 'BN' ? 'bn' : 'en' };
   },
 };
