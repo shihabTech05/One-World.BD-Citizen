@@ -753,12 +753,16 @@ export function CompanyRosterPage() {
                   </Grid>
                 )}
               </Grid>
-              {detailQuery.data.cases.items.length > 0 && (
-                <Stack spacing={1} sx={{ pt: 1 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    {dict.company.appsCol} ({toLocaleDigits(detailQuery.data.cases.total ?? detailQuery.data.cases.items.length, language)})
+              <Stack spacing={1} sx={{ pt: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {dict.company.appsCol} ({toLocaleDigits(detailQuery.data.cases.total ?? detailQuery.data.cases.items.length, language)})
+                </Typography>
+                {detailQuery.data.cases.items.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    {dict.company.noLinkedCasesYet}
                   </Typography>
-                  {detailQuery.data.cases.items.map((caseRow) => (
+                ) : (
+                  detailQuery.data.cases.items.map((caseRow) => (
                     <Stack
                       key={caseRow.applicationId}
                       direction="row"
@@ -790,18 +794,23 @@ export function CompanyRosterPage() {
                         </Button>
                       </Stack>
                     </Stack>
-                  ))}
-                  {detailQuery.data.cases.nextCursor && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => setDetailCasesCursor(detailQuery.data!.cases.nextCursor)}
-                    >
-                      {dict.common.next}
-                    </Button>
-                  )}
-                </Stack>
-              )}
+                  ))
+                )}
+                {detailQuery.data.cases.nextCursor && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => setDetailCasesCursor(detailQuery.data!.cases.nextCursor)}
+                  >
+                    {dict.common.next}
+                  </Button>
+                )}
+                {detailCasesCursor && (
+                  <Button size="small" variant="text" onClick={() => setDetailCasesCursor(undefined)}>
+                    {dict.company.resetCasesPage}
+                  </Button>
+                )}
+              </Stack>
             </Stack>
           ) : null}
         </DialogContent>
