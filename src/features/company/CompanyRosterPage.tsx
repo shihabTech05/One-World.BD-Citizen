@@ -138,6 +138,8 @@ export function CompanyRosterPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      setToastMessage(dict.company.citizenAddedToast);
       resetDialogState();
     },
     onError: (err) => {
@@ -157,6 +159,7 @@ export function CompanyRosterPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
       setToastMessage(dict.company.citizenUpdatedToast);
       resetDialogState();
     },
@@ -364,7 +367,7 @@ export function CompanyRosterPage() {
                 <StatusChip status={row.claimStatus} />
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
-                {row.passportNumber} · {row.claimCode}
+                {row.passportNumber} · {row.claimCode ?? '—'}
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                 <Button

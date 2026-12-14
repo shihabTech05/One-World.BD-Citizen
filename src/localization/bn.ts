@@ -322,6 +322,7 @@ export const bn: TranslationDictionary = {
     editCitizenBtn: 'সম্পাদনা',
     editCitizenDialogTitle: 'রোস্টার নাগরিকের তথ্য সম্পাদনা',
     saveCitizenBtn: 'পরিবর্তন সংরক্ষণ করুন',
+    citizenAddedToast: 'অনুমোদিত রোস্টারে নাগরিক যুক্ত হয়েছে।',
     citizenUpdatedToast: 'রোস্টার নাগরিকের তথ্য হালনাগাদ হয়েছে।',
     claimCodeCol: 'ক্লেইম কোড',
     claimStatusCol: 'ক্লেইম অবস্থা',

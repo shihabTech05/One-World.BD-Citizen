@@ -65,6 +65,16 @@ export function ApplicationDetailPage() {
     enabled: Boolean(accessToken && applicationId),
   });
 
+  const releasedReportQuery = useQuery({
+    queryKey: citizenQueryKeys.releasedReport(queryScope, applicationId),
+    queryFn: ({ signal }) => citizenApi.getReleasedReport(accessToken, applicationId!, signal),
+    enabled: Boolean(
+      accessToken &&
+        applicationId &&
+        (appQuery.data?.status === 'REPORT_RELEASED' || (appQuery.data?.reports.length ?? 0) > 0)
+    ),
+  });
+
   const refQuery = useQuery({
     queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
@@ -86,7 +96,15 @@ export function ApplicationDetailPage() {
   }
 
   const app = appQuery.data;
-  const releasedReport = app.reports.find((r) => r.status === 'RELEASED');
+  const embeddedReleased = app.reports.find((r) => r.status === 'RELEASED');
+  const releasedReport =
+    releasedReportQuery.data !== undefined
+      ? releasedReportQuery.data &&
+        !releasedReportQuery.data.withdrawn &&
+        releasedReportQuery.data.status === 'RELEASED'
+        ? releasedReportQuery.data
+        : undefined
+      : embeddedReleased;
 
   return (
     <Box>

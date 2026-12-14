@@ -104,7 +104,9 @@ export function ActivateClaimPage() {
     } else if (!isValidPassport(passportNumber)) {
       nextFieldErrors.passportNumber = dict.validation.passportFormat;
     }
-    if (email.trim() && !isValidEmail(email)) {
+    if (!email.trim()) {
+      nextFieldErrors.email = dict.validation.required;
+    } else if (!isValidEmail(email)) {
       nextFieldErrors.email = dict.validation.emailFormat;
     }
     if (!/^\d{6}$/.test(otpCode.trim())) {
@@ -262,6 +264,7 @@ export function ActivateClaimPage() {
             id="claim-email"
             label={dict.auth.emailLabel}
             type="email"
+            required
             placeholder="name@example.com"
             value={email}
             errorText={fieldErrors.email}
@@ -303,13 +306,15 @@ export function ActivateClaimPage() {
         <Button
           type="button"
           variant="text"
+          aria-expanded={recoveryOpen}
+          aria-controls="claim-recovery-panel"
           onClick={() => setRecoveryOpen((prev) => !prev)}
           sx={{ px: 1, fontWeight: 600 }}
         >
           {dict.auth.claimRecoveryToggle}
         </Button>
 
-        <Collapse in={recoveryOpen}>
+        <Collapse id="claim-recovery-panel" in={recoveryOpen}>
           <Box
             component="form"
             onSubmit={handleClaimRecovery}

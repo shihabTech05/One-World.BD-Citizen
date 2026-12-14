@@ -110,6 +110,14 @@ export const citizenQueryKeys = {
   reports: (scope: ProtectedQueryScope) =>
     ['protected', ...serializeScope(scope), 'reports'] as const,
 
+  releasedReport: (scope: ProtectedQueryScope, applicationId: string | undefined) =>
+    [
+      'protected',
+      ...serializeScope(scope),
+      'released-report',
+      applicationId ?? 'none',
+    ] as const,
+
   notifications: (scope: ProtectedQueryScope, language?: LanguageCode) =>
     ['protected', ...serializeScope(scope), 'notifications', ...(language ? [language] : [])] as const,
 

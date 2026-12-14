@@ -2097,7 +2097,9 @@ export const citizenApi = {
         CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
         () => {
           const app = devSandboxServer.getApplicationDetail(accessToken, applicationId);
-          const rep = app.reports[0];
+          const rep =
+            app.reports.find((r) => r.status === 'RELEASED') ??
+            app.reports[app.reports.length - 1];
           if (!rep) return null;
           return {
             reportId: rep.reportId,

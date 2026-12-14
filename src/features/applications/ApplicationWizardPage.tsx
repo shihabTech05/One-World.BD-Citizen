@@ -99,6 +99,14 @@ export function ApplicationWizardPage() {
     enabled: Boolean(accessToken && applicationId),
   });
 
+  const requestsQuery = useQuery({
+    queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
+    queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal),
+    enabled: Boolean(
+      accessToken && applicationId && draftApp?.status === 'REOPENED_FOR_CORRECTION'
+    ),
+  });
+
   const createDraftMutation = useMutation({
     mutationFn: () =>
       citizenApi.createDraft(
@@ -225,6 +233,13 @@ export function ApplicationWizardPage() {
       );
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      queryClient.invalidateQueries({
+        queryKey: citizenQueryKeys.caseRequests(queryScope, submitted.applicationId),
+      });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.reports(queryScope) });
+      queryClient.invalidateQueries({
+        queryKey: citizenQueryKeys.releasedReport(queryScope, submitted.applicationId),
+      });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) });
       navigate(
         wasReopened
@@ -403,7 +418,11 @@ export function ApplicationWizardPage() {
 
   const isReopenedCorrection = draftApp?.status === 'REOPENED_FOR_CORRECTION';
   const isReadOnly = Boolean(draftApp?.isLocked && !isReopenedCorrection);
-  const reopenPrompt = draftApp?.evidenceRequests.find(
+  const resolvedRequests =
+    requestsQuery.data && requestsQuery.data.length > 0
+      ? requestsQuery.data
+      : draftApp?.evidenceRequests ?? [];
+  const reopenPrompt = resolvedRequests.find(
     (req) => req.status === 'OPEN' && req.allowReopenedCorrection
   );
 
