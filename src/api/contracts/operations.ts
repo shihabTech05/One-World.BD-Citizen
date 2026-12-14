@@ -64,8 +64,11 @@ export interface ApiOperationContract {
  *      non-public routes enforce 401 UNAUTHENTICATED prior to route dispatch.
  *    - /auth/v1/* (Supabase Managed Auth): active, requires publishable apikey header
  *
- * Reconciliation count: 27/36 operations hold evidence-backed `authoritativePath` entries;
- * 9 operations remain `authoritativePath: null` honestly pending backend route publication (zero fabricated paths).
+ * Reconciliation count: 27/36 operations hold evidence-backed standalone `authoritativePath` entries;
+ * 3/36 composite/collection operations (`OW_CIT_APP_001`, `OW_CIT_DASH_001`, `OW_CIT_RPT_001`) have fully
+ * reconciled frontend contracts and authoritative `lifecyclePaths` while retaining honest `authoritativePath: null`;
+ * 6/36 operations (`OW_CIT_CLAIM_001`, `OW_CIT_CLAIM_002`, `OW_CIT_COMP_001`, `OW_CIT_COMP_002`,
+ * `OW_CIT_EVD_001`, `OW_CIT_EVD_002`) remain `authoritativePath: null` and guarded fail-closed awaiting backend publication.
  * Admin-only, internal worker (A13/A43/A55/A81/A82), and service-only operations remain excluded from the Citizen portal.
  */
 export const CITIZEN_API_OPERATIONS = {
@@ -361,7 +364,7 @@ export const CITIZEN_API_OPERATIONS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'BEARER_JWT_AND_APIKEY',
-    handoffStatus: 'PENDING_BACKEND_HANDOFF',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
     liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
     method: 'GET',
     path: '/dashboard/summary',
@@ -374,6 +377,7 @@ export const CITIZEN_API_OPERATIONS = {
     requiresRevisionCheck: false,
     lifecyclePaths: {
       casesCollection: '/cases',
+      caseDetail: '/cases/:applicationId',
     },
   },
   COMPANY_LIST_ROSTER: {
@@ -423,7 +427,7 @@ export const CITIZEN_API_OPERATIONS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'BEARER_JWT_AND_APIKEY',
-    handoffStatus: 'PENDING_BACKEND_HANDOFF',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
     liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
     method: 'GET',
     path: '/cases',
@@ -434,6 +438,10 @@ export const CITIZEN_API_OPERATIONS = {
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: false,
     requiresRevisionCheck: false,
+    lifecyclePaths: {
+      casesCollection: '/cases',
+      caseDetail: '/cases/:applicationId',
+    },
   },
   APP_GET_DETAIL: {
     operationId: 'OW_CIT_APP_002',
@@ -696,6 +704,8 @@ export const CITIZEN_API_OPERATIONS = {
     requiresRevisionCheck: true,
     lifecyclePaths: {
       listRequests: '/cases/:applicationId/requests',
+      stageUpload: '/uploads/stage',
+      attachUpload: '/uploads/:stageId/attach',
     },
   },
   CORRECTION_SUBMIT_REOPENED: {
@@ -726,7 +736,7 @@ export const CITIZEN_API_OPERATIONS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'BEARER_JWT_AND_APIKEY',
-    handoffStatus: 'PENDING_BACKEND_HANDOFF',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
     liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
     method: 'GET',
     path: '/reports',
@@ -738,7 +748,10 @@ export const CITIZEN_API_OPERATIONS = {
     requiresIdempotency: false,
     requiresRevisionCheck: false,
     lifecyclePaths: {
+      casesCollection: '/cases',
       releasedReport: '/cases/:applicationId/released-report',
+      grant: '/files/:fileId/grant',
+      fetchBytes: '/files/grants/:grantToken',
     },
   },
   REPORT_GET_AUTHORIZED_VIEW: {

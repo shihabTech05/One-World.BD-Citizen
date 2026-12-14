@@ -30,12 +30,12 @@ import {
   validateAuthorizedReportDownload,
   validateCaseRequestsList,
   validateCitizenApplication,
-  validateCitizenApplicationList,
   validateClaimActivationResponse,
   validateCompanyRosterCitizen,
   validateCompanyRosterList,
   validateDashboardSummary,
   validateFileGrantDescriptor,
+  validateHostedApplicationPage,
   validateHostedNoticePage,
   validateNoticeReadConfirmation,
   validatePaymentOrder,
@@ -55,6 +55,7 @@ import {
 import type {
   AccountType,
   ApplicationFormData,
+  ApplicationListQuery,
   AuthClaimRecoveryRequest,
   AuthClaimRecoveryResponse,
   AuthLoginPayload,
@@ -71,6 +72,7 @@ import type {
   CompanyRosterCitizenUpdatePayload,
   DashboardSummary,
   DocumentSlotCode,
+  DocumentSlotDefinition,
   DocumentUploadPayload,
   EvidenceRequestItem,
   FileGrantDescriptor,
@@ -81,6 +83,9 @@ import type {
   PaymentOrderStatusSnapshot,
   PublishedWellbeingArticle,
   ReferenceDataset,
+  ReferenceGeoDistrict,
+  ReferenceGeoDivision,
+  ReferenceOption,
   ReferenceSetQuery,
   ReferenceSetResponse,
   ReleasedReportProjection,
@@ -344,27 +349,139 @@ export function mapReleasedProjectionToVerificationReport(
   };
 }
 
+const CANONICAL_FM06_DOCUMENT_SLOTS: readonly DocumentSlotDefinition[] = [
+  { slotCode: 'DOC_PASSPORT_BIO', required: true, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+  { slotCode: 'DOC_NID', required: true, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+  { slotCode: 'DOC_PHOTO', required: true, acceptedMimeTypes: ['image/jpeg', 'image/png'], maxSizeMb: 2 },
+  { slotCode: 'DOC_JOB_OFFER', required: true, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+  { slotCode: 'DOC_POLICE_CLEARANCE', required: true, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+  { slotCode: 'DOC_TRADE_CERT', required: false, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+  { slotCode: 'DOC_POA', required: false, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+  { slotCode: 'DOC_SUPPORTING', required: false, acceptedMimeTypes: ['application/pdf', 'image/jpeg', 'image/png'], maxSizeMb: 5 },
+];
+
+async function fetchHostedReferenceOptionsRaw(
+  set: string,
+  parentId: string | undefined,
+  signal: AbortSignal | undefined,
+  options?: { baseUrlOverride?: string }
+): Promise<{ en: HostedReferenceOption[]; bn: HostedReferenceOption[] }> {
+  const scopedSetContract: ApiOperationContract = {
+    ...CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+    path: '/reference/:set',
+    authoritativePath: '/reference/:set',
+    authRequired: false,
+    authMechanism: 'NONE',
+    authorizedAccounts: ['PUBLIC', 'INDIVIDUAL', 'COMPANY'],
+    requiredPermissions: [],
+  };
+  const invalid = () =>
+    new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      operationId: scopedSetContract.operationId,
+      statusCode: 502,
+      message: 'A62 returned an inconsistent catalog snapshot.',
+    });
+  const read = async (language: 'EN' | 'BN', version?: string): Promise<HostedReferenceOption[]> => {
+    let cursor: string | undefined;
+    let total: number | undefined;
+    let snapshotVersion = version;
+    const seenCodes = new Set<string>();
+    const seenCursors = new Set<string>();
+    const items: HostedReferenceOption[] = [];
+    do {
+      // Do not attach a bearer token to these specifically public reference sets.
+      const page: HostedReferencePage = await executeRemoteHttpRequest<HostedReferencePage>({
+        contract: scopedSetContract,
+        baseUrlOverride: options?.baseUrlOverride,
+        pathParams: { set },
+        query: { locale: language, parent: parentId, limit: '50', cursor, version },
+        signal,
+        responseValidator: validateHostedReferencePage,
+      });
+      total ??= page.total;
+      if (total !== page.total) throw invalid();
+      for (const item of page.items) {
+        snapshotVersion ??= item.version;
+        if (
+          item.set !== set ||
+          item.version !== snapshotVersion ||
+          seenCodes.has(item.code) ||
+          (parentId && item.parentCode !== parentId)
+        ) {
+          throw invalid();
+        }
+        seenCodes.add(item.code);
+        items.push(item);
+      }
+      cursor = page.nextCursor;
+      if (
+        items.length > total ||
+        (!cursor && items.length !== total) ||
+        (cursor && (items.length >= total || seenCursors.has(cursor)))
+      ) {
+        throw invalid();
+      }
+      if (cursor) seenCursors.add(cursor);
+    } while (cursor);
+    return items;
+  };
+  const en = await read('EN');
+  const bn = await read('BN', en[0]?.version);
+  return { en, bn };
+}
+
 export const citizenApi = {
   async getReferenceDatasets(
     signal?: AbortSignal,
     locale?: LanguageCode,
-    accessToken?: string | null
+    _accessToken?: string | null,
+    options?: { baseUrlOverride?: string }
   ): Promise<ReferenceDataset> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
         () => devSandboxServer.getReferenceDatasets(),
         signal
       );
     }
-    return executeRemoteHttpRequest<ReferenceDataset>({
-      contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      query: { locale: (locale ?? 'en').toUpperCase() },
-      signal,
-      responseValidator: validateReferenceDataset,
-    });
+    const opId = CITIZEN_API_OPERATIONS.REF_GET_DATASETS.operationId;
+    const [divRaw, distRaw, natRaw] = await Promise.all([
+      fetchHostedReferenceOptionsRaw('project_division', undefined, signal, options),
+      fetchHostedReferenceOptionsRaw('project_district', undefined, signal, options),
+      fetchHostedReferenceOptionsRaw('project_country', undefined, signal, options),
+    ]);
+    const mergedDivisions = mergeHostedReferenceLocales(divRaw.en, divRaw.bn, opId);
+    const mergedDistricts = mergeHostedReferenceLocales(distRaw.en, distRaw.bn, opId);
+    const districtParents = new Map(distRaw.en.map((row) => [row.code, row.parentCode]));
+    const nationalities: ReferenceOption[] = mergeHostedReferenceLocales(natRaw.en, natRaw.bn, opId);
+
+    const divisions: ReferenceGeoDivision[] = mergedDivisions.map((d) => ({
+      code: d.code,
+      nameEn: d.labelEn,
+      nameBn: d.labelBn,
+    }));
+    const districts: ReferenceGeoDistrict[] = mergedDistricts.map((d) => ({
+      code: d.code,
+      divisionCode: districtParents.get(d.code) ?? '',
+      nameEn: d.labelEn,
+      nameBn: d.labelBn,
+    }));
+
+    // Trades and Serbia employer cities remain unpublished on A62: return empty arrays
+    // (never fabricate fallback options) so FM05 renders its explicit localized unavailable state.
+    return validateReferenceDataset(
+      {
+        divisions,
+        districts,
+        upazilas: [],
+        nationalities,
+        trades: [],
+        serbiaCities: [],
+        documentSlots: CANONICAL_FM06_DOCUMENT_SLOTS,
+      },
+      opId
+    );
   },
 
   async getReferenceSet(
@@ -414,52 +531,7 @@ export const citizenApi = {
         message: 'No authoritative reference catalog mapping is available for this set.',
       });
     }
-    const read = async (language: 'EN' | 'BN', version?: string): Promise<HostedReferenceOption[]> => {
-      let cursor: string | undefined;
-      let total: number | undefined;
-      let snapshotVersion = version;
-      const seenCodes = new Set<string>();
-      const seenCursors = new Set<string>();
-      const items: HostedReferenceOption[] = [];
-      do {
-        // Do not attach a bearer token to these specifically public reference sets.
-        const page: HostedReferencePage = await executeRemoteHttpRequest<HostedReferencePage>({
-          contract: scopedSetContract,
-          baseUrlOverride: options?.baseUrlOverride,
-          pathParams: { set },
-          query: { locale: language, parent: query.parentId, limit: '50', cursor, version },
-          signal,
-          responseValidator: validateHostedReferencePage,
-        });
-        total ??= page.total;
-        if (total !== page.total) throw invalid();
-        for (const item of page.items) {
-          snapshotVersion ??= item.version;
-          if (
-            item.set !== set ||
-            item.version !== snapshotVersion ||
-            seenCodes.has(item.code) ||
-            (query.parentId && item.parentCode !== query.parentId)
-          ) {
-            throw invalid();
-          }
-          seenCodes.add(item.code);
-          items.push(item);
-        }
-        cursor = page.nextCursor;
-        if (
-          items.length > total ||
-          (!cursor && items.length !== total) ||
-          (cursor && (items.length >= total || seenCursors.has(cursor)))
-        ) {
-          throw invalid();
-        }
-        if (cursor) seenCursors.add(cursor);
-      } while (cursor);
-      return items;
-    };
-    const en = await read('EN');
-    const bn = await read('BN', en[0]?.version);
+    const { en, bn } = await fetchHostedReferenceOptionsRaw(set, query.parentId, signal, options);
     return {
       set: query.set,
       parentId: query.parentId,
@@ -470,9 +542,10 @@ export const citizenApi = {
 
   async getWellbeingContent(
     signal?: AbortSignal,
-    locale?: LanguageCode
+    locale?: LanguageCode,
+    options?: { baseUrlOverride?: string }
   ): Promise<readonly PublishedWellbeingArticle[]> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
         () => devSandboxServer.getWellbeingArticles(),
@@ -481,6 +554,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<readonly PublishedWellbeingArticle[]>({
       contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
+      baseUrlOverride: options?.baseUrlOverride,
       query: { locale: locale === 'bn' ? 'BN' : 'EN' },
       signal,
       responseValidator: validateWellbeingArticles,
@@ -665,12 +739,10 @@ export const citizenApi = {
     if (appConfig.configurationStatus !== 'CONFIGURED_REMOTE') {
       return null;
     }
-    // Reconciled session restoration:
-    // - When Supabase Managed Auth is active (with or without Supabase Edge apiBaseUrl),
-    //   always validate via managedAuthClient (/auth/v1/user + A78 /session/access).
-    //   Never store bearer tokens in localStorage/sessionStorage or invent a fake cookie service.
-    // - When an authoritative first-party HttpOnly cookie gateway is configured (non-Supabase
-    //   apiBaseUrl with credentialsMode === 'include'), restore cleanly via cookie-authenticated GET.
+    // Approved simplified memory-only Managed Auth session lifecycle:
+    // - Never store bearer/refresh tokens in localStorage or sessionStorage, and do not assume a BFF.
+    // - When an in-memory bearer token is present, verify it via managedAuthClient (/auth/v1/user + A78 + A85).
+    // - When no in-memory token is held (e.g. cold browser reload), fail closed to unauthenticated (null) cleanly.
     if (appConfig.managedAuthReady || isSupabaseEdgeApiBaseUrl(appConfig.apiBaseUrl)) {
       if (!accessToken) {
         return null;
@@ -746,20 +818,75 @@ export const citizenApi = {
 
   async claimAndActivateCitizen(
     payload: { claimCode: string; passportNumber: string; email: string; otpCode: string },
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<{ session: AuthSession; claimedApplicationId?: string }> {
-    if (SANDBOX_ENABLED) {
+    const operationId = CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE.operationId;
+    const claimCode = payload.claimCode.trim().toUpperCase();
+    const passportNumber = payload.passportNumber.trim().toUpperCase();
+    const email = payload.email.trim().toLowerCase();
+    const otpCode = payload.otpCode.trim();
+    if (!claimCode || !isValidClaimOrClientReference(claimCode)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid claim code.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { claimCode: 'validation.required' },
+      });
+    }
+    if (!isValidPassport(passportNumber)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid passport number.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { passportNumber: 'validation.passportFormat' },
+      });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid email address.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { email: 'validation.email' },
+      });
+    }
+    if (!/^\d{6}$/.test(otpCode)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a 6-digit verification code.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { otpCode: 'validation.otpFormat' },
+      });
+    }
+
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       const result = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
-        () => devSandboxServer.claimAndActivateCitizen(payload)
+        () => devSandboxServer.claimAndActivateCitizen({ claimCode, passportNumber, email, otpCode })
       );
       registerSessionAccountContext(result.session);
       await persistSandboxHttpOnlyCookie(result.session);
       return result;
     }
+    if (
+      CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE.authoritativePath === null &&
+      !options?.baseUrlOverride
+    ) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Citizen claim activation endpoint (A19) is awaiting production backend publication.',
+        operationId,
+        statusCode: 503,
+      });
+    }
     const result = await executeRemoteHttpRequest({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
-      body: payload,
+      baseUrlOverride: options?.baseUrlOverride,
+      body: { claimCode, passportNumber, email, otpCode },
       idempotencyKey,
       responseValidator: validateClaimActivationResponse,
     });
@@ -769,7 +896,8 @@ export const citizenApi = {
 
   async recoverClaimActivation(
     payload: AuthClaimRecoveryRequest,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<AuthClaimRecoveryResponse> {
     const trimmedRef = payload.clientReference.trim();
     if (!trimmedRef || !isValidClaimOrClientReference(trimmedRef)) {
@@ -792,19 +920,30 @@ export const citizenApi = {
       });
     }
 
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
         () => devSandboxServer.recoverClaimActivation(payload, idempotencyKey)
       );
     }
-    // Reconciled A18 public contract: clientRef + requestKey (plus optional passportNumber)
+    if (
+      CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER.authoritativePath === null &&
+      !options?.baseUrlOverride
+    ) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Citizen claim recovery endpoint (A18) is awaiting production backend publication.',
+        operationId: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER.operationId,
+        statusCode: 503,
+      });
+    }
+    // Reconciled A18 public contract: exact `clientRef` (+ optional `passportNumber`), with `requestKey`
+    // injected strictly once by buildWireTransportPayload (no duplicate clientReference alias).
     return executeRemoteHttpRequest<AuthClaimRecoveryResponse>({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
+      baseUrlOverride: options?.baseUrlOverride,
       body: {
         clientRef: trimmedRef,
-        clientReference: trimmedRef,
-        requestKey: idempotencyKey,
         ...(trimmedPassport ? { passportNumber: trimmedPassport } : {}),
       },
       idempotencyKey,
@@ -886,6 +1025,17 @@ export const citizenApi = {
         signal
       );
     }
+    if (
+      CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER.authoritativePath === null &&
+      !options?.baseUrlOverride
+    ) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Company roster endpoint is awaiting production backend publication.',
+        operationId: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER.operationId,
+        statusCode: 503,
+      });
+    }
     return executeRemoteHttpRequest<CompanyRosterCitizen[]>({
       contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
       accessToken,
@@ -907,16 +1057,27 @@ export const citizenApi = {
       email: string;
       tradeCategory: string;
     },
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CompanyRosterCitizen> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
         () => devSandboxServer.addCompanyRosterCitizen(accessToken, payload, idempotencyKey)
       );
     }
+    // Fail closed before issuing any remote mutation while standalone roster write routes remain unpublished.
+    if (CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN.authoritativePath === null) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Company roster creation endpoint is not yet published on production owbd-api.',
+        operationId: CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN.operationId,
+        statusCode: 503,
+      });
+    }
     return executeRemoteHttpRequest<CompanyRosterCitizen>({
       contract: CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       body: payload,
@@ -929,13 +1090,23 @@ export const citizenApi = {
     accessToken: string | null,
     citizenId: string,
     payload: CompanyRosterCitizenUpdatePayload,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CompanyRosterCitizen> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
         () => devSandboxServer.updateCompanyRosterCitizen(accessToken, citizenId, payload)
       );
+    }
+    // Fail closed before issuing any remote mutation while standalone roster update routes remain unpublished.
+    if (CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN.authoritativePath === null) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Company roster update endpoint is not yet published on production owbd-api.',
+        operationId: CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN.operationId,
+        statusCode: 503,
+      });
     }
     const updateContract: ApiOperationContract = {
       ...CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
@@ -945,6 +1116,7 @@ export const citizenApi = {
     };
     return executeRemoteHttpRequest<CompanyRosterCitizen>({
       contract: updateContract,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { citizenId },
@@ -957,23 +1129,85 @@ export const citizenApi = {
   async listApplications(
     accessToken: string | null,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
+    options?: ApplicationListQuery & { baseUrlOverride?: string }
   ): Promise<CitizenApplication[]> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_LIST,
-        () => devSandboxServer.listApplications(accessToken),
+        () => {
+          let rows = devSandboxServer.listApplications(accessToken);
+          if (options?.status) {
+            rows = rows.filter((app) => app.status === options.status);
+          }
+          if (options?.search?.trim()) {
+            const needle = options.search.trim().toLowerCase();
+            rows = rows.filter((app) =>
+              `${app.applicationCode} ${app.formData.fm02.fm02_full_name_en} ${app.formData.fm03.fm03_passport_number}`
+                .toLowerCase()
+                .includes(needle)
+            );
+          }
+          return rows;
+        },
         signal
       );
     }
-    return executeRemoteHttpRequest<CitizenApplication[]>({
-      contract: CITIZEN_API_OPERATIONS.APP_LIST,
-      baseUrlOverride: options?.baseUrlOverride,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      signal,
-      responseValidator: validateCitizenApplicationList,
-    });
+    const contract = CITIZEN_API_OPERATIONS.APP_LIST;
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+    const items: CitizenApplication[] = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    let expectedTotal: number | undefined;
+
+    const invalidPage = () =>
+      new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Application list snapshot is incomplete or inconsistent.',
+        operationId: contract.operationId,
+        statusCode: 502,
+      });
+
+    do {
+      const query: Record<string, string | undefined> = {
+        ...(options?.status ? { status: options.status } : {}),
+        ...(options?.search?.trim() ? { search: options.search.trim() } : {}),
+        ...(options?.limit ? { limit: String(options.limit) } : {}),
+        ...(cursor ? { cursor } : {}),
+      };
+      const hasQuery = Object.keys(query).length > 0;
+      const page = await executeRemoteHttpRequest({
+        contract,
+        baseUrlOverride: options?.baseUrlOverride,
+        accessToken,
+        accountContext,
+        ...(hasQuery ? { query } : {}),
+        signal,
+        responseValidator: validateHostedApplicationPage,
+      });
+
+      if (page.total !== undefined) {
+        expectedTotal ??= page.total;
+        if (page.total !== expectedTotal) throw invalidPage();
+      }
+      for (const app of page.items) {
+        if (seenIds.has(app.applicationId)) throw invalidPage();
+        seenIds.add(app.applicationId);
+        items.push(app);
+      }
+
+      cursor = page.nextCursor;
+      if (
+        (expectedTotal !== undefined && items.length > expectedTotal) ||
+        (!cursor && expectedTotal !== undefined && items.length !== expectedTotal) ||
+        (cursor && (seenCursors.has(cursor) || (expectedTotal !== undefined && items.length >= expectedTotal)))
+      ) {
+        throw invalidPage();
+      }
+      if (cursor) seenCursors.add(cursor);
+    } while (cursor);
+
+    return items;
   },
 
   async getApplicationDetail(
@@ -1756,9 +1990,20 @@ export const citizenApi = {
     requestId: string,
     responseNote: string,
     expectedRevision: number,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    const operationId = CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE.operationId;
+    if (responseNote.trim().length < 3) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Evidence response note must be at least 3 characters.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { responseNote: 'validation.requiredMin3' },
+      });
+    }
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
         () =>
@@ -1772,8 +2017,18 @@ export const citizenApi = {
           )
       );
     }
+    // Fail closed before issuing unsupported remote mutations while applicant A27 route remains unpublished.
+    if (CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE.authoritativePath === null) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Applicant evidence response endpoint (A27) is not yet published on production owbd-api.',
+        operationId,
+        statusCode: 503,
+      });
+    }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId, requestId },
@@ -1790,9 +2045,11 @@ export const citizenApi = {
     formData: ApplicationFormData,
     expectedRevision: number,
     correctionNote: string | undefined,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    const operationId = CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED.operationId;
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
         () =>
@@ -1806,8 +2063,18 @@ export const citizenApi = {
           )
       );
     }
+    // Fail closed before issuing unsupported remote mutations while citizen reopened-correction route remains unpublished.
+    if (CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED.authoritativePath === null) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Reopened correction resubmission endpoint is not yet published on production owbd-api.',
+        operationId,
+        statusCode: 503,
+      });
+    }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
@@ -1873,24 +2140,22 @@ export const citizenApi = {
         signal
       );
     }
-    // Compose released reports from scoped applications + authoritative A80 per-case released-report projections.
+    // Always reconcile against authoritative A80 per-case released-report projections;
+    // never trust stale or conflicting embedded `app.reports` entries over A80.
     const applications = await citizenApi.listApplications(accessToken, signal, options);
     const collected: VerificationReport[] = [];
     for (const app of applications) {
-      if (app.reports.length > 0) {
-        collected.push(...app.reports);
+      if (app.status !== 'REPORT_RELEASED' && app.reports.length === 0) {
         continue;
       }
-      if (app.status === 'REPORT_RELEASED') {
-        const projection = await citizenApi.getReleasedReport(
-          accessToken,
-          app.applicationId,
-          signal,
-          options
-        );
-        if (projection) {
-          collected.push(mapReleasedProjectionToVerificationReport(projection, app));
-        }
+      const projection = await citizenApi.getReleasedReport(
+        accessToken,
+        app.applicationId,
+        signal,
+        options
+      );
+      if (projection) {
+        collected.push(mapReleasedProjectionToVerificationReport(projection, app));
       }
     }
     return validateVerificationReportList(collected, CITIZEN_API_OPERATIONS.REPORT_LIST.operationId);
@@ -1910,7 +2175,15 @@ export const citizenApi = {
         signal
       );
     }
-    const targetApplicationId = options?.applicationId ?? reportId;
+    const targetApplicationId = options?.applicationId?.trim();
+    if (!targetApplicationId) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'An authoritative applicationId is required to retrieve a released verification report.',
+        operationId,
+        statusCode: 400,
+      });
+    }
     // Step 1 (A80): GET /cases/:applicationId/released-report
     const projection = await citizenApi.getReleasedReport(
       accessToken,
@@ -1918,10 +2191,10 @@ export const citizenApi = {
       signal,
       options
     );
-    if (!projection) {
+    if (!projection || projection.reportId !== reportId) {
       throw new ApiClientError({
         code: 'NOT_FOUND',
-        message: 'No released verification report is available for this application.',
+        message: 'No matching released verification report is available for this application.',
         operationId,
         statusCode: 404,
       });

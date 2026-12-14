@@ -214,9 +214,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'All 36 Citizen operations reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, and permissions: 27/36 have evidence-backed authoritative paths (live-verified /help EN/BN 200 OK, live-verified /reference/:set 200 OK for 5 public sets on candidate v20, Managed Auth /auth/v1/* A73-A77, A78/A85/A20, A01-A14, A17, A50/A71, A65/A66, A70, A80) while 9/36 remain honestly null awaiting production publication.',
+      'All 36 Citizen operations reconciled in src/api/contracts/operations.ts with ledger IDs (A01-A86/OW13), transport kind, and permissions: 27/36 hold evidence-backed standalone authoritativePath entries, 3/36 composite/collection contracts (OW_CIT_APP_001, OW_CIT_DASH_001, OW_CIT_RPT_001) record complete authoritative lifecyclePaths while retaining honest null standalone paths (30/36 frontend contracts reconciled), and 6/36 unpublished operations remain honestly null and guarded fail-closed awaiting production publication.',
     backendDependency:
-      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll (re-verified 2026-12-14); /help?locale=SR returns 422 VALIDATION_FAILED; 9 non-public routes (A15/A16 list/summary, A18/A19 claim, OW13 roster, A27 evidence response, A56/A57 reopened correction, A46 report list) await production owbd-api release, A18 candidate mismatch fix, and client-reference login gateway.',
+      'Production owbd-api Edge Function returns HTTP 404 NOT_FOUND on kxnwyeqyutuedowmrjll (re-verified 2026-12-14); /help?locale=SR returns 422 VALIDATION_FAILED (frontend safely requests EN with approved fallback notice); 6 unpublished routes (A18/A19 claim, OW13 roster list/write, A27 evidence response, citizen reopened-correction resubmit) await production owbd-api release and A18 candidate mismatch fix.',
   },
   {
     requirementId: 'CIT-02',
@@ -224,7 +224,7 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'PARTIAL_PUBLIC_VERIFIED',
     verifiedEvidence:
-      'Deep runtime DTO, nested FM02-FM07, payment order/status (A09-A12), released-report projection (A80), case requests (A70), foreign-key reference, ownership invariant, void/204-rejection, and { data, meta, requestId } envelope validators cover 100% of applicable remote API operations in citizenApi.ts & httpClient.ts; zero raw err.message renders in UI; live contract tests pass against owbd-api-acceptance v3 (contractVersion 1.1 EN/BN /help 200 OK, 422 VALIDATION_FAILED, 403 FORBIDDEN) and owbd-api-candidate v20 (5 public /reference/:set 200 OK catalogs, OPTIONS CORS allowlist, 401 UNAUTHENTICATED).',
+      'Deep runtime DTO, nested FM02-FM07, cursor-paginated case list (validateHostedApplicationPage), payment order/status (A09-A12), authoritative released-report projection (A80 overriding stale embedded app.reports without reportId->applicationId substitution), case requests (A70), A62 public catalog composition, ownership invariant, void/204-rejection, and { data, meta, requestId } envelope validators cover 100% of applicable remote API operations in citizenApi.ts & httpClient.ts; zero raw err.message renders in UI; live contract tests pass against owbd-api-acceptance v3 and owbd-api-candidate v20.',
     backendDependency:
       'Authenticated write/read response DTOs and SR locale content support await production owbd-api deployment and active managed Auth session.',
   },
@@ -244,9 +244,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'In-memory bearer token lifecycle (zero localStorage/sessionStorage token storage), reconciled Managed Auth vs first-party HttpOnly cookie gateway routing in citizenApi.getSession, server-side global logout revocation (/auth/v1/logout?scope=global) with explicit revocation-failure warnings, fail-closed ownership/permission guards, proactive refresh, and BroadcastChannel cross-tab sync (SIGNED_OUT/EXPIRED/REVOKED).',
+      'Approved simplified memory-only Managed Auth session lifecycle: zero localStorage/sessionStorage token storage, no unapproved BFF assumption, monotonic sessionGeneration tracking, proactive pre-expiry refresh, A78/A85 session verification, fail-closed reload/expiry handling, A77 file-grant revocation + global logout (/auth/v1/logout?scope=global), and BroadcastChannel cross-tab sync (SIGNED_OUT/EXPIRED/REVOKED).',
     backendDependency:
-      'Live hosted session persistence across browser reload without client-side token storage requires an authorized first-party HttpOnly cookie gateway/BFF plus active managed Auth users and deployed production owbd-api.',
+      'Live hosted session verification, refresh, and A77 global revocation await active managed Auth users, publishable VITE_SUPABASE_ANON_KEY, and deployed production owbd-api.',
   },
   {
     requirementId: 'CIT-05',
@@ -254,9 +254,9 @@ export const B01_ACCEPTANCE_MATRIX: readonly B01AcceptanceRow[] = [
     frontendStatus: 'COMPLETE_VERIFIED',
     hostedAcceptanceStatus: 'BLOCKED_BY_BACKEND_RELEASE',
     verifiedEvidence:
-      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, A19 claim activation, and A18 public clientRef + requestKey claim recovery with runtime validators, idempotency keys, and cooldown timers verified in unit and E2E browser tests.',
+      'Anti-enumeration recovery (A74), expired/invalid link & token replay protection, post-recovery login, hardened A19 claim activation (enforcing activated INDIVIDUAL session projection), exact A18 public clientRef + requestKey wire schema (without duplicate clientReference alias), and fail-closed unpublished remote guards verified in unit and E2E tests.',
     backendDependency:
-      'A18 has a confirmed contract mismatch in owbd-api-candidate v15 (Rev08 authenticated caseId helper vs approved public clientRef + requestKey); real recovery/activation delivery requires production owbd-api and active managed Auth delivery.',
+      'A18 has a confirmed contract mismatch in owbd-api-candidate (authenticated caseId helper vs approved public clientRef + requestKey); real recovery/activation delivery requires production owbd-api and active managed Auth delivery.',
   },
   {
     requirementId: 'CIT-06',
@@ -380,10 +380,10 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     implementationFiles: ['src/localization/i18n.tsx', 'src/localization/en.ts', 'src/localization/bn.ts', 'src/localization/sr.ts'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
-    contractReconciliation: 'PARTIAL',
+    contractReconciliation: 'PASS',
     hostedAcceptance: 'PARTIAL',
     productionRelease: 'BLOCKED',
-    notes: '100% EN/BN/SR key parity verified locally; live /help?locale=SR returns 422 on acceptance v3.',
+    notes: '100% EN/BN/SR UI key parity reconciled with backend EN/BN contract (SR UI safely queries EN backend content with approved English fallback notice, zero 422 errors, zero fabricated SR backend translations).',
   },
   {
     wpId: 'P01-04',
@@ -412,14 +412,14 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
   {
     wpId: 'P01-06',
     phase: 'PHASE_01',
-    title: 'Reconciliation of all 36 Citizen API operation identities (27 authoritative, 9 unresolved)',
+    title: 'Reconciliation of all 36 Citizen API operation identities (27 standalone + 3 composite reconciled, 6 unpublished)',
     implementationFiles: ['src/api/contracts/operations.ts'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
     contractReconciliation: 'PARTIAL',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: '36 operations registered with honest path provenance: 27 proven authoritative paths (live A61/A62, Managed Auth A73-A77, Rev30/Rev34 & FINAL R3 A01-A14, A17, A20, A50/A71, A65/A66, A70, A78, A80, A85); 9 unresolved remain null without fabrication awaiting backend publication.',
+    notes: '36 operations registered with honest path provenance: 27 standalone authoritativePath entries + 3 composite/collection contracts (OW_CIT_APP_001, OW_CIT_DASH_001, OW_CIT_RPT_001) reconciled with full lifecyclePaths (30/36 frontend contracts reconciled); 6 unpublished routes remain null and guarded fail-closed awaiting backend publication.',
   },
   {
     wpId: 'P01-07',
@@ -488,10 +488,10 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     implementationFiles: ['src/app/providers/AuthProvider.tsx', 'src/app/configuration/sessionRules.ts'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
-    contractReconciliation: 'PARTIAL',
+    contractReconciliation: 'PASS',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Zero localStorage/sessionStorage token storage; full browser-reload persistence requires live first-party HttpOnly cookie BFF/gateway.',
+    notes: 'Reconciled to approved simplified memory-only Managed Auth session lifecycle (zero localStorage/sessionStorage token storage, no mandatory cookie BFF, monotonic sessionGeneration, proactive refresh, A78/A85 verification, fail-closed cold reload).',
   },
   {
     wpId: 'P01-13',
@@ -524,10 +524,10 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     implementationFiles: ['src/features/authentication/ActivateClaimPage.tsx', 'src/api/endpoints/citizenApi.ts'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
-    contractReconciliation: 'PARTIAL',
+    contractReconciliation: 'PASS',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Public clientRef + requestKey contract enforced; backend A18 candidate mismatch (caseId vs clientRef) awaits backend release.',
+    notes: 'Frontend contract reconciled to frozen FINAL R3: exact A18 clientRef + requestKey wire body (duplicate clientReference alias removed), hardened A19 validation + activated INDIVIDUAL session enforcement, and fail-closed unpublished remote guards; live execution awaits production owbd-api & backend A18 fix.',
   },
   {
     wpId: 'P01-16',
@@ -548,10 +548,10 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     implementationFiles: ['src/features/public/PublicHomePage.tsx', 'src/features/wellbeing/WellbeingPage.tsx'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
-    contractReconciliation: 'PARTIAL',
+    contractReconciliation: 'PASS',
     hostedAcceptance: 'PARTIAL',
     productionRelease: 'BLOCKED',
-    notes: 'EN/BN live /help verified 200 OK on acceptance v3; production owbd-api returns 404 and SR returns 422.',
+    notes: 'Reconciled to live-verified A61 GET /help?locale=EN|BN (200 OK on acceptance v3 & candidate v20) with approved SR->EN backend fetch & localized fallback notice (no 422, no fabricated SR translations); production owbd-api returns 404.',
   },
   {
     wpId: 'P01-18',
@@ -598,10 +598,10 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     implementationFiles: ['src/features/individual/IndividualDashboardPage.tsx', 'src/features/applications/ApplicationsListPage.tsx'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
-    contractReconciliation: 'PARTIAL',
+    contractReconciliation: 'PASS',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Actor/session-scoped queries verified locally; authoritative production paths for dashboard/list await backend publication.',
+    notes: 'Reconciled full cursor-paginated GET /cases list with page/total/cycle integrity feeding full-dataset dashboard KPIs (never page-1 only), actor/session-scoped queries, and explicit recovery states; awaits production owbd-api.',
   },
   {
     wpId: 'P02-C02',
@@ -610,10 +610,10 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     implementationFiles: ['src/features/company/CompanyDashboardPage.tsx'],
     sourceImplementation: 'IMPLEMENTED',
     localVerification: 'PASS',
-    contractReconciliation: 'PARTIAL',
+    contractReconciliation: 'PASS',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Company-scoped queries and isolation verified locally; awaits live production API.',
+    notes: 'Reconciled COMPANY-scoped cursor-paginated cases, strict isolation notice, and graceful unavailable roster metric display (renders em-dash instead of fabricated 0 when standalone roster endpoint is unpublished); awaits production owbd-api.',
   },
   {
     wpId: 'P02-C03',
@@ -625,7 +625,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PARTIAL',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Add & edit citizen flows with duplicate passport/NID checks verified locally; roster paths await backend publication.',
+    notes: 'Full sandbox roster CRUD + duplicate checks verified locally; remote roster create/update mutations are guarded fail-closed (UNAVAILABLE) until standalone Citizen company roster endpoints are published on owbd-api.',
   },
   {
     wpId: 'P02-C04',
@@ -699,7 +699,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PARTIAL',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'A02 PATCH draft transport reconciled; trade and Serbia city A62 catalog names remain unpublished on candidate v20 and await backend publication.',
+    notes: 'A02 PATCH draft transport and A62 partial-catalog unavailable UI state reconciled without crashing wizard or fabricating options; trade and Serbia city A62 catalog names remain unpublished (403 on candidate v20) and await backend publication.',
   },
   {
     wpId: 'P02-C10',
@@ -759,7 +759,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PARTIAL',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'A70 GET /cases/:applicationId/requests and A04-A06 replacement uploads reconciled; A27 evidence submission and A56/A57 reopened correction paths remain unpublished and await backend publication.',
+    notes: 'A70 GET /cases/:applicationId/requests actively wired in EvidenceResponsePage & ApplicationDetailPage alongside A04-A06 replacement uploads; unpublished applicant A27 evidence response and reopened-correction mutations are guarded fail-closed (UNAVAILABLE) awaiting backend publication.',
   },
   {
     wpId: 'P02-C15',
@@ -852,8 +852,8 @@ export const CIT_D_DEFECT_REGISTER: readonly CitDefectRow[] = [
     sourceStatus: 'IMPLEMENTED',
     localVerification: 'PASS',
     hostedAcceptance: 'BLOCKED',
-    resolutionSummary: 'Memory-only bearer tokens, explicit sessionGeneration counter incremented on restore/refresh/logout, and fail-closed reload/cookie-session flow verified locally.',
-    remainingBlocker: 'Hosted browser-reload persistence without browser token storage requires an authorized first-party HttpOnly cookie gateway/BFF.',
+    resolutionSummary: 'Reconciled to approved simplified memory-only Managed Auth session lifecycle (zero localStorage/sessionStorage token storage, no mandatory cookie BFF, monotonic sessionGeneration, proactive refresh, A78/A85 verification, fail-closed cold reload).',
+    remainingBlocker: 'Hosted live session lifecycle verification awaits active managed Auth accounts and deployed production owbd-api.',
   },
   {
     defectId: 'CIT-D05',
@@ -862,8 +862,8 @@ export const CIT_D_DEFECT_REGISTER: readonly CitDefectRow[] = [
     sourceStatus: 'IMPLEMENTED',
     localVerification: 'PASS',
     hostedAcceptance: 'BLOCKED',
-    resolutionSummary: 'A18 public clientRef + requestKey request/response contract, anti-enumeration messaging, idempotency keys, and cooldown handling verified locally.',
-    remainingBlocker: 'Backend owbd-api-candidate v15 still implements legacy caseId helper; production A18 public clientRef endpoint is not yet deployed.',
+    resolutionSummary: 'Removed duplicate clientReference wire alias so A18 sends exact clientRef + requestKey (+ optional passportNumber), enforced fail-closed remote guard while unpublished, and hardened A19 claim activation validation & activated INDIVIDUAL session checks.',
+    remainingBlocker: 'Backend owbd-api-candidate still implements legacy caseId helper; production A18 public clientRef endpoint is not yet deployed.',
   },
   {
     defectId: 'CIT-D06',
@@ -892,8 +892,8 @@ export const CIT_D_DEFECT_REGISTER: readonly CitDefectRow[] = [
     sourceStatus: 'IMPLEMENTED',
     localVerification: 'PASS',
     hostedAcceptance: 'BLOCKED',
-    resolutionSummary: 'All 36 operations reconciled honestly: 27 proven authoritativePath entries (live A61/A62, Managed Auth A73-A77, A01-A14, A17, A20, A50/A71, A65/A66, A70, A78, A80, A85); 9 unresolved remain null without fabrication.',
-    remainingBlocker: '9 non-public production endpoint paths (A15/A16 list/summary, A18/A19 claim, OW13 roster, A27 evidence response, A56/A57 reopened correction, A46 report list) require publication from authoritative backend OpenAPI/Edge Function release.',
+    resolutionSummary: 'All 36 operations reconciled honestly: 27 proven standalone authoritativePath entries + 3 composite/collection contracts reconciled with complete lifecyclePaths (30/36 frontend contracts reconciled); 6 unpublished routes remain null and guarded fail-closed without fabrication.',
+    remainingBlocker: '6 unpublished Citizen routes (A18/A19 claim, OW13 company roster read/write, A27 applicant evidence response, citizen reopened-correction resubmit) require publication from authoritative backend release.',
   },
   {
     defectId: 'CIT-D09',
@@ -902,8 +902,8 @@ export const CIT_D_DEFECT_REGISTER: readonly CitDefectRow[] = [
     sourceStatus: 'IMPLEMENTED',
     localVerification: 'PASS',
     hostedAcceptance: 'PARTIAL',
-    resolutionSummary: 'Reconciled to live-verified A62 GET /reference/:set (5 public sets 200 OK on candidate v20: project_division, project_district, project_country, payment_channel, payment_method) with runtime validators and explicit Loading, Empty, Unavailable, and Invalid-saved-value UI states.',
-    remainingBlocker: 'Production owbd-api returns 404 NOT_FOUND; trade and Serbia city A62 catalog names remain unpublished on candidate v20.',
+    resolutionSummary: 'Reconciled getReferenceDatasets and getReferenceSet to live-verified A62 GET /reference/:set (5 public sets 200 OK on candidate v20: project_division, project_district, project_country, payment_channel, payment_method) with runtime validators and explicit Loading, Empty, Unavailable, and Invalid-saved-value UI states.',
+    remainingBlocker: 'Production owbd-api returns 404 NOT_FOUND; trade and Serbia city A62 catalog names remain unpublished (403 on candidate v20).',
   },
   {
     defectId: 'CIT-D10',

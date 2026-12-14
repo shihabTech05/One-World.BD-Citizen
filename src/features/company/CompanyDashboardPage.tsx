@@ -199,14 +199,14 @@ export function CompanyDashboardPage() {
               <Grid size={{ xs: 6, md: 3 }}>
                 <MetricCard
                   label={dict.dashboard.metricRoster}
-                  value={summary.rosterCitizenCount ?? 0}
+                  value={summary.rosterCitizenCount ?? '—'}
                   emphasis="primary"
                 />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <MetricCard
                   label={dict.dashboard.metricClaimed}
-                  value={summary.claimedCitizenCount ?? 0}
+                  value={summary.claimedCitizenCount ?? '—'}
                   emphasis="success"
                 />
               </Grid>

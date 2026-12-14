@@ -578,11 +578,18 @@ export interface ReferenceGeoUpazila {
   readonly nameSr?: string;
 }
 
+export interface ApplicationListQuery {
+  readonly status?: ApplicationStatus;
+  readonly search?: string;
+  readonly limit?: number;
+}
+
 export interface ReferenceOption {
   readonly code: string;
   readonly labelEn: string;
   readonly labelBn: string;
   readonly labelSr?: string;
+  readonly parentCode?: string;
 }
 
 export type ReferenceSetKind =

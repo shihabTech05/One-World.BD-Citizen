@@ -55,6 +55,12 @@ export function EvidenceResponsePage() {
     enabled: Boolean(accessToken && applicationId),
   });
 
+  const requestsQuery = useQuery({
+    queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
+    queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal),
+    enabled: Boolean(accessToken && applicationId),
+  });
+
   const refQuery = useQuery({
     queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
@@ -64,7 +70,11 @@ export function EvidenceResponsePage() {
   const respondMutation = useMutation({
     mutationFn: () => {
       const app = appQuery.data!;
-      const openReq = app.evidenceRequests.find((r) => r.status === 'OPEN')!;
+      const resolvedRequests =
+        requestsQuery.data && requestsQuery.data.length > 0
+          ? requestsQuery.data
+          : app.evidenceRequests;
+      const openReq = resolvedRequests.find((r) => r.status === 'OPEN')!;
       return citizenApi.respondToEvidenceRequest(
         accessToken,
         app.applicationId,
@@ -80,6 +90,9 @@ export function EvidenceResponsePage() {
         citizenQueryKeys.applicationDetail(queryScope, applicationId),
         updated
       );
+      queryClient.invalidateQueries({
+        queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
+      });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) });
@@ -146,7 +159,11 @@ export function EvidenceResponsePage() {
   }
 
   const app = appQuery.data;
-  const openRequest = app.evidenceRequests.find((r) => r.status === 'OPEN');
+  const resolvedRequests =
+    requestsQuery.data && requestsQuery.data.length > 0
+      ? requestsQuery.data
+      : app.evidenceRequests;
+  const openRequest = resolvedRequests.find((r) => r.status === 'OPEN');
 
   if (!openRequest) {
     return (

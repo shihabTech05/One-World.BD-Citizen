@@ -57,6 +57,14 @@ export const citizenQueryKeys = {
       applicationId ?? 'none',
     ] as const,
 
+  caseRequests: (scope: ProtectedQueryScope, applicationId: string | undefined) =>
+    [
+      'protected',
+      ...serializeScope(scope),
+      'case-requests',
+      applicationId ?? 'none',
+    ] as const,
+
   companyRoster: (scope: ProtectedQueryScope) =>
     ['protected', ...serializeScope(scope), 'company-roster'] as const,
 

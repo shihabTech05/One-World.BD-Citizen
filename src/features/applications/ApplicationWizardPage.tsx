@@ -582,7 +582,10 @@ export function ApplicationWizardPage() {
                 value={formData.fm05}
                 dataset={refQuery.data}
                 referenceLoading={refQuery.isFetching}
-                referenceUnavailable={Boolean(refQuery.error)}
+                referenceUnavailable={
+                  Boolean(refQuery.error) ||
+                  (refQuery.data.trades.length === 0 && refQuery.data.serbiaCities.length === 0)
+                }
                 errors={stepErrors}
                 disabled={isReadOnly}
                 onChange={(fm05) => setFormData((prev) => ({ ...prev, fm05 }))}

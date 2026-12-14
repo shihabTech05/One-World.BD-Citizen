@@ -127,7 +127,7 @@ test('V4.4 Registry Invariants: 27/36 authoritative paths reconciled, 9/36 hones
   }
 });
 
-test('V4.4 Work-Package & Acceptance Matrix Honesty: 20/30 applicable WPs reconciled (66.67%), 10 PARTIAL, zero fake hosted PASS', () => {
+test('V4.4/V4.5 Work-Package & Acceptance Matrix Honesty: 26/30 applicable WPs reconciled (86.67%), 4 PARTIAL, zero fake hosted PASS', () => {
   assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.length, 35);
   const notApplicable = CITIZEN_WORK_PACKAGE_MATRIX.filter(
     (wp) => wp.contractReconciliation === 'NOT_APPLICABLE'
@@ -140,8 +140,8 @@ test('V4.4 Work-Package & Acceptance Matrix Honesty: 20/30 applicable WPs reconc
 
   assert.equal(notApplicable.length, 5);
   assert.equal(applicable.length, 30);
-  assert.equal(passed.length, 20);
-  assert.equal(partial.length, 10);
+  assert.equal(passed.length, 26);
+  assert.equal(partial.length, 4);
 
   // Zero fake hostedAcceptance or productionRelease PASS while production owbd-api is 404
   for (const wp of CITIZEN_WORK_PACKAGE_MATRIX) {

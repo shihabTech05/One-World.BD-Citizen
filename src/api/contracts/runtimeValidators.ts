@@ -975,8 +975,15 @@ export function validateClaimActivationResponse(
   if (!isPlainObject(raw) || !('session' in raw)) {
     throwUnexpectedResponse(operationId, 'Claim activation response is missing session.');
   }
+  const session = validateAuthSession(raw.session, operationId);
+  if (session.user.accountType !== 'INDIVIDUAL' || !session.user.accountActivated) {
+    throwUnexpectedResponse(
+      operationId,
+      'Claim activation response must establish an activated INDIVIDUAL citizen session.'
+    );
+  }
   return {
-    session: validateAuthSession(raw.session, operationId),
+    session,
     claimedApplicationId: optionalString(
       raw,
       'claimedApplicationId',
@@ -2162,15 +2169,47 @@ export function validateCitizenApplication(
   };
 }
 
+export interface HostedApplicationPage {
+  readonly items: CitizenApplication[];
+  readonly total?: number;
+  readonly nextCursor?: string;
+}
+
+export function validateHostedApplicationPage(
+  raw: unknown,
+  operationId: string
+): HostedApplicationPage {
+  if (Array.isArray(raw)) {
+    return {
+      items: raw.map((item) => validateCitizenApplication(item, operationId)),
+    };
+  }
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) {
+    throwUnexpectedResponse(
+      operationId,
+      'Citizen application list payload must be an array or paginated { items } object.'
+    );
+  }
+  const total = optionalNonNegativeNumber(raw, 'total', operationId, 'ApplicationPage');
+  const nextCursor = optionalString(raw, 'nextCursor', operationId, 'ApplicationPage');
+  if (
+    (total !== undefined && (!Number.isSafeInteger(total) || raw.items.length > total)) ||
+    (nextCursor !== undefined && (!nextCursor.trim() || nextCursor.length > 4096 || raw.items.length === 0))
+  ) {
+    throwUnexpectedResponse(operationId, 'Invalid application list page total or cursor.');
+  }
+  return {
+    items: raw.items.map((item) => validateCitizenApplication(item, operationId)),
+    ...(total !== undefined ? { total } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
 export function validateCitizenApplicationList(
   raw: unknown,
   operationId: string
 ): CitizenApplication[] {
-  const list = isPlainObject(raw) && Array.isArray(raw.items) ? raw.items : raw;
-  if (!Array.isArray(list)) {
-    throwUnexpectedResponse(operationId, 'Citizen application list payload must be an array.');
-  }
-  return list.map((item) => validateCitizenApplication(item, operationId));
+  return validateHostedApplicationPage(raw, operationId).items;
 }
 
 /** Rev30 AccountView: verify identity/revision and stored locale without inferring auth grants. */

@@ -59,6 +59,12 @@ export function ApplicationDetailPage() {
     enabled: Boolean(accessToken && applicationId),
   });
 
+  const requestsQuery = useQuery({
+    queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
+    queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal),
+    enabled: Boolean(accessToken && applicationId),
+  });
+
   const refQuery = useQuery({
     queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
@@ -176,7 +182,11 @@ export function ApplicationDetailPage() {
           }
         >
           {(() => {
-            const reopenPrompt = app.evidenceRequests.find(
+            const resolvedRequests =
+              requestsQuery.data && requestsQuery.data.length > 0
+                ? requestsQuery.data
+                : app.evidenceRequests;
+            const reopenPrompt = resolvedRequests.find(
               (req) => req.status === 'OPEN' && req.allowReopenedCorrection
             );
             return reopenPrompt
