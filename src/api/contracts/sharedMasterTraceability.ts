@@ -17,10 +17,16 @@ export type MasterOperationClassification =
   | 'CITIZEN_CONSUMER'
   | 'SHARED_CITIZEN_ADMIN'
   | 'RETAINED_SHARED_MASTER_ADMIN_ONLY'
-  | 'INTERNAL_WORKER_EXCLUDED';
+  | 'INTERNAL_WORKER_EXCLUDED'
+  | 'UNRECOVERED_BACKEND_ONLY_GAP';
+
+export type MasterLedgerEntryKind =
+  | 'AUTHORITATIVE_BACKEND_OP'
+  | 'UNRECOVERED_A_SERIES_GAP';
 
 export interface SharedMasterOperationRecord {
   readonly masterOpId: string;
+  readonly entryKind: MasterLedgerEntryKind;
   readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'INTERNAL';
   readonly route: string;
   readonly classification: MasterOperationClassification;
@@ -31,6 +37,21 @@ export interface SharedMasterOperationRecord {
   readonly summary: string;
 }
 
+export interface ProvisionalCitizenGatewayAlias {
+  readonly provisionalAliasId:
+    | 'OW13-CIT-ROSTER-LIST'
+    | 'OW13-CIT-ROSTER-ADD'
+    | 'OW13-CIT-REOPENED-RESUBMIT';
+  readonly citizenOperationKey: CitizenOperationKey;
+  readonly citizenOperationId: string;
+  readonly authoritativeMasterRefs: readonly ('A16' | 'A78' | 'A56' | 'A57')[];
+  readonly method: 'GET' | 'POST';
+  readonly provisionalGatewayRoute: string;
+  readonly linkedStoryIds: readonly string[];
+  readonly publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS';
+  readonly note: string;
+}
+
 export interface WorkspaceFormFieldTrace {
   readonly formId: string;
   readonly module: string;
@@ -38,16 +59,30 @@ export interface WorkspaceFormFieldTrace {
   readonly fieldKeys: readonly string[];
 }
 
+export interface StoryMasterTraceabilityView {
+  readonly storyId: string;
+  readonly linkedMasterOperations: readonly SharedMasterOperationRecord[];
+  readonly linkedProvisionalAliases: readonly ProvisionalCitizenGatewayAlias[];
+  readonly linkedForms: readonly WorkspaceFormFieldTrace[];
+  readonly linkedWorkspaceFieldKeysCount: number;
+  readonly sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE';
+}
+
 export const ADMIN_REPO_SOURCE_REF =
   'https://github.com/shihabTech05/One-World.BD-Admin@df0e421dc535d143115e6904e8f7dfa31a02c202:src/api/contracts/operationsRegistry.ts';
 
 /**
- * Exhaustive catalog of every shared/Admin/Citizen operation recovered from verified sources:
+ * Exhaustive catalog of authoritative shared/Admin/Citizen A-series & OW13 backend operations
+ * (`A01..A86` + `OW13-A10`) from verified sources:
  * 1) Citizen consumer operations (`src/api/contracts/operations.ts`)
  * 2) Shared & Admin-only operations recovered from `shihabTech05/One-World.BD-Admin`
  * 3) Internal worker operations explicitly excluded from interactive portals (`A13, A43, A55, A81, A82`)
+ * 4) Explicit unrecovered A-series gaps (`A49`, `A72`) absent from both workspaces (never fabricated)
  */
-export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationRecord[] = [
+const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
+  SharedMasterOperationRecord,
+  'entryKind'
+>[] = [
   // Shared Citizen + Admin Core Case/Upload/Payment/File Operations
   {
     masterOpId: 'A01',
@@ -557,6 +592,19 @@ export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationReco
     summary: 'Admin-only report withdrawal propagating immediately to Citizen A80 withdrawn state.',
   },
   {
+    masterOpId: 'A49',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: [],
+    linkedStoryIds: [],
+    authoritativeSourceRef:
+      'UNRECOVERED (absent from Citizen operations.ts & One-World.BD-Admin/src/api/contracts/operationsRegistry.ts; awaits shared/operation-register.json or One_World_BD_R3_Rev30_recovered.bundle)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary:
+      'Explicit unrecovered A-series gap A49; HTTP method, path, and owner role are absent across workspace and Admin repository (never fabricated).',
+  },
+  {
     masterOpId: 'A50',
     method: 'POST',
     route: '/files/{fileId}/grant',
@@ -788,6 +836,19 @@ export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationReco
     summary: 'Redeem temporary A50 opaque file grant to fetch authorized private binary stream.',
   },
   {
+    masterOpId: 'A72',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: [],
+    linkedStoryIds: [],
+    authoritativeSourceRef:
+      'UNRECOVERED (absent from Citizen operations.ts & One-World.BD-Admin/src/api/contracts/operationsRegistry.ts; awaits shared/operation-register.json or One_World_BD_R3_Rev30_recovered.bundle)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary:
+      'Explicit unrecovered A-series gap A72; HTTP method, path, and owner role are absent across workspace and Admin repository (never fabricated).',
+  },
+  {
     masterOpId: 'A73',
     method: 'POST',
     route: '/auth/v1/signup',
@@ -931,39 +992,6 @@ export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationReco
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'SUPER_ADMIN representative recovery or revocation (`REVOKED`/`SUSPENDED`/`ACTIVE` reflected via Citizen A78 companyAccess).',
   },
-  {
-    masterOpId: 'OW13-CIT-ROSTER-LIST',
-    method: 'GET',
-    route: '/company/roster',
-    classification: 'CITIZEN_CONSUMER',
-    linkedCitizenOps: ['COMPANY_LIST_ROSTER'],
-    linkedStoryIds: ['US-COMP-02', 'US-COMP-01'],
-    authoritativeSourceRef: 'src/api/contracts/operations.ts',
-    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Company roster list (unpublished standalone Citizen route; fails closed remotely).',
-  },
-  {
-    masterOpId: 'OW13-CIT-ROSTER-ADD',
-    method: 'POST',
-    route: '/company/roster',
-    classification: 'CITIZEN_CONSUMER',
-    linkedCitizenOps: ['COMPANY_ADD_ROSTER_CITIZEN'],
-    linkedStoryIds: ['US-COMP-02'],
-    authoritativeSourceRef: 'src/api/contracts/operations.ts',
-    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Company roster add/update & CLM-* code issuance (unpublished standalone Citizen route; fails closed remotely).',
-  },
-  {
-    masterOpId: 'OW13-CIT-REOPENED-RESUBMIT',
-    method: 'POST',
-    route: '/cases/{applicationId}/corrections/resubmit',
-    classification: 'CITIZEN_CONSUMER',
-    linkedCitizenOps: ['CORRECTION_SUBMIT_REOPENED'],
-    linkedStoryIds: ['US-IND-08', 'US-SHR-01'],
-    authoritativeSourceRef: 'src/api/contracts/operations.ts',
-    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Applicant reopened-correction resubmission mutation (unpublished remotely; fails closed).',
-  },
   // Internal Workers Explicitly Excluded from Portals
   {
     masterOpId: 'A13',
@@ -1019,6 +1047,57 @@ export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationReco
     authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Internal notification dispatcher excluded from interactive Citizen and Admin portals.',
+  },
+] as const;
+
+export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationRecord[] =
+  RAW_SHARED_MASTER_OPERATIONS_LEDGER.map((record) => ({
+    ...record,
+    entryKind:
+      record.classification === 'UNRECOVERED_BACKEND_ONLY_GAP'
+        ? 'UNRECOVERED_A_SERIES_GAP'
+        : 'AUTHORITATIVE_BACKEND_OP',
+  }));
+
+/**
+ * Provisional / unpublished Citizen consumer gateway aliases (`src/api/contracts/operations.ts`).
+ * Explicitly separated from `SHARED_MASTER_OPERATIONS_LEDGER` and anchored to their backing
+ * authoritative backend refs (`A16`, `A78`, `A56/A57`) so frontend aliases never inflate
+ * authoritative backend operation counts.
+ */
+export const PROVISIONAL_CITIZEN_GATEWAY_ALIASES: readonly ProvisionalCitizenGatewayAlias[] = [
+  {
+    provisionalAliasId: 'OW13-CIT-ROSTER-LIST',
+    citizenOperationKey: 'COMPANY_LIST_ROSTER',
+    citizenOperationId: 'OW_CIT_COMP_001',
+    authoritativeMasterRefs: ['A16'],
+    method: 'GET',
+    provisionalGatewayRoute: '/company/roster',
+    linkedStoryIds: ['US-COMP-01', 'US-COMP-02'],
+    publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS',
+    note: 'Frontend consumer alias mapped to ledgerOperationId A16 in operations.ts (unpublished standalone route; fails closed remotely).',
+  },
+  {
+    provisionalAliasId: 'OW13-CIT-ROSTER-ADD',
+    citizenOperationKey: 'COMPANY_ADD_ROSTER_CITIZEN',
+    citizenOperationId: 'OW_CIT_COMP_002',
+    authoritativeMasterRefs: ['A78'],
+    method: 'POST',
+    provisionalGatewayRoute: '/company/roster',
+    linkedStoryIds: ['US-COMP-02'],
+    publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS',
+    note: 'Frontend consumer alias mapped to ledgerOperationId A78 in operations.ts (unpublished standalone route; fails closed remotely).',
+  },
+  {
+    provisionalAliasId: 'OW13-CIT-REOPENED-RESUBMIT',
+    citizenOperationKey: 'CORRECTION_SUBMIT_REOPENED',
+    citizenOperationId: 'OW_CIT_EVD_002',
+    authoritativeMasterRefs: ['A56', 'A57'],
+    method: 'POST',
+    provisionalGatewayRoute: '/cases/{applicationId}/corrections/resubmit',
+    linkedStoryIds: ['US-IND-08', 'US-SHR-01'],
+    publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS',
+    note: 'Frontend consumer alias paired with A56/A57 reopened-correction lifecycle in operations.ts (unpublished remotely; fails closed).',
   },
 ] as const;
 
@@ -1211,7 +1290,16 @@ export const WORKSPACE_FT_FIELD_UNIVERSE: readonly WorkspaceFormFieldTrace[] = [
 
 export const SHARED_MASTER_TRACEABILITY_SUMMARY = {
   citizenConsumerOperationsCount: Object.keys(CITIZEN_API_OPERATIONS).length,
-  recoveredMasterOperationsCount: SHARED_MASTER_OPERATIONS_LEDGER.length,
+  provisionalCitizenGatewayAliasesCount: PROVISIONAL_CITIZEN_GATEWAY_ALIASES.length,
+  trackedBackendLedgerEntriesCount: SHARED_MASTER_OPERATIONS_LEDGER.length,
+  recoveredMasterOperationsCount: SHARED_MASTER_OPERATIONS_LEDGER.filter(
+    (r) => r.entryKind === 'AUTHORITATIVE_BACKEND_OP'
+  ).length,
+  explicitUnrecoveredASeriesGapsCount: SHARED_MASTER_OPERATIONS_LEDGER.filter(
+    (r) => r.entryKind === 'UNRECOVERED_A_SERIES_GAP'
+  ).length,
+  claimedSharedBackendOperationsTotal: 94,
+  remainingUnrecoveredExternalBackendOpsCount: 94 - SHARED_MASTER_OPERATIONS_LEDGER.length,
   citizenConsumerMasterOpsCount: SHARED_MASTER_OPERATIONS_LEDGER.filter(
     (r) => r.classification === 'CITIZEN_CONSUMER'
   ).length,
@@ -1229,4 +1317,23 @@ export const SHARED_MASTER_TRACEABILITY_SUMMARY = {
     (acc, form) => acc + form.fieldKeys.length,
     0
   ),
+  externalMasterAcceptanceDefinitionsClaimedTotal: 533,
 } as const;
+
+export function getStoryMasterTraceability(storyId: string): StoryMasterTraceabilityView {
+  const linkedMasterOperations = SHARED_MASTER_OPERATIONS_LEDGER.filter((r) =>
+    r.linkedStoryIds.includes(storyId)
+  );
+  const linkedProvisionalAliases = PROVISIONAL_CITIZEN_GATEWAY_ALIASES.filter((a) =>
+    a.linkedStoryIds.includes(storyId)
+  );
+  const linkedForms = WORKSPACE_FT_FIELD_UNIVERSE.filter((f) => f.storyIds.includes(storyId));
+  return {
+    storyId,
+    linkedMasterOperations,
+    linkedProvisionalAliases,
+    linkedForms,
+    linkedWorkspaceFieldKeysCount: linkedForms.reduce((acc, f) => acc + f.fieldKeys.length, 0),
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+  };
+}

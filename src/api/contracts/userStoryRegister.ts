@@ -3,11 +3,16 @@ import { CITIZEN_API_OPERATIONS } from './operations';
 import type { CitDefectId, VisualUiId } from './acceptanceMatrix';
 export {
   ADMIN_REPO_SOURCE_REF,
+  PROVISIONAL_CITIZEN_GATEWAY_ALIASES,
   SHARED_MASTER_OPERATIONS_LEDGER,
   SHARED_MASTER_TRACEABILITY_SUMMARY,
   WORKSPACE_FT_FIELD_UNIVERSE,
+  getStoryMasterTraceability,
+  type MasterLedgerEntryKind,
   type MasterOperationClassification,
+  type ProvisionalCitizenGatewayAlias,
   type SharedMasterOperationRecord,
+  type StoryMasterTraceabilityView,
   type WorkspaceFormFieldTrace,
 } from './sharedMasterTraceability';
 
@@ -111,10 +116,10 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
   {
     refId: 'EXT-SHARED-94-OPS',
     category: 'BACKEND_CONTRACT',
-    claimedScopeInBrief: '94 shared backend operations / 84 HTTP operations across Admin + Citizen platforms',
+    claimedScopeInBrief: '94 shared backend operations across Admin + Citizen platforms (A01..A86 + OW13)',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'All 36 Citizen-consumer operations in src/api/contracts/operations.ts plus 42 shared/Admin-only operations (including OW13-A10) recovered from shihabTech05/One-World.BD-Admin@df0e421d are mapped in SHARED_MASTER_OPERATIONS_LEDGER; Admin-only operations remain classified as RETAINED_SHARED_MASTER_ADMIN_ONLY (never Citizen defects). 6 Citizen routes remain unpublished remotely and fail closed.',
+      '85 recovered authoritative backend operations (84 in A01..A86 + OW13-A10 from shihabTech05/One-World.BD-Admin@df0e421d: 12 Citizen-only, 27 shared Citizen+Admin, 41 RETAINED_SHARED_MASTER_ADMIN_ONLY, 5 INTERNAL_WORKER_EXCLUDED) plus 2 explicit unrecovered A-series gaps (A49, A72) equal 87 entries in SHARED_MASTER_OPERATIONS_LEDGER; 7 additional external operations toward the claimed 94 require missing shared/operation-register.json. All 36 Citizen-consumer keys in src/api/contracts/operations.ts map cleanly into those operations, with 3 provisional/unpublished Citizen gateway aliases (OW13-CIT-ROSTER-LIST -> A16, OW13-CIT-ROSTER-ADD -> A78, OW13-CIT-REOPENED-RESUBMIT -> A56/A57) separated into PROVISIONAL_CITIZEN_GATEWAY_ALIASES.',
   },
   {
     refId: 'EXT-SQL-103-MIGRATIONS',
@@ -146,7 +151,7 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
     claimedScopeInBrief: '`One_World_BD_R3_Rev30_recovered.bundle`, `evidence/rev30-master-acceptance-register.json` (`147 FT + 251 GT + 86 OT + 24 E2E + 25 OW13 = 533 definitions`), and Rev35+ master ledger',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'Verified absent across Citizen and Admin workspaces; all workspace Citizen specifications (C01..C17, CIT-01..06, P01-01..20, P02-C01..15, UI-01..17, CIT-D01..17, 36 API ops, 12 forms / 78 workspace FT fields, and recovered Admin ops) are 100% traced without invented external IDs.',
+      'Verified absent across Citizen and Admin workspaces; all workspace Citizen specifications (C01..C17, CIT-01..06, P01-01..20, P02-C01..15, UI-01..17, CIT-D01..17, 36 API consumer ops, 12 forms / 94 workspace FT field keys, 85 recovered authoritative backend ops, 2 explicit unrecovered A49/A72 entries, and 3 separated provisional Citizen gateway aliases) are 100% traced without invented external IDs.',
   },
 ] as const;
 

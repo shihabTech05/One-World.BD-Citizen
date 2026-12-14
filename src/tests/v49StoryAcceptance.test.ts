@@ -7,10 +7,12 @@ import {
   CANONICAL_CITIZEN_USER_STORIES,
   CANONICAL_USER_STORY_IDS,
   CITIZEN_CANONICAL_REQUIREMENT_UNIVERSE,
+  PROVISIONAL_CITIZEN_GATEWAY_ALIASES,
   SHARED_MASTER_OPERATIONS_LEDGER,
   SHARED_MASTER_TRACEABILITY_SUMMARY,
   UNRECOVERED_EXTERNAL_SOURCE_REFS,
   WORKSPACE_FT_FIELD_UNIVERSE,
+  getStoryMasterTraceability,
 } from '../api/contracts/userStoryRegister';
 import { CITIZEN_API_OPERATIONS, getOperationContract } from '../api/contracts/operations';
 import {
@@ -72,7 +74,7 @@ function makeJsonEnvelope(data: unknown, status = 200): Response {
 // 1. MASTER TRACEABILITY, LEDGER RECONCILIATION & FORM FT UNIVERSE VERIFICATION
 // ===========================================================================
 
-test('V4.9 Master Ledger: Reconciles 22 canonical stories, 66 recovered master ops (Admin-only cleanly retained), and 12 FT form schemas without fabrication', () => {
+test('V4.9 Master Ledger: Reconciles 22 canonical stories, 85 recovered authoritative ops (A49/A72 explicit gaps, 3 provisional Citizen aliases separated), and 12 FT form schemas / 94 workspace fields without fabrication', () => {
   assert.equal(CANONICAL_USER_STORY_IDS.length, 22);
   assert.equal(CANONICAL_CITIZEN_USER_STORIES.length, 22);
   assert.deepEqual(
@@ -87,6 +89,7 @@ test('V4.9 Master Ledger: Reconciles 22 canonical stories, 66 recovered master o
 
   for (const op of SHARED_MASTER_OPERATIONS_LEDGER) {
     assert.equal(seenOpIds.has(op.masterOpId), false, `Duplicate masterOpId: ${op.masterOpId}`);
+    assert.equal(op.masterOpId.startsWith('OW13-CIT-'), false, `Provisional alias ${op.masterOpId} must stay out of authoritative ledger`);
     seenOpIds.add(op.masterOpId);
     assert.equal(op.sqlDependencyStatus, 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE');
     for (const key of op.linkedCitizenOps) coveredCitizenOpKeys.add(key);
@@ -102,6 +105,17 @@ test('V4.9 Master Ledger: Reconciles 22 canonical stories, 66 recovered master o
     );
   }
 
+  // A49 and A72 must be explicitly accounted for as unrecovered gaps without fabricated HTTP paths
+  for (const gapId of ['A49', 'A72'] as const) {
+    const gapOp = SHARED_MASTER_OPERATIONS_LEDGER.find((r) => r.masterOpId === gapId);
+    assert.ok(gapOp, `Missing explicit gap accounting for ${gapId}`);
+    assert.equal(gapOp.entryKind, 'UNRECOVERED_A_SERIES_GAP');
+    assert.equal(gapOp.classification, 'UNRECOVERED_BACKEND_ONLY_GAP');
+    assert.equal(gapOp.route, 'UNRECOVERED_BACKEND_ONLY_GAP');
+    assert.equal(gapOp.method, 'INTERNAL');
+    assert.deepEqual(gapOp.linkedCitizenOps, []);
+  }
+
   // OW13-A10 & Admin-only ops must stay classified cleanly as RETAINED_SHARED_MASTER_ADMIN_ONLY (never Citizen defects)
   const ow13A10 = SHARED_MASTER_OPERATIONS_LEDGER.find((r) => r.masterOpId === 'OW13-A10');
   assert.equal(ow13A10?.classification, 'RETAINED_SHARED_MASTER_ADMIN_ONLY');
@@ -110,11 +124,34 @@ test('V4.9 Master Ledger: Reconciles 22 canonical stories, 66 recovered master o
     assert.equal(workerOp?.classification, 'INTERNAL_WORKER_EXCLUDED');
   }
 
+  // Provisional Citizen gateway aliases remain separated and reconciled to backing A16/A78/A56/A57 contracts
+  assert.equal(PROVISIONAL_CITIZEN_GATEWAY_ALIASES.length, 3);
+  for (const alias of PROVISIONAL_CITIZEN_GATEWAY_ALIASES) {
+    assert.ok(alias.citizenOperationKey in CITIZEN_API_OPERATIONS);
+    for (const ref of alias.authoritativeMasterRefs) {
+      assert.ok(seenOpIds.has(ref), `Provisional alias ${alias.provisionalAliasId} missing backing ref ${ref}`);
+    }
+    for (const sid of alias.linkedStoryIds) {
+      assert.ok(storyIdSet.has(sid));
+    }
+  }
+
+  // Exact reconciled summary accounting (no stale 66 or 78 figures anywhere)
   assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.citizenConsumerOperationsCount, 36);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.provisionalCitizenGatewayAliasesCount, 3);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.recoveredMasterOperationsCount, 85);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.explicitUnrecoveredASeriesGapsCount, 2);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.trackedBackendLedgerEntriesCount, 87);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.remainingUnrecoveredExternalBackendOpsCount, 7);
   assert.equal(
-    SHARED_MASTER_TRACEABILITY_SUMMARY.recoveredMasterOperationsCount,
-    SHARED_MASTER_OPERATIONS_LEDGER.length
+    SHARED_MASTER_TRACEABILITY_SUMMARY.citizenConsumerMasterOpsCount +
+      SHARED_MASTER_TRACEABILITY_SUMMARY.sharedCrossPlatformOpsCount +
+      SHARED_MASTER_TRACEABILITY_SUMMARY.retainedAdminOnlyOpsCount +
+      SHARED_MASTER_TRACEABILITY_SUMMARY.excludedInternalWorkerOpsCount,
+    85
   );
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.workspaceFormsCount, 12);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.workspaceFieldKeysCount, 94);
 
   // Every workspace FT form schema maps strictly to valid canonical story IDs and has non-empty fields
   for (const form of WORKSPACE_FT_FIELD_UNIVERSE) {
@@ -123,10 +160,14 @@ test('V4.9 Master Ledger: Reconciles 22 canonical stories, 66 recovered master o
       assert.ok(storyIdSet.has(sid), `Form ${form.formId} maps unknown story ${sid}`);
     }
   }
+  const ind03Trace = getStoryMasterTraceability('US-IND-03');
+  assert.ok(ind03Trace.linkedForms.length >= 4);
+  assert.ok(ind03Trace.linkedMasterOperations.some((op) => op.masterOpId === 'A02'));
 
-  // Unrecovered external bundles stay honestly documented (no false 24-story claim)
+  // Unrecovered external bundles stay honestly documented (no false 24-story or 78-field claims)
   const serializedRefs = JSON.stringify(UNRECOVERED_EXTERNAL_SOURCE_REFS);
   assert.equal(serializedRefs.includes('24-story register'), false);
+  assert.equal(serializedRefs.includes('78 workspace FT fields'), false);
   assert.match(serializedRefs, /One_World_BD_R3_Rev30_recovered\.bundle/);
   assert.match(serializedRefs, /rev30-master-acceptance-register\.json/);
   assert.equal(CITIZEN_CANONICAL_REQUIREMENT_UNIVERSE.cModules.length, 17);
