@@ -94,6 +94,26 @@ export function ApplicationsListPage() {
               {dict.tracking.resumeDraft}
             </Button>
           )}
+          {row.status === 'REOPENED_FOR_CORRECTION' && (
+            <Button
+              size="small"
+              variant="contained"
+              color="warning"
+              onClick={() => navigate(`/portal/applications/${row.applicationId}/edit`)}
+            >
+              {dict.tracking.correctReopened}
+            </Button>
+          )}
+          {row.status === 'EVIDENCE_REQUESTED' && (
+            <Button
+              size="small"
+              variant="contained"
+              color="error"
+              onClick={() => navigate(`/portal/applications/${row.applicationId}/evidence`)}
+            >
+              {dict.tracking.respondEvidence}
+            </Button>
+          )}
           {row.status === 'SUBMITTED_PENDING_PAYMENT' && (
             <Button
               size="small"
@@ -161,6 +181,7 @@ export function ApplicationsListPage() {
             { value: 'SUBMITTED_PENDING_PAYMENT', label: dict.status.SUBMITTED_PENDING_PAYMENT },
             { value: 'PAID_PENDING_ACTIVATION', label: dict.status.PAID_PENDING_ACTIVATION },
             { value: 'BD_OFFICE_INTAKE', label: dict.status.BD_OFFICE_INTAKE },
+            { value: 'REOPENED_FOR_CORRECTION', label: dict.status.REOPENED_FOR_CORRECTION },
             { value: 'EVIDENCE_REQUESTED', label: dict.status.EVIDENCE_REQUESTED },
             { value: 'SERBIA_OFFICE_PROCESSING', label: dict.status.SERBIA_OFFICE_PROCESSING },
             { value: 'REPORT_RELEASED', label: dict.status.REPORT_RELEASED },
@@ -168,6 +189,16 @@ export function ApplicationsListPage() {
           ]}
           emptyTitle={dict.dashboard.emptyAppsTitle}
           emptyDescription={dict.dashboard.emptyAppsDesc}
+          emptyAction={
+            <Button
+              component={RouterLink}
+              to={isCompany ? '/portal/company/roster' : '/portal/applications/new'}
+              variant="contained"
+              startIcon={<AddCircleOutlineIcon />}
+            >
+              {isCompany ? dict.dashboard.manageRoster : dict.dashboard.startNewApp}
+            </Button>
+          }
           renderMobileCard={(row) => (
             <Stack spacing={1.25}>
               <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -185,13 +216,53 @@ export function ApplicationsListPage() {
               </Typography>
               <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                 <StatusChip status={row.paymentStatus} />
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
-                >
-                  {dict.common.view}
-                </Button>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  {row.status === 'DRAFT' && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      onClick={() => navigate(`/portal/applications/${row.applicationId}/edit`)}
+                    >
+                      {dict.tracking.resumeDraft}
+                    </Button>
+                  )}
+                  {row.status === 'REOPENED_FOR_CORRECTION' && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="warning"
+                      onClick={() => navigate(`/portal/applications/${row.applicationId}/edit`)}
+                    >
+                      {dict.tracking.correctReopened}
+                    </Button>
+                  )}
+                  {row.status === 'EVIDENCE_REQUESTED' && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      color="error"
+                      onClick={() => navigate(`/portal/applications/${row.applicationId}/evidence`)}
+                    >
+                      {dict.tracking.respondEvidence}
+                    </Button>
+                  )}
+                  {row.status === 'SUBMITTED_PENDING_PAYMENT' && (
+                    <Button
+                      size="small"
+                      variant="contained"
+                      onClick={() => navigate(`/portal/applications/${row.applicationId}/payment`)}
+                    >
+                      {dict.tracking.goToPayment}
+                    </Button>
+                  )}
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
+                  >
+                    {dict.common.view}
+                  </Button>
+                </Stack>
               </Stack>
             </Stack>
           )}

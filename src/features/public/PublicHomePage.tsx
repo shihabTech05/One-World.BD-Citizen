@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -21,14 +21,41 @@ import {
   PersonOutlined as PersonOutlineIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
-import { Link as RouterLink } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useLocalization } from '../../localization/i18n';
 import { BRAND_ASSETS } from '../../app/configuration/env';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { toLocaleDigits } from '../../utilities/format';
+import { useAuth } from '../../app/providers/AuthProvider';
+import { getDefaultPortalHome } from '../../app/configuration/sessionRules';
+import { useAuthModal } from '../authentication/AuthModal';
+import { WellbeingGuidesSection } from '../wellbeing/WellbeingPage';
 
-export function PublicHomePage() {
+export interface PublicHomePageProps {
+  readonly initialSection?: 'overview' | 'how-it-works' | 'eligibility' | 'pathways' | 'wellbeing';
+}
+
+export function PublicHomePage({ initialSection }: PublicHomePageProps = {}) {
   const { dict, language } = useLocalization();
+  const { isAuthenticated, user } = useAuth();
+  const { openAuthModal } = useAuthModal();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!initialSection) return;
+    const target = document.getElementById(initialSection);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [initialSection]);
+
+  const handlePrimaryPortalAction = () => {
+    if (isAuthenticated && user) {
+      navigate(getDefaultPortalHome(user));
+      return;
+    }
+    openAuthModal('login');
+  };
 
   const trustPoints = [
     { label: dict.publicHome.trustPoint1Label, value: dict.publicHome.trustPoint1Value },
@@ -60,9 +87,11 @@ export function PublicHomePage() {
 
   return (
     <Box>
-      {/* Hero Container (Figma 67:142 adapted to One World.BD Blue System) */}
+      {/* Section 1: Hero & Platform Overview */}
       <Box
+        id="overview"
         sx={{
+          scrollMarginTop: { xs: '72px', md: '84px' },
           backgroundColor: DESIGN_TOKENS.colors.surface,
           borderBottom: '1px solid',
           borderColor: 'divider',
@@ -124,17 +153,17 @@ export function PublicHomePage() {
                   sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
                 >
                   <Button
-                    component={RouterLink}
-                    to="/auth/login"
+                    type="button"
+                    onClick={handlePrimaryPortalAction}
                     variant="contained"
                     size="large"
                     endIcon={<ArrowForwardIcon />}
                   >
-                    {dict.publicHome.heroPrimaryCta}
+                    {isAuthenticated ? dict.nav.portal : dict.publicHome.heroPrimaryCta}
                   </Button>
                   <Button
-                    component={RouterLink}
-                    to="/auth/register"
+                    type="button"
+                    onClick={() => openAuthModal('register')}
                     variant="outlined"
                     size="large"
                     sx={{ backgroundColor: DESIGN_TOKENS.colors.surface }}
@@ -145,8 +174,9 @@ export function PublicHomePage() {
 
                 <Box sx={{ mt: 2 }}>
                   <MuiLink
-                    component={RouterLink}
-                    to="/auth/activate"
+                    component="button"
+                    type="button"
+                    onClick={() => openAuthModal('activate')}
                     underline="hover"
                     sx={{
                       minHeight: DESIGN_TOKENS.controls.touchTargetMin,
@@ -155,6 +185,7 @@ export function PublicHomePage() {
                       fontSize: '0.9375rem',
                       fontWeight: 600,
                       color: DESIGN_TOKENS.colors.brandPrimary,
+                      textAlign: 'left',
                     }}
                   >
                     {dict.publicHome.heroClaimLink}
@@ -206,7 +237,10 @@ export function PublicHomePage() {
                   <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
                     {pt.label}
                   </Typography>
-                  <Typography variant="subtitle1" sx={{ mt: 0.35, fontWeight: 700, fontSize: '1rem', color: 'text.primary' }}>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{ mt: 0.35, fontWeight: 700, fontSize: '1rem', color: 'text.primary' }}
+                  >
                     {pt.value}
                   </Typography>
                 </Grid>
@@ -216,8 +250,15 @@ export function PublicHomePage() {
         </Container>
       </Box>
 
-      {/* Connected 4-Stage Process Timeline */}
-      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
+      {/* Section 2: Connected 4-Stage Process Timeline */}
+      <Container
+        id="how-it-works"
+        maxWidth="lg"
+        sx={{
+          scrollMarginTop: { xs: '72px', md: '84px' },
+          py: { xs: 6, md: 9 },
+        }}
+      >
         <Box sx={{ maxWidth: 700, mb: 5 }}>
           <Typography
             variant="h2"
@@ -284,9 +325,11 @@ export function PublicHomePage() {
         </Grid>
       </Container>
 
-      {/* Eligibility & Office Coordination */}
+      {/* Section 3: Eligibility & Office Coordination */}
       <Box
+        id="eligibility"
         sx={{
+          scrollMarginTop: { xs: '72px', md: '84px' },
           backgroundColor: 'background.paper',
           borderTop: '1px solid',
           borderBottom: '1px solid',
@@ -361,8 +404,15 @@ export function PublicHomePage() {
         </Container>
       </Box>
 
-      {/* Account Pathways: Individual vs Authorized Company */}
-      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
+      {/* Section 4: Account Pathways (Individual vs Authorized Company) */}
+      <Container
+        id="pathways"
+        maxWidth="lg"
+        sx={{
+          scrollMarginTop: { xs: '72px', md: '84px' },
+          py: { xs: 6, md: 9 },
+        }}
+      >
         <Typography
           variant="h2"
           sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, mb: 4, textWrap: 'balance' }}
@@ -381,7 +431,15 @@ export function PublicHomePage() {
                 flexDirection: 'column',
               }}
             >
-              <CardContent sx={{ p: { xs: 3, sm: 4 }, flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <CardContent
+                sx={{
+                  p: { xs: 3, sm: 4 },
+                  flexGrow: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                }}
+              >
                 <Box>
                   <Box
                     aria-hidden="true"
@@ -407,10 +465,18 @@ export function PublicHomePage() {
                   </Typography>
                 </Box>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <Button component={RouterLink} to="/auth/register" variant="contained">
+                  <Button
+                    type="button"
+                    onClick={() => openAuthModal('register', { accountType: 'INDIVIDUAL' })}
+                    variant="contained"
+                  >
                     {dict.nav.register}
                   </Button>
-                  <Button component={RouterLink} to="/auth/activate" variant="outlined">
+                  <Button
+                    type="button"
+                    onClick={() => openAuthModal('activate')}
+                    variant="outlined"
+                  >
                     {dict.publicHome.claimActionLabel}
                   </Button>
                 </Stack>
@@ -428,7 +494,15 @@ export function PublicHomePage() {
                 flexDirection: 'column',
               }}
             >
-              <CardContent sx={{ p: { xs: 3, sm: 4 }, flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <CardContent
+                sx={{
+                  p: { xs: 3, sm: 4 },
+                  flexGrow: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                }}
+              >
                 <Box>
                   <Box
                     aria-hidden="true"
@@ -454,10 +528,18 @@ export function PublicHomePage() {
                   </Typography>
                 </Box>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <Button component={RouterLink} to="/auth/register?type=COMPANY" variant="contained">
+                  <Button
+                    type="button"
+                    onClick={() => openAuthModal('register', { accountType: 'COMPANY' })}
+                    variant="contained"
+                  >
                     {dict.nav.register}
                   </Button>
-                  <Button component={RouterLink} to="/auth/login" variant="outlined">
+                  <Button
+                    type="button"
+                    onClick={() => openAuthModal('login')}
+                    variant="outlined"
+                  >
                     {dict.nav.signIn}
                   </Button>
                 </Stack>
@@ -467,9 +549,11 @@ export function PublicHomePage() {
         </Grid>
       </Container>
 
-      {/* Help, Wellbeing Guidance & Interactive FAQ Accordion */}
+      {/* Section 5: Integrated Applicant Wellbeing, Safe Migration Guides & FAQ */}
       <Box
+        id="wellbeing"
         sx={{
+          scrollMarginTop: { xs: '72px', md: '84px' },
           backgroundColor: 'background.paper',
           borderTop: '1px solid',
           borderColor: 'divider',
@@ -477,14 +561,32 @@ export function PublicHomePage() {
         }}
       >
         <Container maxWidth="lg">
-          <Grid container spacing={{ xs: 4, md: 6 }} sx={{ alignItems: 'flex-start' }}>
+          <Grid container spacing={{ xs: 4, md: 5 }} sx={{ alignItems: 'center', mb: 5 }}>
+            <Grid size={{ xs: 12, lg: 7 }}>
+              <Typography
+                variant="body2"
+                sx={{ color: DESIGN_TOKENS.colors.brandPrimary, fontWeight: 700, mb: 1 }}
+              >
+                {dict.nav.wellbeing}
+              </Typography>
+              <Typography
+                variant="h2"
+                sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance', mb: 1.5 }}
+              >
+                {dict.wellbeing.title}
+              </Typography>
+              <Typography variant="body1" color="text.secondary" sx={{ maxWidth: 640 }}>
+                {dict.wellbeing.subtitle}
+              </Typography>
+            </Grid>
             <Grid size={{ xs: 12, lg: 5 }}>
-              <Card
-                variant="outlined"
+              <Box
                 sx={{
                   borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
-                  backgroundColor: DESIGN_TOKENS.colors.sectionAltSurface,
                   overflow: 'hidden',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  backgroundColor: DESIGN_TOKENS.colors.sectionAltSurface,
                 }}
               >
                 <Box
@@ -497,78 +599,66 @@ export function PublicHomePage() {
                     aspectRatio: '16 / 9',
                     objectFit: 'cover',
                     display: 'block',
-                    borderBottom: '1px solid',
-                    borderColor: 'divider',
                   }}
                 />
-                <CardContent sx={{ p: { xs: 3, sm: 3.5 } }}>
-                  <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.75rem', md: '1.875rem' }, mb: 1.5 }}>
-                    {dict.publicHome.wellbeingTeaserTitle}
-                  </Typography>
-                  <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-                    {dict.publicHome.wellbeingTeaserDesc}
-                  </Typography>
-                  <Button
-                    component={RouterLink}
-                    to="/wellbeing"
-                    variant="contained"
-                    endIcon={<ArrowForwardIcon />}
-                  >
-                    {dict.publicHome.wellbeingTeaserCta}
-                  </Button>
-                </CardContent>
-              </Card>
-            </Grid>
-
-            <Grid size={{ xs: 12, lg: 7 }}>
-              <Box sx={{ mb: 3 }}>
-                <Typography
-                  variant="h2"
-                  sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
-                >
-                  {dict.publicHome.faqTitle}
-                </Typography>
-                <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
-                  {dict.publicHome.faqSubtitle}
-                </Typography>
               </Box>
-
-              <Stack spacing={1.5}>
-                {faqs.map((faq, idx) => (
-                  <Accordion
-                    key={faq.q}
-                    defaultExpanded={idx === 0}
-                    variant="outlined"
-                    disableGutters
-                    sx={{
-                      borderRadius: `${DESIGN_TOKENS.radius.lg}px !important`,
-                      '&:before': { display: 'none' },
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <AccordionSummary
-                      expandIcon={<ExpandMoreIcon />}
-                      sx={{
-                        minHeight: 56,
-                        px: 2.5,
-                        py: 0.75,
-                        '& .MuiAccordionSummary-content': { my: 1.25 },
-                      }}
-                    >
-                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                        {faq.q}
-                      </Typography>
-                    </AccordionSummary>
-                    <AccordionDetails sx={{ px: 2.5, pb: 2.5, pt: 0 }}>
-                      <Typography variant="body1" color="text.secondary">
-                        {faq.a}
-                      </Typography>
-                    </AccordionDetails>
-                  </Accordion>
-                ))}
-              </Stack>
             </Grid>
           </Grid>
+
+          {/* Live A61 Wellbeing Guidance Articles */}
+          <Box sx={{ mb: 7 }}>
+            <WellbeingGuidesSection embedded />
+          </Box>
+
+          {/* Interactive FAQ Accordion */}
+          <Box id="faq" sx={{ scrollMarginTop: { xs: '72px', md: '84px' }, maxWidth: 920 }}>
+            <Box sx={{ mb: 3 }}>
+              <Typography
+                variant="h2"
+                sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
+              >
+                {dict.publicHome.faqTitle}
+              </Typography>
+              <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
+                {dict.publicHome.faqSubtitle}
+              </Typography>
+            </Box>
+
+            <Stack spacing={1.5}>
+              {faqs.map((faq, idx) => (
+                <Accordion
+                  key={faq.q}
+                  defaultExpanded={idx === 0}
+                  variant="outlined"
+                  disableGutters
+                  sx={{
+                    borderRadius: `${DESIGN_TOKENS.radius.lg}px !important`,
+                    '&:before': { display: 'none' },
+                    overflow: 'hidden',
+                  }}
+                >
+                  <AccordionSummary
+                    expandIcon={<ExpandMoreIcon />}
+                    sx={{
+                      minHeight: 56,
+                      px: 2.5,
+                      py: 0.75,
+                      '& .MuiAccordionSummary-content': { my: 1.25 },
+                    }}
+                  >
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                      {faq.q}
+                    </Typography>
+                  </AccordionSummary>
+                  <AccordionDetails sx={{ px: 2.5, pb: 2.5, pt: 0 }}>
+                    <Typography variant="body1" color="text.secondary">
+                      {faq.a}
+                    </Typography>
+                  </AccordionDetails>
+                </Accordion>
+              ))}
+            </Stack>
+          </Box>
         </Container>
       </Box>
     </Box>

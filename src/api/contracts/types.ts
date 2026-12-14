@@ -217,7 +217,7 @@ export interface EvidenceRequestResponseView {
 
 export type DraftFormSectionId = 'FM02' | 'FM03' | 'FM04' | 'FM05';
 
-export type ContactRoutePreference = 'EMAIL' | 'SMS' | 'PHONE' | 'BOTH';
+export type ContactRoutePreference = 'EMAIL' | 'PHONE';
 
 export interface CompanyRosterCitizen {
   readonly citizenId: string;
@@ -309,12 +309,19 @@ export interface CompanyRosterCitizenUpdatePayload {
 
 export interface EvidenceResponseOptions {
   readonly baseUrlOverride?: string;
-  readonly replacementSlotDocuments?: readonly string[];
-  readonly expectedVersion?: number;
-  readonly fields?: Readonly<Record<string, unknown>>;
+  /** FileView.fileId from an A05 upload scoped to this same REQUEST_RESPONSE parent. */
+  readonly responseDocumentId?: string;
 }
 
 export interface FM02PersonalInfo {
+  /** Canonical FM03 fields; legacy aliases remain local-only during migration. */
+  fm03_given_names?: string;
+  fm03_surname?: string;
+  fm03_birth_surname?: string;
+  fm03_birth_place?: string;
+  fm03_birth_country_code?: string;
+  fm03_birth_nationality_code?: string;
+  fm03_current_nationalities?: string[];
   fm02_full_name_en: string;
   fm02_full_name_bn: string;
   fm02_father_name: string;
@@ -329,7 +336,9 @@ export interface FM02PersonalInfo {
 
 export interface FM03PassportInfo {
   fm03_passport_number: string;
-  fm03_passport_type: 'ORDINARY' | 'OFFICIAL' | '';
+  fm03_passport_type: 'ORDINARY' | 'DIPLOMATIC' | 'SERVICE' | 'OTHER' | '';
+  fm03_other_passport_type?: string;
+  fm03_issuing_country_code?: string;
   fm03_issue_date: string;
   fm03_expiry_date: string;
   fm03_issuing_authority: string;
@@ -339,6 +348,9 @@ export interface FM03PassportInfo {
 }
 
 export interface FM04ContactAddressInfo {
+  /** Canonical FM03 contact/address values. */
+  fm03_contact_route?: ContactRoutePreference | '';
+  fm03_address_country_code?: string;
   fm04_mobile_number: string;
   fm04_alt_mobile: string;
   fm04_email: string;
@@ -358,6 +370,16 @@ export interface FM04ContactAddressInfo {
 }
 
 export interface FM05EmploymentInfo {
+  /** Canonical FM04 employer/employment values. */
+  fm04_employer_registration_no?: string;
+  fm04_employer_tax_id?: string;
+  fm04_employer_registered_address?: string;
+  fm04_employer_contact_name?: string;
+  fm04_employer_contact_phone?: string;
+  fm04_employer_contact_email?: string;
+  fm04_salary_currency?: string;
+  /** Canonical FM05 application comment. */
+  fm05_application_comments?: string;
   fm05_education_level: 'SECONDARY' | 'HIGHER_SECONDARY' | 'DIPLOMA' | 'BACHELORS' | 'MASTERS' | 'VOCATIONAL' | '';
   fm05_primary_trade: string;
   fm05_experience_years: string;
@@ -381,16 +403,21 @@ export interface ApplicationFormData {
   fm04: FM04ContactAddressInfo;
   fm05: FM05EmploymentInfo;
   fm07: FM07DeclarationInfo;
+  /** Baseline canonical values read from CaseView, used only to serialize explicit clears. */
+  canonicalDraftFields?: Partial<Record<DraftFormSectionId, Readonly<Record<string, unknown>>>>;
 }
 
 export interface ApplicationDocument {
   readonly documentId: string;
   readonly slotCode: DocumentSlotCode;
+  readonly fieldId?: string;
+  readonly linkId?: string;
+  readonly sha256?: string;
   readonly fileName: string;
   readonly mimeType: string;
   readonly fileSizeBytes: number;
   readonly status: DocumentUploadStatus;
-  readonly uploadedAt: string;
+  readonly uploadedAt?: string;
   readonly version: number;
   readonly rejectionReason?: string;
   readonly previewSummary?: string;
@@ -498,6 +525,33 @@ export interface UploadStageDescriptor {
   readonly requiredHeaders: Readonly<Record<string, string>>;
 }
 
+/** A04 UploadStage for a canonical parent and FieldMap field. */
+export interface RequestResponseUploadStageDescriptor {
+  readonly stageId: string;
+  readonly uploadUrl: string;
+  readonly expiresAt: string;
+  readonly maxBytes: number;
+  readonly requiredHeaders: Readonly<{ contentType: string }>;
+}
+
+/** A05 response attached to one exact parent scope. */
+export interface FileView {
+  readonly fileId: string;
+  readonly linkId: string;
+  readonly fieldId: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly status: string;
+  readonly version: number;
+  readonly allowedActions: readonly string[];
+}
+
+export interface UploadAttachmentView extends FileView {
+  readonly parentVersion: number;
+}
+
 /** Step 2: Receipt confirmed after uploading verified binary bytes to the staged upload URL. */
 export interface UploadBytesReceipt {
   readonly stageId: string;
@@ -597,19 +651,23 @@ export interface VerificationReport {
 export interface CitizenApplication {
   readonly applicationId: string;
   readonly applicationCode: string;
+  readonly applicationVersionId?: string;
   readonly revision: number;
-  readonly ownerAccountType: AccountType;
-  readonly ownerUserId: string;
+  /** Present only when the authoritative CaseView provides these facts. */
+  readonly ownerAccountType?: AccountType;
+  readonly ownerUserId?: string;
   readonly submittedByCompanyId?: string;
   readonly submittedByCompanyName?: string;
   readonly citizenRosterId?: string;
-  readonly citizenClaimStatus: ClaimStatus;
+  readonly citizenClaimStatus?: ClaimStatus;
   readonly status: ApplicationStatus;
-  readonly paymentStatus: PaymentStatus;
-  readonly isLocked: boolean;
-  readonly createdAt: string;
-  readonly updatedAt: string;
+  readonly paymentStatus?: PaymentStatus;
+  readonly isLocked?: boolean;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
   readonly submittedAt?: string;
+  /** Marks projections where the API does not include timeline/request/report collections. */
+  readonly projectionPartial?: boolean;
   readonly formData: ApplicationFormData;
   readonly documents: readonly ApplicationDocument[];
   readonly timeline: readonly ApplicationTimelineEvent[];
@@ -732,6 +790,7 @@ export interface ReferenceDataset {
   readonly districts: readonly ReferenceGeoDistrict[];
   readonly upazilas: readonly ReferenceGeoUpazila[];
   readonly nationalities?: readonly ReferenceOption[];
+  readonly salaryCurrencies?: readonly ReferenceOption[];
   readonly trades: readonly ReferenceOption[];
   readonly serbiaCities: readonly ReferenceOption[];
   readonly documentSlots: readonly DocumentSlotDefinition[];

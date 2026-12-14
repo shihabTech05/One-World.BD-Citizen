@@ -23,7 +23,6 @@ import {
   clearStableDraftRequestKey,
   getOrCreateStableDraftRequestKey,
   isCanonicalDraftSectionId,
-  normalizeCaseViewToApplicationInput,
   resolvePublishedNoticeVersion,
   serializeCanonicalFM08Fields,
 } from '../contracts/canonicalFieldMapper';
@@ -64,6 +63,8 @@ import {
   validateReleasedReportProjection,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
+  validateRequestResponseUploadStageDescriptor,
+  validateRequestResponseUploadAttachmentView,
   validateVerificationReportList,
   validateVoidResponse,
   validateWellbeingArticles,
@@ -120,6 +121,8 @@ import {
   type ReleasedReportProjection,
   type SimulatedPaymentOptions,
   type UploadStageDescriptor,
+  type RequestResponseUploadStageDescriptor,
+  type UploadAttachmentView,
   type VerificationReport,
 } from '../contracts/types';
 import { devSandboxServer } from '../devSandbox/sandboxServer';
@@ -1737,6 +1740,9 @@ export const citizenApi = {
           ? { contactRoute: options.contactRoute }
           : {}),
       });
+      if (Object.keys(draftBody.fields).length === 0 && !draftBody.contactRoute) {
+        continue;
+      }
       try {
         const updated = await executeRemoteHttpRequest<CitizenApplication>({
           contract: CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
@@ -1747,14 +1753,7 @@ export const citizenApi = {
           body: draftBody,
           expectedRevision: commandRevision,
           idempotencyKey: requestKey,
-          responseValidator: (raw, opId) =>
-            validateCitizenApplication(
-              normalizeCaseViewToApplicationInput(raw, {
-                ownerAccountType: accountContext ?? 'INDIVIDUAL',
-                formData,
-              }),
-              opId
-            ),
+          responseValidator: validateCitizenApplication,
         });
         clearStableDraftRequestKey(applicationId, formId, commandRevision);
         currentRevision = updated.revision;
@@ -1768,7 +1767,12 @@ export const citizenApi = {
       }
     }
 
-    return latestApp!;
+    return latestApp ?? citizenApi.getApplicationDetail(
+      accessToken,
+      applicationId,
+      undefined,
+      { baseUrlOverride: options?.baseUrlOverride }
+    );
   },
 
   async cancelDraft(
@@ -2015,6 +2019,130 @@ export const citizenApi = {
       });
     }
     return attachedApp;
+  },
+
+  async uploadEvidenceResponseDocument(
+    accessToken: string | null,
+    requestId: string,
+    expectedVersion: number,
+    file: File,
+    options?: { baseUrlOverride?: string }
+  ): Promise<UploadAttachmentView> {
+    const operationId = CITIZEN_API_OPERATIONS.DOC_UPLOAD.operationId;
+    if (!file || file.size < 1 || !file.name.trim() || !file.type.trim()) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Choose a non-empty file with a browser-provided file name and MIME type.',
+        operationId,
+        statusCode: 400,
+      });
+    }
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'A current request version is required to stage evidence.',
+        operationId,
+        statusCode: 400,
+      });
+    }
+    const sha256 = await computeFileSha256Hex(file);
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+    const stageKey = createIdempotencyKey('evidence-stage');
+    const stageContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+      method: 'POST',
+      path: '/uploads/stage',
+      authoritativePath: '/uploads/stage',
+      requiresIdempotency: true,
+      requiresRevisionCheck: true,
+    };
+    const stage = await executeRemoteHttpRequest<RequestResponseUploadStageDescriptor>({
+      contract: stageContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext,
+      body: {
+        parentType: 'REQUEST_RESPONSE',
+        parentId: requestId,
+        expectedVersion,
+        fieldId: 'F-0474',
+        filename: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        sha256,
+      },
+      expectedRevision: expectedVersion,
+      idempotencyKey: stageKey,
+      responseValidator: validateRequestResponseUploadStageDescriptor,
+    });
+    if (file.size > stage.maxBytes || stage.requiredHeaders.contentType !== file.type) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A04 stage content type or file size does not match the selected evidence file.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    if (!isApprovedBinaryTransferUrl(stage.uploadUrl)) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A04 upload target URL is not an approved HTTPS origin.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+
+    const uploadResponse = await fetch(stage.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': stage.requiredHeaders.contentType },
+      credentials: 'omit',
+      redirect: 'error',
+      body: file,
+    });
+    if (!uploadResponse.ok) {
+      let errorBody: unknown = {};
+      try {
+        const rawText = await uploadResponse.text();
+        errorBody = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        // A non-JSON storage error is reported through the standard HTTP envelope.
+      }
+      throw new ApiClientError(normalizeApiErrorEnvelope(errorBody, uploadResponse.status, operationId));
+    }
+
+    const attachContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+      method: 'POST',
+      path: '/uploads/:stageId/attach',
+      authoritativePath: '/uploads/:stageId/attach',
+      requiresIdempotency: true,
+      requiresRevisionCheck: true,
+    };
+    const attached = await executeRemoteHttpRequest<UploadAttachmentView>({
+      contract: attachContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext,
+      pathParams: { stageId: stage.stageId },
+      expectedRevision,
+      idempotencyKey: createIdempotencyKey('evidence-attach'),
+      responseValidator: validateRequestResponseUploadAttachmentView,
+    });
+    if (
+      attached.fieldId !== 'F-0474' ||
+      attached.filename !== file.name ||
+      attached.mimeType !== file.type ||
+      attached.sizeBytes !== file.size ||
+      attached.sha256 !== sha256
+    ) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A05 FileView does not confirm the exact request-scoped evidence file.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    return attached;
   },
 
   async removeDocument(
@@ -2270,14 +2398,7 @@ export const citizenApi = {
       },
       expectedRevision,
       idempotencyKey,
-      responseValidator: (raw, opId) =>
-        validateCitizenApplication(
-          normalizeCaseViewToApplicationInput(raw, {
-            ownerAccountType: accountContext ?? 'INDIVIDUAL',
-            formData,
-          }),
-          opId
-        ),
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -2469,7 +2590,7 @@ export const citizenApi = {
         fieldErrors: { responseNote: 'validation.requiredMin3' },
       });
     }
-    const requestVersion = options?.expectedVersion ?? expectedRevision;
+    const requestVersion = expectedRevision;
     if (!Number.isSafeInteger(requestVersion) || requestVersion < 1) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
@@ -2508,8 +2629,7 @@ export const citizenApi = {
     try {
       fields = serializeCanonicalFM08Fields({
         responseNote,
-        replacementSlotDocuments: options?.replacementSlotDocuments,
-        extraFields: options?.fields,
+        responseDocumentId: options?.responseDocumentId,
       });
     } catch {
       throw new ApiClientError({

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiClientError } from '../api/client/httpClient';
 import {
+  buildCanonicalA02DraftBody,
   clearAllStableDraftRequestKeys,
+  normalizeCaseViewToApplicationInput,
   resolvePublishedNoticeVersion,
   serializeCanonicalFM08Fields,
 } from '../api/contracts/canonicalFieldMapper';
@@ -12,6 +14,7 @@ import {
   validateCompanyCitizenDetailResponse,
   validateCompanyCitizenPage,
   validateEvidenceRequestResponseView,
+  validateCitizenApplication,
 } from '../api/contracts/runtimeValidators';
 import {
   citizenApi,
@@ -19,6 +22,7 @@ import {
   registerSessionAccountContext,
 } from '../api/endpoints/citizenApi';
 import { devSandboxServer } from '../api/devSandbox/sandboxServer';
+import { createEmptyApplicationForm } from '../utilities/validation';
 import type { CitizenApplication, CompanyRosterCitizenCreatePayload } from '../api/contracts/types';
 
 const PROD_BASE_URL = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
@@ -384,7 +388,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
       UUID_KEY_1,
       {
         baseUrlOverride: PROD_BASE_URL,
-        replacementSlotDocuments: ['33333333-3333-4333-8333-333333333333'],
+        responseDocumentId: '33333333-3333-4333-8333-333333333333',
       }
     );
 
@@ -671,35 +675,252 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
   }
 });
 
-test('FM08 SQL contract: reject aliases, conflicting text, multiple documents and non-UUID document IDs before remote dispatch', async () => {
+test('FM08 A27 emits only F-0473 and one request-scoped F-0474 file ID, then reads the case back', async () => {
+  const fileId = '33333333-3333-4333-8333-333333333333';
   assert.deepEqual(serializeCanonicalFM08Fields({ responseNote: 'Information response' }), {
     'F-0473': 'Information response',
   });
+  assert.deepEqual(serializeCanonicalFM08Fields({
+    responseNote: 'Information response', responseDocumentId: fileId,
+  }), {
+    'F-0473': 'Information response',
+    'F-0474': fileId,
+  });
   assert.throws(() => serializeCanonicalFM08Fields({
-    responseNote: 'Information response', extraFields: { applicantResponseNote: 'unexpected' },
-  }));
-  assert.throws(() => serializeCanonicalFM08Fields({
-    responseNote: 'Information response', extraFields: { 'F-0473': 'changed' },
-  }));
-  assert.throws(() => serializeCanonicalFM08Fields({
-    responseNote: 'Information response', replacementSlotDocuments: ['not-a-uuid'],
-  }));
-  assert.throws(() => serializeCanonicalFM08Fields({
-    responseNote: 'Information response',
-    replacementSlotDocuments: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+    responseNote: 'Information response', responseDocumentId: 'not-a-uuid',
   }));
   assert.throws(() => serializeCanonicalFM08Fields({ responseNote: 'x'.repeat(2001) }));
+
   const sampleApp = makeSampleApp();
   const originalFetch = globalThis.fetch;
-  let count = 0;
-  globalThis.fetch = (async () => { count++; return makeEnvelope({}); }) as typeof fetch;
+  let submitBody: Record<string, unknown> | undefined;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/me/requests/request-fm08/response')) {
+      submitBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return makeEnvelope({
+        requestId: 'request-fm08',
+        caseId: sampleApp.applicationId,
+        status: 'SUBMITTED',
+        version: 2,
+      });
+    }
+    if (url.pathname.endsWith(`/cases/${sampleApp.applicationId}`) && init?.method === 'GET') {
+      return makeEnvelope({
+        caseId: sampleApp.applicationId,
+        reference: sampleApp.applicationCode,
+        applicationVersionId: '44444444-4444-4444-8444-444444444444',
+        revision: 4,
+        status: 'EVIDENCE_REQUESTED',
+        fields: {},
+        documents: [],
+        allowedActions: ['A27'],
+      });
+    }
+    return makeEnvelope({}, 404);
+  }) as typeof fetch;
   try {
-    await assert.rejects(() => citizenApi.submitEvidenceRequestResponse(
-      'tok-invalid-fm08', sampleApp.applicationId, 'request-fm08', 'Information response',
-      1, UUID_KEY_1, { baseUrlOverride: PROD_BASE_URL, fields: { unexpected: true } },
-    ), (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR');
-    assert.equal(count, 0);
+    const updated = await citizenApi.submitEvidenceRequestResponse(
+      'tok-valid-fm08',
+      sampleApp.applicationId,
+      'request-fm08',
+      'Information response',
+      3,
+      UUID_KEY_1,
+      { baseUrlOverride: PROD_BASE_URL, responseDocumentId: fileId }
+    );
+    assert.equal(updated.updatedCase?.applicationId, sampleApp.applicationId);
+    assert.equal(calls, 2);
+    assert.deepEqual(submitBody, {
+      fields: { 'F-0473': 'Information response', 'F-0474': fileId },
+      expectedVersion: 3,
+      requestKey: UUID_KEY_1,
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('A04/A05 evidence upload is bound to REQUEST_RESPONSE and returns the authoritative parent version', async () => {
+  const stageUrl = 'https://kxnwyeqyutuedowmrjll.supabase.co/storage/v1/object/upload/private/evidence/stage-01';
+  const originalFetch = globalThis.fetch;
+  const captured: Array<{ url: string; method: string; body?: Record<string, unknown>; headers?: Headers }> = [];
+  const file = new File(['hello'], 'evidence.pdf', { type: 'application/pdf' });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const headers = new Headers(init?.headers);
+    const rawBody = init?.body;
+    const body = typeof rawBody === 'string' ? JSON.parse(rawBody) as Record<string, unknown> : undefined;
+    captured.push({ url, method, body, headers });
+    if (url.endsWith('/uploads/stage')) {
+      return makeEnvelope({
+        stageId: 'stage-01',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        uploadUrl: stageUrl,
+        maxBytes: 100,
+        requiredHeaders: { contentType: 'application/pdf' },
+      });
+    }
+    if (url === stageUrl) return new Response(null, { status: 200 });
+    if (url.endsWith('/uploads/stage-01/attach')) {
+      return makeEnvelope({
+        fileId: '66666666-6666-4666-8666-666666666666',
+        linkId: '77777777-7777-4777-8777-777777777777',
+        fieldId: 'F-0474',
+        filename: 'evidence.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+        sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+        status: 'ATTACHED',
+        version: 1,
+        allowedActions: ['UNLINK'],
+        parentVersion: 4,
+      });
+    }
+    return makeEnvelope({}, 404);
+  }) as typeof fetch;
+  try {
+    const attachment = await citizenApi.uploadEvidenceResponseDocument(
+      'tok-request-response-upload',
+      'request-01',
+      3,
+      file,
+      { baseUrlOverride: PROD_BASE_URL }
+    );
+    assert.equal(attachment.fieldId, 'F-0474');
+    assert.equal(attachment.parentVersion, 4);
+    assert.equal(captured.length, 3);
+    assert.deepEqual(captured[0].body, {
+      parentType: 'REQUEST_RESPONSE',
+      parentId: 'request-01',
+      expectedVersion: 3,
+      fieldId: 'F-0474',
+      filename: 'evidence.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 5,
+      sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+      requestKey: captured[0].body?.requestKey,
+    });
+    assert.match(String(captured[0].body?.requestKey), /^[0-9a-f-]{36}$/i);
+    assert.deepEqual(captured[2].body, {
+      expectedVersion: 3,
+      requestKey: captured[2].body?.requestKey,
+    });
+    assert.match(String(captured[2].body?.requestKey), /^[0-9a-f-]{36}$/i);
+    assert.equal(captured[1].headers?.get('content-type'), 'application/pdf');
+    assert.equal(captured[1].headers?.has('authorization'), false);
+    assert.equal(captured[1].headers?.has('apikey'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A02 canonical field groups and CaseView normalization keep server-only facts absent', () => {
+  const formData = createEmptyApplicationForm();
+  formData.fm02.fm03_given_names = 'Kamrul Hasan';
+  formData.fm02.fm03_surname = 'Rahman';
+  formData.fm02.fm03_current_nationalities = ['BGD', 'SRB'];
+  formData.fm03.fm03_passport_type = 'DIPLOMATIC';
+  formData.fm04.fm03_contact_route = 'EMAIL';
+  formData.fm05.fm05_serbia_employer_name = 'Belgrade Works';
+  formData.fm05.fm04_salary_currency = 'RSD';
+  formData.fm05.fm05_expected_monthly_salary_eur = '125000.50';
+  formData.fm05.fm05_application_comments = 'Synthetic test comment';
+
+  assert.throws(() => buildCanonicalA02DraftBody({ formId: 'FM02', formData }));
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM03', formData, contactRoute: 'EMAIL' }), {
+    formId: 'FM03',
+    fields: {
+      'F-0005': 'Kamrul Hasan',
+      'F-0003': 'Rahman',
+      'F-0010': ['BGD', 'SRB'],
+      'F-0016': 'DIPLOMATIC',
+    },
+    contactRoute: 'EMAIL',
+  });
+  const fm04 = buildCanonicalA02DraftBody({ formId: 'FM04', formData });
+  assert.equal(fm04.fields['F-0091'], 'Belgrade Works');
+  assert.equal(fm04.fields['F-0111'], '125000.50');
+  assert.equal(fm04.fields['F-0799'], 'RSD');
+  assert.equal(fm04.fields['R7X01'], undefined);
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM05', formData }).fields, {
+    'F-0267': 'Synthetic test comment',
+  });
+
+  // CaseView values are a baseline only: edited values win, and clearing an
+  // existing value serializes SQL null rather than an invalid empty string.
+  const edited = createEmptyApplicationForm();
+  edited.fm02.fm03_given_names = 'Edited name';
+  edited.fm02.fm03_current_nationalities = [];
+  edited.fm03.fm03_passport_type = '';
+  edited.fm04.fm04_mobile_number = '';
+  edited.fm05.fm05_serbia_employer_name = '';
+  edited.fm05.fm05_expected_monthly_salary_eur = '';
+  edited.fm05.fm04_salary_currency = '';
+  edited.fm05.fm05_application_comments = '';
+  edited.canonicalDraftFields = {
+    FM03: {
+      'F-0005': 'Original name',
+      'F-0010': ['BD', 'RS'],
+      'F-0016': 'ORDINARY',
+      'F-0068': '+8801712345678',
+    },
+    FM04: {
+      'F-0091': 'Original employer',
+      'F-0111': '125000',
+      'F-0799': 'RSD',
+    },
+    FM05: { 'F-0267': 'Original comment' },
+  };
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM03', formData: edited }).fields, {
+    'F-0005': 'Edited name',
+    'F-0010': [],
+    'F-0016': null,
+    'F-0068': null,
+  });
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM04', formData: edited }).fields, {
+    'F-0091': null,
+    'F-0111': null,
+    'F-0799': null,
+  });
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM05', formData: edited }).fields, {
+    'F-0267': null,
+  });
+  assert.throws(() => {
+    edited.fm05.fm05_expected_monthly_salary_eur = '0';
+    edited.fm05.fm04_salary_currency = 'RSD';
+    buildCanonicalA02DraftBody({ formId: 'FM04', formData: edited });
+  });
+  assert.throws(() => {
+    edited.fm05.fm05_expected_monthly_salary_eur = '1.234';
+    buildCanonicalA02DraftBody({ formId: 'FM04', formData: edited });
+  });
+
+  const raw = {
+    caseId: 'case-canonical-01',
+    reference: 'OWBD-CAN-0001',
+    applicationVersionId: '55555555-5555-4555-8555-555555555555',
+    revision: 2,
+    status: 'DRAFT',
+    fields: {},
+    documents: [],
+    allowedActions: ['A02'],
+  };
+  const normalized = normalizeCaseViewToApplicationInput(raw) as Record<string, unknown>;
+  assert.equal('ownerAccountType' in normalized, false);
+  assert.equal('ownerUserId' in normalized, false);
+  assert.equal('paymentStatus' in normalized, false);
+  assert.equal('isLocked' in normalized, false);
+  assert.equal('createdAt' in normalized, false);
+  assert.equal('updatedAt' in normalized, false);
+  const validated = validateCitizenApplication(raw, 'A17');
+  assert.equal(validated.applicationId, 'case-canonical-01');
+  assert.equal(validated.projectionPartial, true);
+  assert.equal(validated.ownerAccountType, undefined);
+  assert.equal(validated.paymentStatus, undefined);
+  assert.equal(validated.isLocked, undefined);
+  assert.equal(validated.createdAt, undefined);
 });

@@ -111,6 +111,35 @@ export function ApplicationWizardPage() {
     ),
   });
 
+  const previewQuery = useQuery({
+    queryKey: citizenQueryKeys.applicationPreview(queryScope, draftApp?.applicationId),
+    queryFn: ({ signal }) =>
+      citizenApi.getApplicationPreview(accessToken, draftApp!.applicationId, signal),
+    enabled: Boolean(accessToken && draftApp?.applicationId && activeStep === 5),
+  });
+
+  useEffect(() => {
+    if (activeStep !== 5 || !previewQuery.data) return;
+    setDraftApp((prev) => {
+      if (!prev || prev.applicationId !== previewQuery.data.applicationId) {
+        return previewQuery.data;
+      }
+      if (
+        previewQuery.data.revision > prev.revision ||
+        previewQuery.data.documents.length !== prev.documents.length
+      ) {
+        return {
+          ...previewQuery.data,
+          formData: {
+            ...previewQuery.data.formData,
+            fm07: formData.fm07,
+          },
+        };
+      }
+      return prev;
+    });
+  }, [activeStep, previewQuery.data]);
+
   const createDraftMutation = useMutation({
     mutationFn: () =>
       citizenApi.createDraft(
@@ -178,22 +207,25 @@ export function ApplicationWizardPage() {
   const saveDraftMutation = useMutation({
     mutationFn: () => {
       if (!draftApp) throw new Error('Draft not initialized');
-      const sectionByStep: readonly (DraftFormSectionId | undefined)[] = [
-        'FM02',
-        'FM03',
-        'FM04',
-        'FM05',
-        undefined,
-        undefined,
+      const sectionsByStep: readonly (readonly DraftFormSectionId[])[] = [
+        ['FM03'],
+        ['FM03'],
+        ['FM03'],
+        ['FM04', 'FM05'],
+        ['FM03', 'FM04', 'FM05'],
+        ['FM03', 'FM04', 'FM05'],
       ];
-      const activeFormId = sectionByStep[activeStep];
+      const activeFormIds = sectionsByStep[activeStep] ?? [];
       return citizenApi.saveDraft(
         accessToken,
         draftApp.applicationId,
         formData,
         draftApp.revision,
         {
-          ...(activeFormId ? { formId: activeFormId } : {}),
+          formIds: activeFormIds,
+          ...(activeFormIds.includes('FM03') && formData.fm04.fm03_contact_route
+            ? { contactRoute: formData.fm04.fm03_contact_route }
+            : {}),
           idempotencyKey: createIdempotencyKey('draft-save'),
         }
       );
@@ -396,7 +428,13 @@ export function ApplicationWizardPage() {
   const handleNext = async () => {
     setBannerError(null);
     if (!validateCurrentStep()) return;
-    if (draftApp && (!draftApp.isLocked || draftApp.status === 'REOPENED_FOR_CORRECTION')) {
+    if (
+      activeStep <= 3 &&
+      draftApp &&
+      (draftApp.allowedActions.includes('EDIT_DRAFT') ||
+        (draftApp.status === 'REOPENED_FOR_CORRECTION' &&
+          draftApp.allowedActions.includes('CORRECT_REOPENED')))
+    ) {
       try {
         await saveDraftMutation.mutateAsync();
       } catch {
@@ -462,7 +500,11 @@ export function ApplicationWizardPage() {
   }
 
   const isReopenedCorrection = draftApp?.status === 'REOPENED_FOR_CORRECTION';
-  const isReadOnly = Boolean(draftApp?.isLocked && !isReopenedCorrection);
+  const canEditDraft = Boolean(
+    draftApp?.allowedActions.includes('EDIT_DRAFT') ||
+    (isReopenedCorrection && draftApp?.allowedActions.includes('CORRECT_REOPENED'))
+  );
+  const isReadOnly = Boolean(draftApp && !canEditDraft);
   const resolvedRequests =
     requestsQuery.data && requestsQuery.data.length > 0
       ? requestsQuery.data
@@ -623,6 +665,9 @@ export function ApplicationWizardPage() {
             {activeStep === 1 && (
               <FM03PassportStep
                 value={formData.fm03}
+                nationalities={refQuery.data.nationalities}
+                referenceLoading={refQuery.isFetching}
+                referenceUnavailable={Boolean(refQuery.error) || refQuery.data.nationalities.length === 0}
                 errors={stepErrors}
                 disabled={isReadOnly}
                 onChange={(fm03) => setFormData((prev) => ({ ...prev, fm03 }))}
@@ -644,12 +689,6 @@ export function ApplicationWizardPage() {
             {activeStep === 3 && (
               <FM05EmploymentStep
                 value={formData.fm05}
-                dataset={refQuery.data}
-                referenceLoading={refQuery.isFetching}
-                referenceUnavailable={
-                  Boolean(refQuery.error) ||
-                  (refQuery.data.trades.length === 0 && refQuery.data.serbiaCities.length === 0)
-                }
                 errors={stepErrors}
                 disabled={isReadOnly}
                 onChange={(fm05) => setFormData((prev) => ({ ...prev, fm05 }))}
@@ -687,12 +726,29 @@ export function ApplicationWizardPage() {
 
           {activeStep === 5 && (
             <Stack spacing={3}>
+              {previewQuery.error && (
+                <Alert
+                  severity="warning"
+                  action={
+                    <Button
+                      size="small"
+                      color="inherit"
+                      onClick={() => previewQuery.refetch()}
+                    >
+                      {dict.wizard.fm07.previewRefreshBtn}
+                    </Button>
+                  }
+                >
+                  {dict.wizard.fm07.previewSyncError}
+                </Alert>
+              )}
               <FM07ReviewSubmitStep
                 formData={formData}
-                documents={draftApp?.documents ?? []}
+                documents={previewQuery.data?.documents ?? draftApp?.documents ?? []}
                 dataset={refQuery.data}
                 errors={stepErrors}
                 disabled={isReadOnly}
+                consentNoticeVersion={resolvedConsentVersion}
                 onJumpToStep={(idx) => {
                   setActiveStep(idx);
                   setStepErrors({});

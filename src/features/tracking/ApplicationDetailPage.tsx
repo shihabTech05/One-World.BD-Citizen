@@ -90,7 +90,14 @@ export function ApplicationDetailPage() {
     return (
       <ErrorState
         message={errObj ? formatUserFacingApiError(errObj, dict) : dict.common.somethingWentWrong}
-        onRetry={() => appQuery.refetch()}
+        onRetry={() => {
+          appQuery.refetch();
+          refQuery.refetch();
+          requestsQuery.refetch();
+          if (appQuery.data?.status === 'REPORT_RELEASED' || (appQuery.data?.reports.length ?? 0) > 0) {
+            releasedReportQuery.refetch();
+          }
+        }}
       />
     );
   }

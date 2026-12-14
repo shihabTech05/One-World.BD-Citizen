@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -17,7 +17,7 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { CitizenApplication, DocumentSlotCode, DocumentUploadPayload } from '../../api/contracts/types';
+import type { CitizenApplication, UploadAttachmentView } from '../../api/contracts/types';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
@@ -27,7 +27,6 @@ import {
   selectLocalizedText,
 } from '../../utilities/localizeRecord';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
-import { DocumentUploader } from '../../design-system/components/DocumentUploader';
 import { CitizenTextField } from '../../design-system/components/FormControls';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { StatusChip } from '../../design-system/components/StatusChip';
@@ -46,7 +45,8 @@ export function EvidenceResponsePage() {
 
   const [responseNote, setResponseNote] = useState('');
   const [noteError, setNoteError] = useState<string | undefined>(undefined);
-  const [uploadingSlot, setUploadingSlot] = useState<DocumentSlotCode | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [responseAttachment, setResponseAttachment] = useState<UploadAttachmentView | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -60,12 +60,6 @@ export function EvidenceResponsePage() {
     queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal),
     enabled: Boolean(accessToken && applicationId),
-  });
-
-  const refQuery = useQuery({
-    queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
-    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
-    enabled: Boolean(accessToken),
   });
 
   const respondMutation = useMutation({
@@ -85,17 +79,17 @@ export function EvidenceResponsePage() {
           statusCode: 400,
         });
       }
-      const replacementSlotDocuments = openReq.requiredSlots
-        .map((slot) => app.documents.find((doc) => doc.slotCode === slot)?.documentId)
-        .filter((id): id is string => Boolean(id));
+      const responseVersion = responseAttachment?.parentVersion ?? (requestVersion as number);
       return citizenApi.respondToEvidenceRequest(
         accessToken,
         app.applicationId,
         openReq.requestId,
         responseNote,
-        requestVersion!,
+        responseVersion,
         createIdempotencyKey(`evd-${openReq.requestId}`),
-        { replacementSlotDocuments }
+        {
+          ...(responseAttachment ? { responseDocumentId: responseAttachment.fileId } : {}),
+        }
       );
     },
     onSuccess: (updated) => {
@@ -122,55 +116,49 @@ export function EvidenceResponsePage() {
     },
   });
 
-  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
-
-  const handleUploadReplacement = (
-    slotCode: DocumentSlotCode,
-    fileMeta: DocumentUploadPayload
-  ) => {
-    const run = async () => {
-      const latestApp =
-        queryClient.getQueryData<CitizenApplication>(
-          citizenQueryKeys.applicationDetail(queryScope, applicationId)
-        ) ?? appQuery.data;
-      if (!latestApp) return;
-      setUploadingSlot(slotCode);
-      setErrorMsg(null);
-      try {
-        const updated = await citizenApi.uploadDocument(
-          accessToken,
-          latestApp.applicationId,
-          slotCode,
-          fileMeta,
-          latestApp.revision,
-          createIdempotencyKey(`evd-doc-${slotCode}`)
-        );
-        queryClient.setQueryData(
-          citizenQueryKeys.applicationDetail(queryScope, applicationId),
-          updated
-        );
-      } catch (err) {
-        reportClientDiagnostic('EvidenceResponsePage.uploadReplacement', err);
-        setErrorMsg(formatUserFacingApiError(err, dict));
-      } finally {
-        setUploadingSlot(null);
-      }
-    };
-    const next = uploadQueueRef.current.then(run, run);
-    uploadQueueRef.current = next.catch(() => {});
-    return next;
+  const handleResponseFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    const latestRequest = resolvedRequests.find((request) => request.requestId === openRequest?.requestId);
+    const currentVersion = latestRequest?.version ?? latestRequest?.revision;
+    const expectedVersion = responseAttachment?.parentVersion ?? currentVersion;
+    if (!latestRequest || !Number.isSafeInteger(expectedVersion) || (expectedVersion as number) < 1) {
+      setErrorMsg(dict.evidence.missingRequestVersion);
+      return;
+    }
+    setUploadingFile(true);
+    setErrorMsg(null);
+    try {
+      const attachment = await citizenApi.uploadEvidenceResponseDocument(
+        accessToken,
+        latestRequest.requestId,
+        expectedVersion as number,
+        file
+      );
+      setResponseAttachment(attachment);
+      await requestsQuery.refetch();
+    } catch (err) {
+      reportClientDiagnostic('EvidenceResponsePage.uploadRequestScopedEvidence', err);
+      setErrorMsg(formatUserFacingApiError(err, dict));
+    } finally {
+      setUploadingFile(false);
+    }
   };
 
   const dashboardHome =
     user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
 
-  if (appQuery.isLoading || refQuery.isLoading) return <LoadingSkeleton rows={4} />;
-  if (appQuery.error || !appQuery.data || !refQuery.data) {
-    const errObj = appQuery.error ?? refQuery.error;
+  if (appQuery.isLoading || requestsQuery.isLoading) return <LoadingSkeleton rows={4} />;
+  if (appQuery.error || !appQuery.data) {
+    const errObj = appQuery.error;
     return (
       <ErrorState
         message={errObj ? formatUserFacingApiError(errObj, dict) : dict.common.somethingWentWrong}
-        onRetry={() => appQuery.refetch()}
+        onRetry={() => {
+          appQuery.refetch();
+          requestsQuery.refetch();
+        }}
       />
     );
   }
@@ -198,10 +186,6 @@ export function EvidenceResponsePage() {
     );
   }
 
-  const requiredSlots = refQuery.data.documentSlots.filter((s) =>
-    openRequest.requiredSlots.includes(s.slotCode)
-  );
-
   return (
     <Box>
       <PageHeader
@@ -214,6 +198,20 @@ export function EvidenceResponsePage() {
         ]}
         actions={<StatusChip status={openRequest.status} />}
       />
+
+      {requestsQuery.error && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2.5 }}
+          action={
+            <Button size="small" color="inherit" onClick={() => requestsQuery.refetch()}>
+              {dict.common.retry}
+            </Button>
+          }
+        >
+          {formatUserFacingApiError(requestsQuery.error, dict)}
+        </Alert>
+      )}
 
       {errorMsg && (
         <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setErrorMsg(null)}>
@@ -250,19 +248,32 @@ export function EvidenceResponsePage() {
 
         <Card variant="outlined">
           <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-            <Typography variant="h6" sx={{ mb: 2 }}>
-              {dict.evidence.requiredSlotsHeading}
-            </Typography>
-            <DocumentUploader
-              slots={requiredSlots}
-              documents={app.documents}
-              allowRemove={false}
-              uploadingSlot={uploadingSlot}
-              onUpload={handleUploadReplacement}
-              onAuthorizePreview={(docId) =>
-                citizenApi.getAuthorizedDocumentPreview(accessToken, app.applicationId, docId)
-              }
-            />
+            <Stack spacing={1.5}>
+              <Typography variant="h6">{dict.evidence.requiredSlotsHeading}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {language === 'bn'
+                  ? 'একটি অনুরোধ-নির্দিষ্ট প্রমাণের নথি সংযুক্ত করুন।'
+                  : 'Attach one evidence file directly to this request.'}
+              </Typography>
+              {responseAttachment && (
+                <Alert severity="success">
+                  {responseAttachment.filename} · {responseAttachment.mimeType}
+                </Alert>
+              )}
+              <Button
+                component="label"
+                variant="outlined"
+                disabled={uploadingFile}
+              >
+                {uploadingFile ? dict.common.loading : dict.wizard.fm06.uploadButton}
+                <input
+                  hidden
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  onChange={handleResponseFileChange}
+                />
+              </Button>
+            </Stack>
           </CardContent>
         </Card>
 

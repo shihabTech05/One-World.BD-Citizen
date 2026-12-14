@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { prepareEntryHtml } from './scripts/entry-html.ts';
 import type { IncomingMessage, ServerResponse } from 'http';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 
@@ -168,6 +169,10 @@ export default defineConfig(({ mode, command }) => {
       __OWBD_DEV_SESSION_BRIDGE__: JSON.stringify(enableDevSessionBridge),
     },
     plugins: [
+      {
+        name: 'owbd-vite-entry',
+        transformIndexHtml: { order: 'pre', handler: prepareEntryHtml },
+      },
       react(),
       tailwindcss(),
       ...(enableDevSessionBridge ? [devSandboxSessionBridgePlugin()] : []),
@@ -269,6 +274,8 @@ export default defineConfig(({ mode, command }) => {
         },
       },
     ],
+    // Explicit entry scan keeps dependency optimization intact with the inert source HTML.
+    optimizeDeps: { entries: ['src/main.tsx', 'src/features/**/*.tsx'] },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

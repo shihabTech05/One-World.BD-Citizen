@@ -375,6 +375,7 @@ export interface CitizenNumericFieldProps
   maxLength?: number;
   min?: number;
   max?: number;
+  step?: number;
 }
 
 export function CitizenNumericField({
@@ -388,6 +389,7 @@ export function CitizenNumericField({
   maxLength,
   min,
   max,
+  step,
   fullWidth = true,
   slotProps,
   ...rest
@@ -416,6 +418,7 @@ export function CitizenNumericField({
           ...(maxLength ? { maxLength } : {}),
           ...(min !== undefined ? { min } : {}),
           ...(max !== undefined ? { max } : {}),
+          ...(step !== undefined ? { step } : {}),
         },
       }}
       {...rest}
