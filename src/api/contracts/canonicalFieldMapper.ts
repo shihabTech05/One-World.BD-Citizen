@@ -18,12 +18,11 @@ import type {
 } from './types';
 
 /**
- * Canonical A02 draft form sections strictly allowed by backend contract: FM02, FM03, FM04, FM05.
+ * Client-editable A02 sections. FM02 service selection is fixed by the server and
+ * remains in the FieldMap definition for reads, but is never emitted as a client mutation.
  * FM07 is review/finalize only (A07/A08) and MUST NEVER be dispatched to PATCH /cases/{id}/draft.
  */
 export const CANONICAL_DRAFT_FORM_SECTIONS: readonly DraftFormSectionId[] = [
-  // FM02 is dispatched with an empty field map; its service values remain server-owned.
-  'FM02',
   'FM03',
   'FM04',
   'FM05',
@@ -42,7 +41,7 @@ export const CANONICAL_A02_FIELD_ALLOWLIST: Readonly<Record<DraftFormSectionId, 
 };
 
 export function isCanonicalDraftSectionId(value: string): value is DraftFormSectionId {
-  return value === 'FM02' || value === 'FM03' || value === 'FM04' || value === 'FM05';
+  return value === 'FM03' || value === 'FM04' || value === 'FM05';
 }
 
 function hasBaselineField(
@@ -204,7 +203,9 @@ export function serializeCanonicalDraftSectionFields(
   formId: DraftFormSectionId,
   formData: Partial<ApplicationFormData>
 ): Record<string, unknown> {
-  if (formId === 'FM02') return {};
+  if (formId === 'FM02') {
+    throw new Error('FM02 service selection is fixed by the server and cannot be submitted through A02.');
+  }
   if (formId === 'FM03') return buildFM03Fields(formData);
   if (formId === 'FM04') return buildFM04Fields(formData);
   const fields: Record<string, unknown> = {};

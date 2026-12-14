@@ -1702,7 +1702,7 @@ export const citizenApi = {
       if (!isCanonicalDraftSectionId(section)) {
         throw new ApiClientError({
           code: 'VALIDATION_ERROR',
-          message: `Invalid draft formId "${section}". Only canonical sections FM02, FM03, FM04, and FM05 are permitted on A02.`,
+          message: `Invalid draft formId "${section}". Only client-editable canonical sections FM03, FM04, and FM05 are permitted on A02; FM02 is fixed by the server.`,
           operationId,
           statusCode: 400,
           fieldErrors: { formId: 'validation.required' },
@@ -1740,7 +1740,7 @@ export const citizenApi = {
           ? { contactRoute: options.contactRoute }
           : {}),
       });
-      if (Object.keys(draftBody.fields).length === 0 && !draftBody.contactRoute && formId !== 'FM02') {
+      if (Object.keys(draftBody.fields).length === 0 && !draftBody.contactRoute) {
         continue;
       }
       try {

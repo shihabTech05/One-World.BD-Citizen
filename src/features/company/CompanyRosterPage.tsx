@@ -611,7 +611,7 @@ export function CompanyRosterPage() {
                       }}
                     />
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      {dict.company.authorityNoticeVersionLabel}: {AUTHORITY_NOTICE_VERSION}
+                      {dict.company.authorityNoticeVersionLabel}: {resolvedAuthorityNoticeVersion || '—'}
                     </Typography>
                   </Grid>
                 )}

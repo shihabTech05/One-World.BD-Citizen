@@ -190,31 +190,31 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
     assert.equal(calls[0].body?.requestKey, UUID_REQUEST_KEY);
     assert.equal(calls[0].headers.get('x-owbd-context'), 'INDIVIDUAL');
 
-    // A02 PATCH /cases/:applicationId/draft (canonical FM02 section)
-    await citizenApi.saveDraft('tok-ind-v44', sampleApp.applicationId, sampleApp.formData, 3, {
-      baseUrlOverride: PROD_BASE_URL,
-      formId: 'FM02',
-    });
-    assert.equal(calls[1].method, 'PATCH');
-    assert.equal(calls[1].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/draft`);
-    assert.equal(calls[1].body?.expectedVersion, 3);
-    assert.equal(calls[1].body?.formId, 'FM02');
+    // FM02 service selection is fixed by the server; reject client mutation before dispatch.
+    await assert.rejects(
+      () => citizenApi.saveDraft('tok-ind-v44', sampleApp.applicationId, sampleApp.formData, 3, {
+        baseUrlOverride: PROD_BASE_URL,
+        formId: 'FM02',
+      }),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
+    );
+    assert.equal(calls.length, 1);
 
     // A03 POST /cases/:applicationId/cancel
     await citizenApi.cancelDraft('tok-ind-v44', sampleApp.applicationId, 3, UUID_REQUEST_KEY, {
       baseUrlOverride: PROD_BASE_URL,
     });
-    assert.equal(calls[2].method, 'POST');
-    assert.equal(calls[2].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/cancel`);
-    assert.equal(calls[2].body?.expectedVersion, 3);
-    assert.equal(calls[2].body?.requestKey, UUID_REQUEST_KEY);
+    assert.equal(calls[1].method, 'POST');
+    assert.equal(calls[1].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/cancel`);
+    assert.equal(calls[1].body?.expectedVersion, 3);
+    assert.equal(calls[1].body?.requestKey, UUID_REQUEST_KEY);
 
     // A07 GET /cases/:applicationId/preview
     await citizenApi.getApplicationPreview('tok-ind-v44', sampleApp.applicationId, undefined, {
       baseUrlOverride: PROD_BASE_URL,
     });
-    assert.equal(calls[3].method, 'GET');
-    assert.equal(calls[3].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/preview`);
+    assert.equal(calls[2].method, 'GET');
+    assert.equal(calls[2].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/preview`);
 
     // A08 POST /cases/:applicationId/finalize
     await citizenApi.submitApplication(
@@ -225,17 +225,17 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
       UUID_REQUEST_KEY,
       { baseUrlOverride: PROD_BASE_URL }
     );
-    assert.equal(calls[4].method, 'POST');
-    assert.equal(calls[4].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/finalize`);
-    assert.equal(calls[4].body?.expectedVersion, 4);
-    assert.equal(calls[4].body?.requestKey, UUID_REQUEST_KEY);
+    assert.equal(calls[3].method, 'POST');
+    assert.equal(calls[3].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/finalize`);
+    assert.equal(calls[3].body?.expectedVersion, 4);
+    assert.equal(calls[3].body?.requestKey, UUID_REQUEST_KEY);
 
     // A70 GET /cases/:applicationId/requests
     const reqs = await citizenApi.listCaseRequests('tok-ind-v44', sampleApp.applicationId, undefined, {
       baseUrlOverride: PROD_BASE_URL,
     });
-    assert.equal(calls[5].method, 'GET');
-    assert.equal(calls[5].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/requests`);
+    assert.equal(calls[4].method, 'GET');
+    assert.equal(calls[4].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/requests`);
     assert.equal(reqs.length, 1);
     assert.equal(reqs[0].requestId, 'req-ev-01');
 
@@ -525,3 +525,4 @@ test('V4.4 Released Report (A80 -> A50 -> A71), Public A62 Payment Catalogs, and
     clearSessionAccountContext('tok-comp-v44');
   }
 });
+

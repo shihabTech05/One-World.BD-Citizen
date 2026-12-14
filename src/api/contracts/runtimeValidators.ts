@@ -2269,7 +2269,10 @@ export function validateApplicationFormData(raw: unknown, operationId: string): 
 
   const text = (source: Record<string, unknown>, key: string, label: string): string => {
     const value = source[key];
-    if (value === undefined || value === null) return '';
+    if (value === undefined) return '';
+    if (value === null) {
+      throwUnexpectedResponse(operationId, `${label} requires string field "${key}".`);
+    }
     if (typeof value !== 'string') {
       throwUnexpectedResponse(operationId, `${label}.${key} must be a string when present.`);
     }

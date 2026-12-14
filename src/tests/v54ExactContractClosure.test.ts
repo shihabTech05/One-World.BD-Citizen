@@ -182,9 +182,10 @@ test('V5.4 Batch C (A18): exact { clientRef, requestKey } wire body and zero fab
   }
 });
 
-test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-only, upazila stripping, revision chaining, stable retry requestKey, and CaseView adaptation', async () => {
+test('V5.4 Batch D (A02): canonical FM03-FM05 mutations only (FM02 server-fixed), no FM07, contactRoute FM03-only, upazila stripping, revision chaining, stable retry requestKey, and CaseView adaptation', async () => {
   clearAllStableDraftRequestKeys();
   const sampleApp = makeSampleApp({ revision: 2 });
+  sampleApp.formData.fm05.fm05_application_comments = 'Synthetic canonical draft comment';
   sampleApp.formData.fm04.fm04_present_upazila = 'Dhanmondi';
   sampleApp.formData.fm04.fm04_permanent_upazila = 'Sadar';
   sampleApp.formData.fm04.fm04_same_as_present = true;
@@ -219,26 +220,25 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       2,
       { baseUrlOverride: PROD_BASE_URL, contactRoute: 'EMAIL' }
     );
-    assert.equal(saved.revision, 6);
+    assert.equal(saved.revision, 5);
     assert.deepEqual(
       calls.map((c) => c.body.formId),
-      ['FM02', 'FM03', 'FM04', 'FM05'],
-      'Default A02 saveDraft must strictly dispatch FM02..FM05 and never FM07'
+      ['FM03', 'FM04', 'FM05'],
+      'Default A02 saveDraft must dispatch only client-editable canonical sections and never FM02 or FM07'
     );
     assert.deepEqual(
       calls.map((c) => c.body.expectedVersion),
-      [2, 3, 4, 5],
+      [2, 3, 4],
       'Each canonical section PATCH must chain the returned revision'
     );
 
     // contactRoute allowed strictly on FM03
-    assert.equal(calls[0].body.contactRoute, undefined);
-    assert.equal(calls[1].body.contactRoute, 'EMAIL');
+    assert.equal(calls[0].body.contactRoute, 'EMAIL');
+    assert.equal(calls[1].body.contactRoute, undefined);
     assert.equal(calls[2].body.contactRoute, undefined);
-    assert.equal(calls[3].body.contactRoute, undefined);
 
     // Excluded workspace aliases must not leak; address values use exact canonical FieldMap IDs.
-    const fm03Fields = calls[1].body.fields as Record<string, unknown>;
+    const fm03Fields = calls[0].body.fields as Record<string, unknown>;
     assert.equal('fm04_present_upazila' in fm03Fields, false);
     assert.equal('fm04_permanent_upazila' in fm03Fields, false);
     assert.equal('fm04_same_as_present' in fm03Fields, false);
@@ -271,7 +271,7 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
     );
 
-    // Stable UUID requestKey persisted across lost-response network retry
+    // FM02 rejects without dispatch; editable FM03 retries reuse the same UUID requestKey.
     const retryKeys: string[] = [];
     let attempt = 0;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -290,12 +290,19 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
         formId: 'FM02',
       })
     );
+    assert.equal(retryKeys.length, 0, 'FM02 must be rejected before network dispatch');
+    await assert.rejects(() =>
+      citizenApi.saveDraft('tok-v54-a02', sampleApp.applicationId, sampleApp.formData, 6, {
+        baseUrlOverride: PROD_BASE_URL,
+        formId: 'FM03',
+      })
+    );
     const recovered = await citizenApi.saveDraft(
       'tok-v54-a02',
       sampleApp.applicationId,
       sampleApp.formData,
       6,
-      { baseUrlOverride: PROD_BASE_URL, formId: 'FM02' }
+      { baseUrlOverride: PROD_BASE_URL, formId: 'FM03' }
     );
     assert.equal(recovered.revision, 7);
     assert.equal(retryKeys.length, 2);
@@ -428,7 +435,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
   }
 });
 
-test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citizens + FM02-FM05 draft transfer, Page<CitizenRow>, { citizen, cases: Page<CaseRow> }, and fail-closed PATCH', async () => {
+test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citizens + editable canonical draft transfer, Page<CitizenRow>, { citizen, cases: Page<CaseRow> }, and fail-closed PATCH', async () => {
   const origFetch = globalThis.fetch;
   const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null; headers: Headers }> = [];
   let caseRev = 1;
@@ -544,7 +551,7 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     );
     assert.equal(calls.length, 0);
 
-    // H01 Positive: strict 4-field POST /company/citizens + canonical FM02-FM05 draft transfer
+    // H01 Positive: strict 4-field POST /company/citizens + editable canonical FM03 draft transfer
     const created = await citizenApi.createCompanyRosterCitizen(
       'tok-v54-comp',
       rosterPayload,
@@ -553,7 +560,7 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     );
     assert.equal(created.citizen.citizenId, 'cit-ow13-01');
     assert.equal(created.case?.applicationId, 'case-ow13-01');
-    assert.equal(created.case?.revision, 5);
+    assert.equal(created.case?.revision, 2);
 
     // Verify POST /company/citizens body contains STRICTLY the 4 exact OW13-A04 keys (ZERO personal fields!)
     assert.equal(calls[0].method, 'POST');
@@ -570,11 +577,11 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     assert.equal(calls[0].body?.authorityNoticeVersion, 'v3');
     assert.equal(calls[0].body?.requestKey, UUID_KEY_1);
 
-    // Verify canonical FM02-FM05 draft transfer occurred on the new DRAFT case
-    const transferCalls = calls.slice(1, 5);
+    // Identity, passport and contact aliases must be transferred only through canonical FM03.
+    const transferCalls = calls.filter((call) => call.method === 'PATCH' && call.url.endsWith('/draft'));
     assert.deepEqual(
       transferCalls.map((c) => c.body?.formId),
-      ['FM02', 'FM03', 'FM04', 'FM05']
+      ['FM03']
     );
 
     // H02: OW13-A05 paginated list with locale, search, status, sort, limit, cursor & masked row
@@ -590,7 +597,7 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     assert.equal(page.total, 3);
     assert.equal(page.nextCursor, 'cursor-cit-p2');
     assert.equal(page.items[0].passportMasked, 'A****5678');
-    const listUrl = calls[5].url;
+    const listUrl = calls.find((call) => call.method === 'GET' && call.url.includes('/company/citizens?'))!.url;
     assert.ok(listUrl.includes('locale=BN'));
     assert.ok(listUrl.includes('search=OWBD'));
     assert.ok(listUrl.includes('status=PRE_ENROLLMENT'));
@@ -614,8 +621,9 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     assert.equal(detail.cases.items.length, 1);
     assert.equal(detail.cases.total, 2);
     assert.equal(detail.cases.nextCursor, 'cursor-case-p2');
-    assert.ok(calls[6].url.includes('casesCursor=cursor-case-p1'));
-    assert.ok(calls[6].url.includes('casesLimit=5'));
+    const detailUrl = calls.find((call) => call.method === 'GET' && call.url.includes('/company/citizens/cit-ow13-01'))!.url;
+    assert.ok(detailUrl.includes('casesCursor=cursor-case-p1'));
+    assert.ok(detailUrl.includes('casesLimit=5'));
 
     // H04: remote roster PATCH stays fail-closed (503 UNAVAILABLE) with 0 extra network calls
     const countBeforePatch = calls.length;
