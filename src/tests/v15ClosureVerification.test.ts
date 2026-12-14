@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createIdempotencyKey } from '../utilities/format';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -598,4 +599,25 @@ test('B01 A77: require actual grant revocation confirmation and never send token
     })
   );
   assert.equal(sent, 1);
+});
+
+
+test('Citizen mutation request keys conform to FINAL R3 UUID contract without embedded business identifiers', () => {
+  const keys = Array.from({ length: 128 }, () => createIdempotencyKey('private-business-reference'));
+  for (const key of keys) assert.match(key, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+test('A77 missing production API config cannot certify file grant revocation and provider logout still runs', async () => {
+  let providerCalls = 0;
+  let networkCalls = 0;
+  await assert.rejects(() => completeManagedLogout(
+    () => revokeManagedSessionGrants('test-token', { apiBaseUrl: '', supabaseAnonKey: 'test-public' }, async () => {
+      networkCalls++;
+      throw new Error('must not call');
+    }),
+    async () => { providerCalls++; }
+  ), (error: unknown) => error instanceof ApiClientError && error.shape.code === 'UNAVAILABLE');
+  assert.equal(providerCalls, 1);
+  assert.equal(networkCalls, 0);
 });
