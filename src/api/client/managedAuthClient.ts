@@ -1474,12 +1474,12 @@ export const managedAuthClient = {
     if (!accessToken) return;
     await completeManagedLogout(
       async () => {
-        if (appConfig.apiBaseUrl) {
-          await revokeManagedSessionGrants(accessToken, {
-            apiBaseUrl: appConfig.apiBaseUrl,
-            supabaseAnonKey: appConfig.supabaseAnonKey,
-          });
-        }
+        // Missing configuration is a failed revocation, not a confirmed logout.
+        // completeManagedLogout still attempts provider logout in that case.
+        await revokeManagedSessionGrants(accessToken, {
+          apiBaseUrl: appConfig.apiBaseUrl,
+          supabaseAnonKey: appConfig.supabaseAnonKey,
+        });
       },
       async () => {
         await callSupabaseAuth({
