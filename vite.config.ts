@@ -274,6 +274,8 @@ export default defineConfig(({ mode, command }) => {
         },
       },
     ],
+    // Explicit entry scan keeps dependency optimization intact with the inert source HTML.
+    optimizeDeps: { entries: ['src/main.tsx', 'src/features/**/*.tsx'] },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
