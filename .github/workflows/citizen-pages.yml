@@ -16,12 +16,23 @@ on:
           - certified-production
 permissions:
   contents: read
+  pages: read
 jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
       release_channel: ${{ steps.channel.outputs.release_channel }}
     steps:
+      - name: Read current Pages publication source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type'); then
+            echo "Pages publication source: $source"
+            if [ "$source" != workflow ]; then echo "::warning::Pages Source must be GitHub Actions to prevent legacy branch publication."; fi
+          else
+            echo "::warning::Current Pages source could not be read; verify repository Pages settings."
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -143,6 +154,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -162,6 +174,30 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
         run: npm run verify:release-gate -- --channel=certified-production
+      - name: Verify GitHub Actions publication source and current Main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          if [ "$source" != workflow ]; then
+            echo "::error::Select GitHub Actions under repository Settings > Pages > Source before production deployment."
+            exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - name: Deploy certified production artifact
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify published certified commit and public entry
+        run: |
+          set -euo pipefail
+          base="https://shihabtech05.github.io/One-World.BD-Citizen"
+          for i in {1..15}; do
+            if curl -fsSL "$base/release.json?run=$GITHUB_RUN_ID" | jq -e '.commit == env.GITHUB_SHA and .releaseChannel == "certified-production" and .certifiedRelease == true' >/dev/null && curl -fsSL "$base/" | grep -q '/One-World.BD-Citizen/assets/'; then
+              echo "Verified certified production commit $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Published certified release metadata or compiled entry missing/mismatched."
+          exit 1
