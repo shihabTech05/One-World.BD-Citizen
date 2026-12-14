@@ -883,6 +883,17 @@ class DevelopmentSandboxServer {
         labelEn: s.slotCode,
         labelBn: s.slotCode,
       }));
+    } else if (set === 'paymentChannels') {
+      items = [
+        { code: 'ONLINE', labelEn: 'Pay online', labelBn: 'অনলাইনে পেমেন্ট করুন' },
+        { code: 'OFFLINE', labelEn: 'Pay offline', labelBn: 'অফলাইনে পেমেন্ট করুন' },
+      ];
+    } else if (set === 'paymentMethods') {
+      items = [
+        { code: 'CARD', labelEn: 'Card', labelBn: 'কার্ড' },
+        { code: 'MOBILE_WALLET', labelEn: 'Mobile wallet', labelBn: 'মোবাইল ওয়ালেট' },
+        { code: 'BANK_BRANCH', labelEn: 'Bank branch', labelBn: 'ব্যাংক শাখা' },
+      ];
     }
     return {
       set,

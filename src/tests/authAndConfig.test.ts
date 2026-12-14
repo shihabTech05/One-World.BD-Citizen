@@ -66,7 +66,7 @@ test('CIT-01: Centralized operation registry has all 36 unique reconciled operat
 
   // Verified live public paths and Supabase Managed Auth paths
   assert.equal(getOperationContract('PUBLIC_GET_WELLBEING_CONTENT').authoritativePath, '/help');
-  assert.equal(getOperationContract('REF_GET_DATASETS').authoritativePath, '/reference/options');
+  assert.equal(getOperationContract('REF_GET_DATASETS').authoritativePath, '/reference/:set');
   assert.equal(getOperationContract('AUTH_LOGIN').transport, 'SUPABASE_MANAGED_AUTH');
   assert.equal(getOperationContract('AUTH_LOGIN').authoritativePath, '/auth/v1/token?grant_type=password');
   assert.equal(getOperationContract('AUTH_REGISTER').authoritativePath, '/auth/v1/signup');

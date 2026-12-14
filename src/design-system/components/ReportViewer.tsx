@@ -53,9 +53,15 @@ export function ReportViewer({
     setDownloadError(null);
     setDownloading(true);
     try {
-      let summaryText: string;
+      let summaryText: string | null = null;
+      let authorizedUrl: string | undefined;
+      let downloadFileName = `${report.applicationCode}-verification-report-v${report.version}.txt`;
       if (onAuthorizeDownload) {
         const authorized = await onAuthorizeDownload(report.reportId);
+        authorizedUrl = authorized.downloadUrl;
+        if (authorized.fileName) {
+          downloadFileName = authorized.fileName;
+        }
         summaryText = authorized.contentText;
       } else {
         const localizedSummary = selectLocalizedText(language, {
@@ -93,15 +99,17 @@ export function ReportViewer({
         ].join('\n');
       }
 
-      const blob = new Blob([summaryText], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      const url =
+        authorizedUrl ?? URL.createObjectURL(new Blob([summaryText ?? ''], { type: 'text/plain;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${report.applicationCode}-verification-report-v${report.version}.txt`;
+      link.download = downloadFileName;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      if (url.startsWith('blob:')) {
+        URL.revokeObjectURL(url);
+      }
       setDownloadedNotice(true);
     } catch (err) {
       reportClientDiagnostic('ReportViewer.handleDownload', err);

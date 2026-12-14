@@ -54,7 +54,9 @@ export function ReportsPage() {
               key={report.reportId}
               report={report}
               onAuthorizeDownload={(reportId) =>
-                citizenApi.getAuthorizedReportView(accessToken, reportId)
+                citizenApi.getAuthorizedReportView(accessToken, reportId, undefined, {
+                  applicationId: report.applicationId,
+                })
               }
             />
           ))}

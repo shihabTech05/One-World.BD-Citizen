@@ -338,6 +338,32 @@ export interface PaymentOrder {
   readonly paidAt?: string;
   readonly receiptNumber?: string;
   readonly simulationNote?: string;
+  readonly paymentChannel?: string;
+  readonly paymentMethod?: string;
+  readonly attemptId?: string;
+}
+
+/** A09: Authoritative payment order creation payload options. */
+export interface PaymentOrderCreateOptions {
+  readonly channel?: string;
+  readonly method?: string;
+}
+
+/** A10/A11: Authoritative simulated payment execution options. */
+export interface SimulatedPaymentOptions {
+  readonly channel?: string;
+  readonly methodGroup?: string;
+  readonly selectedMethod?: string;
+  readonly attemptId?: string;
+}
+
+/** A12: Authoritative payment order settlement status returned by GET /orders/:orderId/status. */
+export interface PaymentOrderStatusSnapshot {
+  readonly orderId: string;
+  readonly status: PaymentStatus;
+  readonly attemptId?: string;
+  readonly receiptNumber?: string;
+  readonly updatedAt?: string;
 }
 
 export interface DocumentUploadPayload {
@@ -405,6 +431,27 @@ export interface AuthorizedReportDownload {
   readonly report: VerificationReport;
   readonly grantExpiresAt: string;
   readonly contentText: string;
+  readonly downloadUrl?: string;
+  readonly mimeType?: string;
+  readonly fileName?: string;
+}
+
+/** A80: Authoritative released verification report projection returned by GET /cases/:applicationId/released-report. */
+export interface ReleasedReportProjection {
+  readonly reportId: string;
+  readonly applicationId: string;
+  readonly reportReference: string;
+  readonly version: number;
+  readonly status: ReportStatus;
+  readonly releasedAt: string;
+  readonly outcome?: string;
+  readonly withdrawn: boolean;
+  readonly withdrawalReason?: string;
+  readonly contentHash?: string;
+  readonly fileId?: string;
+  readonly explanationEn?: string;
+  readonly explanationBn?: string;
+  readonly explanationSr?: string;
 }
 
 export interface VerificationReport {
@@ -433,6 +480,7 @@ export interface VerificationReport {
   readonly withdrawalNoticeBn?: string;
   readonly withdrawalNoticeSr?: string;
   readonly downloadToken: string;
+  readonly fileId?: string;
 }
 
 export interface CitizenApplication {
@@ -544,7 +592,9 @@ export type ReferenceSetKind =
   | 'nationalities'
   | 'trades'
   | 'serbiaCities'
-  | 'documentSlots';
+  | 'documentSlots'
+  | 'paymentChannels'
+  | 'paymentMethods';
 
 export interface ReferenceSetQuery {
   readonly set: ReferenceSetKind;

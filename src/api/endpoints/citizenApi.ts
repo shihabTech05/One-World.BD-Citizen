@@ -28,6 +28,7 @@ import {
   confirmHostedPreferenceWrite,
   validateAuthorizedDocumentPreview,
   validateAuthorizedReportDownload,
+  validateCaseRequestsList,
   validateCitizenApplication,
   validateCitizenApplicationList,
   validateClaimActivationResponse,
@@ -38,11 +39,13 @@ import {
   validateHostedNoticePage,
   validateNoticeReadConfirmation,
   validatePaymentOrder,
+  validatePaymentOrderStatus,
   validateReferenceDataset,
   validateHostedReferencePage,
   mergeHostedReferenceLocales,
   type HostedReferenceOption,
   type HostedReferencePage,
+  validateReleasedReportProjection,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
   validateVerificationReportList,
@@ -69,14 +72,19 @@ import type {
   DashboardSummary,
   DocumentSlotCode,
   DocumentUploadPayload,
+  EvidenceRequestItem,
   FileGrantDescriptor,
   LanguageCode,
   PortalNotification,
   PaymentOrder,
+  PaymentOrderCreateOptions,
+  PaymentOrderStatusSnapshot,
   PublishedWellbeingArticle,
   ReferenceDataset,
   ReferenceSetQuery,
   ReferenceSetResponse,
+  ReleasedReportProjection,
+  SimulatedPaymentOptions,
   UploadStageDescriptor,
   VerificationReport,
 } from '../contracts/types';
@@ -253,6 +261,89 @@ async function readSandboxHttpOnlyCookie(signal?: AbortSignal): Promise<AuthSess
   }
 }
 
+export function composeDashboardSummaryFromApplications(
+  applications: readonly CitizenApplication[],
+  roster: readonly CompanyRosterCitizen[] | undefined,
+  operationId: string
+): DashboardSummary {
+  let activeCount = 0;
+  let draftCount = 0;
+  let pendingPaymentCount = 0;
+  let evidenceRequiredCount = 0;
+  let releasedReportCount = 0;
+
+  for (const app of applications) {
+    if (app.status === 'DRAFT') {
+      draftCount += 1;
+    }
+    if (app.status === 'SUBMITTED_PENDING_PAYMENT') {
+      pendingPaymentCount += 1;
+    }
+    if (app.status === 'EVIDENCE_REQUESTED' || app.status === 'REOPENED_FOR_CORRECTION') {
+      evidenceRequiredCount += 1;
+    }
+    if (app.status === 'REPORT_RELEASED') {
+      releasedReportCount += 1;
+    }
+    if (app.status !== 'CANCELLED' && app.status !== 'REPORT_RELEASED') {
+      activeCount += 1;
+    }
+  }
+
+  const candidate: DashboardSummary = {
+    totalApplications: applications.length,
+    activeCount,
+    draftCount,
+    pendingPaymentCount,
+    evidenceRequiredCount,
+    releasedReportCount,
+    ...(roster !== undefined
+      ? {
+          rosterCitizenCount: roster.length,
+          claimedCitizenCount: roster.filter((c) => c.claimStatus === 'CLAIMED').length,
+        }
+      : {}),
+  };
+
+  return validateDashboardSummary(candidate, operationId);
+}
+
+export function mapReleasedProjectionToVerificationReport(
+  projection: ReleasedReportProjection,
+  app?: CitizenApplication
+): VerificationReport {
+  const summaryEn =
+    projection.explanationEn?.trim() || projection.outcome?.trim() || projection.reportReference;
+  const summaryBn = projection.explanationBn?.trim() || summaryEn;
+  const applicantNameEn = app?.formData.fm02.fm02_full_name_en?.trim() || projection.reportReference;
+  const applicantNameBn = app?.formData.fm02.fm02_full_name_bn?.trim() || applicantNameEn;
+
+  return {
+    reportId: projection.reportId,
+    applicationId: projection.applicationId,
+    applicationCode: app?.applicationCode ?? projection.reportReference,
+    applicantNameEn,
+    applicantNameBn,
+    version: projection.version,
+    status: projection.status,
+    issuedAt: projection.releasedAt,
+    officeOrigin: 'SERBIA_OFFICE',
+    verificationSummaryEn: summaryEn,
+    verificationSummaryBn: summaryBn,
+    ...(projection.explanationSr ? { verificationSummarySr: projection.explanationSr } : {}),
+    findings: [],
+    ...(projection.withdrawalReason
+      ? {
+          withdrawalNoticeEn: projection.withdrawalReason,
+          withdrawalNoticeBn: projection.withdrawalReason,
+          withdrawalNoticeSr: projection.withdrawalReason,
+        }
+      : {}),
+    downloadToken: projection.fileId ?? projection.reportId,
+    ...(projection.fileId ? { fileId: projection.fileId } : {}),
+  };
+}
+
 export const citizenApi = {
   async getReferenceDatasets(
     signal?: AbortSignal,
@@ -279,27 +370,30 @@ export const citizenApi = {
   async getReferenceSet(
     query: ReferenceSetQuery,
     accessToken?: string | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<ReferenceSetResponse> {
     const locale = query.locale ?? 'en';
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
         () => devSandboxServer.getReferenceSet(accessToken, query.set, query.parentId, locale),
         signal
       );
     }
-    // Verified public A62 catalog names; do not assume fixture trade/city/document IDs exist in SQL.
+    // Live-verified public A62 catalog names on owbd-api-candidate v20; never invent unverified catalog names.
     const supported: Partial<Record<ReferenceSetQuery['set'], string>> = {
       divisions: 'project_division',
       districts: 'project_district',
       nationalities: 'project_country',
+      paymentChannels: 'payment_channel',
+      paymentMethods: 'payment_method',
     };
     const set = supported[query.set];
     const scopedSetContract: ApiOperationContract = {
       ...CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
       path: '/reference/:set',
-      authoritativePath: null,
+      authoritativePath: '/reference/:set',
       authRequired: false,
       authMechanism: 'NONE',
       authorizedAccounts: ['PUBLIC', 'INDIVIDUAL', 'COMPANY'],
@@ -331,6 +425,7 @@ export const citizenApi = {
         // Do not attach a bearer token to these specifically public reference sets.
         const page: HostedReferencePage = await executeRemoteHttpRequest<HostedReferencePage>({
           contract: scopedSetContract,
+          baseUrlOverride: options?.baseUrlOverride,
           pathParams: { set },
           query: { locale: language, parent: query.parentId, limit: '50', cursor, version },
           signal,
@@ -744,29 +839,47 @@ export const citizenApi = {
 
   async getDashboardSummary(
     accessToken: string | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<DashboardSummary> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.DASHBOARD_GET_SUMMARY,
         () => devSandboxServer.getDashboardSummary(accessToken),
         signal
       );
     }
-    return executeRemoteHttpRequest<DashboardSummary>({
-      contract: CITIZEN_API_OPERATIONS.DASHBOARD_GET_SUMMARY,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      signal,
-      responseValidator: validateDashboardSummary,
-    });
+    // Compose KPI summary from scoped applications without assuming an unpublished /dashboard/summary route.
+    const applications = await citizenApi.listApplications(accessToken, signal, options);
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+    let roster: CompanyRosterCitizen[] | undefined;
+    if (accountContext === 'COMPANY') {
+      try {
+        roster = await citizenApi.listCompanyRoster(accessToken, signal, options);
+      } catch (err) {
+        if (
+          err instanceof ApiClientError &&
+          (err.shape.statusCode === 404 || err.shape.code === 'NOT_FOUND' || err.shape.code === 'UNAVAILABLE')
+        ) {
+          roster = undefined;
+        } else {
+          throw err;
+        }
+      }
+    }
+    return composeDashboardSummaryFromApplications(
+      applications,
+      roster,
+      CITIZEN_API_OPERATIONS.DASHBOARD_GET_SUMMARY.operationId
+    );
   },
 
   async listCompanyRoster(
     accessToken: string | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<CompanyRosterCitizen[]> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
         () => devSandboxServer.listCompanyRoster(accessToken),
@@ -777,6 +890,7 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
+      baseUrlOverride: options?.baseUrlOverride,
       signal,
       responseValidator: validateCompanyRosterList,
     });
@@ -842,9 +956,10 @@ export const citizenApi = {
 
   async listApplications(
     accessToken: string | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication[]> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_LIST,
         () => devSandboxServer.listApplications(accessToken),
@@ -853,6 +968,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication[]>({
       contract: CITIZEN_API_OPERATIONS.APP_LIST,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       signal,
@@ -863,9 +979,10 @@ export const citizenApi = {
   async getApplicationDetail(
     accessToken: string | null,
     applicationId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
         () => devSandboxServer.getApplicationDetail(accessToken, applicationId),
@@ -874,6 +991,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
@@ -882,12 +1000,79 @@ export const citizenApi = {
     });
   },
 
+  /** A07: Authoritative pre-lock application preview snapshot (GET /cases/:applicationId/preview). */
+  async getApplicationPreview(
+    accessToken: string | null,
+    applicationId: string,
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
+  ): Promise<CitizenApplication> {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+        () => devSandboxServer.getApplicationDetail(accessToken, applicationId),
+        signal
+      );
+    }
+    const previewContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+      authoritativeRef: 'A07-APPLICATION-PREVIEW',
+      ledgerOperationId: 'A07',
+      method: 'GET',
+      path: '/cases/:applicationId/preview',
+      authoritativePath: '/cases/:applicationId/preview',
+    };
+    return executeRemoteHttpRequest<CitizenApplication>({
+      contract: previewContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { applicationId },
+      signal,
+      responseValidator: validateCitizenApplication,
+    });
+  },
+
+  /** A70: Authoritative structured evidence/action requests list (GET /cases/:applicationId/requests). */
+  async listCaseRequests(
+    accessToken: string | null,
+    applicationId: string,
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
+  ): Promise<EvidenceRequestItem[]> {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+        () => [...devSandboxServer.getApplicationDetail(accessToken, applicationId).evidenceRequests],
+        signal
+      );
+    }
+    const requestsContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.APP_GET_DETAIL,
+      authoritativeRef: 'A70-CASE-REQUESTS-LIST',
+      ledgerOperationId: 'A70',
+      method: 'GET',
+      path: '/cases/:applicationId/requests',
+      authoritativePath: '/cases/:applicationId/requests',
+    };
+    return executeRemoteHttpRequest<EvidenceRequestItem[]>({
+      contract: requestsContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { applicationId },
+      signal,
+      responseValidator: (raw, opId) => validateCaseRequestsList(raw, opId, applicationId),
+    });
+  },
+
   async createDraft(
     accessToken: string | null,
     payload: { citizenRosterId?: string; initialFormData?: Partial<ApplicationFormData> },
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
         () => devSandboxServer.createDraft(accessToken, payload, idempotencyKey)
@@ -895,6 +1080,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       body: payload,
@@ -907,9 +1093,10 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     formData: ApplicationFormData,
-    expectedRevision: number
+    expectedRevision: number,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
         () => devSandboxServer.saveDraft(accessToken, applicationId, formData, expectedRevision)
@@ -917,6 +1104,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
@@ -930,9 +1118,10 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     expectedRevision: number,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_CANCEL_DRAFT,
         () => devSandboxServer.cancelDraft(accessToken, applicationId, expectedRevision)
@@ -940,6 +1129,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_CANCEL_DRAFT,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
@@ -1029,7 +1219,7 @@ export const citizenApi = {
       ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
       method: 'POST',
       path: '/uploads/stage',
-      authoritativePath: null,
+      authoritativePath: '/uploads/stage',
       requiresIdempotency: true,
       requiresRevisionCheck: false,
     };
@@ -1135,7 +1325,7 @@ export const citizenApi = {
       ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
       method: 'POST',
       path: '/uploads/:stageId/attach',
-      authoritativePath: null,
+      authoritativePath: '/uploads/:stageId/attach',
       requiresIdempotency: true,
       requiresRevisionCheck: true,
     };
@@ -1174,9 +1364,10 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     documentId: string,
-    expectedRevision: number
+    expectedRevision: number,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.DOC_REMOVE,
         () =>
@@ -1190,6 +1381,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.DOC_REMOVE,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { documentId },
@@ -1365,9 +1557,10 @@ export const citizenApi = {
     applicationId: string,
     formData: ApplicationFormData,
     expectedRevision: number,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.APP_SUBMIT,
         () =>
@@ -1382,6 +1575,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SUBMIT,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
@@ -1395,19 +1589,26 @@ export const citizenApi = {
   async createPaymentOrder(
     accessToken: string | null,
     applicationId: string,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: PaymentOrderCreateOptions & { baseUrlOverride?: string }
   ): Promise<PaymentOrder> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PAY_CREATE_ORDER,
         () => devSandboxServer.createPaymentOrder(accessToken, applicationId, idempotencyKey)
       );
     }
+    const orderBody: Record<string, unknown> = {
+      ...(options?.channel ? { channel: options.channel } : {}),
+      ...(options?.method ? { method: options.method } : {}),
+    };
     return executeRemoteHttpRequest<PaymentOrder>({
       contract: CITIZEN_API_OPERATIONS.PAY_CREATE_ORDER,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
+      body: orderBody,
       idempotencyKey,
       responseValidator: validatePaymentOrder,
     });
@@ -1417,31 +1618,121 @@ export const citizenApi = {
     accessToken: string | null,
     paymentId: string,
     outcome: 'SUCCEED' | 'FAIL' | 'EXPIRE' | 'CANCEL',
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: SimulatedPaymentOptions & { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
         () => devSandboxServer.executeSimulatedPayment(accessToken, paymentId, outcome, idempotencyKey)
       );
     }
+    if (outcome === 'CANCEL' && options?.attemptId) {
+      return citizenApi.cancelPaymentAttempt(accessToken, options.attemptId, idempotencyKey, {
+        baseUrlOverride: options.baseUrlOverride,
+      });
+    }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { paymentId },
-      body: { outcome },
+      body: {
+        outcome,
+        ...(options?.channel ? { channel: options.channel } : {}),
+        ...(options?.methodGroup ? { methodGroup: options.methodGroup } : {}),
+        ...(options?.selectedMethod ? { selectedMethod: options.selectedMethod } : {}),
+      },
       idempotencyKey,
       responseValidator: validateCitizenApplication,
+    });
+  },
+
+  /** A11: Cancel an active simulated payment attempt (POST /attempts/:attemptId/cancel). */
+  async cancelPaymentAttempt(
+    accessToken: string | null,
+    attemptId: string,
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
+  ): Promise<CitizenApplication> {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
+        () => devSandboxServer.executeSimulatedPayment(accessToken, attemptId, 'CANCEL', idempotencyKey)
+      );
+    }
+    const cancelContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
+      authoritativeRef: 'A11-PAYMENT-ATTEMPT-CANCEL',
+      ledgerOperationId: 'A11',
+      method: 'POST',
+      path: '/attempts/:attemptId/cancel',
+      authoritativePath: '/attempts/:attemptId/cancel',
+      requiresIdempotency: true,
+    };
+    return executeRemoteHttpRequest<CitizenApplication>({
+      contract: cancelContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { attemptId },
+      body: {},
+      idempotencyKey,
+      responseValidator: validateCitizenApplication,
+    });
+  },
+
+  /** A12: Retrieve authoritative payment order settlement status (GET /orders/:orderId/status). */
+  async getPaymentOrderStatus(
+    accessToken: string | null,
+    orderId: string,
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
+  ): Promise<PaymentOrderStatusSnapshot> {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
+        () => {
+          const apps = devSandboxServer.listApplications(accessToken);
+          const match = apps.find((a) => a.payment?.paymentId === orderId)?.payment;
+          return {
+            orderId,
+            status: match?.status ?? 'UNPAID',
+            receiptNumber: match?.receiptNumber,
+            updatedAt: match?.paidAt ?? match?.createdAt,
+          };
+        },
+        signal
+      );
+    }
+    const statusContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.PAY_EXECUTE_SIMULATED,
+      authoritativeRef: 'A12-PAYMENT-ORDER-STATUS',
+      ledgerOperationId: 'A12',
+      method: 'GET',
+      path: '/orders/:orderId/status',
+      authoritativePath: '/orders/:orderId/status',
+      requiresIdempotency: false,
+    };
+    return executeRemoteHttpRequest<PaymentOrderStatusSnapshot>({
+      contract: statusContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { orderId },
+      signal,
+      responseValidator: validatePaymentOrderStatus,
     });
   },
 
   async getPaymentReceipt(
     accessToken: string | null,
     applicationId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<PaymentOrder> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
         () => devSandboxServer.getPaymentReceipt(accessToken, applicationId),
@@ -1450,6 +1741,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<PaymentOrder>({
       contract: CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
@@ -1526,46 +1818,163 @@ export const citizenApi = {
     });
   },
 
+  /** A80: Retrieve released verification report projection for a case (GET /cases/:applicationId/released-report). */
+  async getReleasedReport(
+    accessToken: string | null,
+    applicationId: string,
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
+  ): Promise<ReleasedReportProjection | null> {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
+        () => {
+          const app = devSandboxServer.getApplicationDetail(accessToken, applicationId);
+          const rep = app.reports[0];
+          if (!rep) return null;
+          return {
+            reportId: rep.reportId,
+            applicationId: rep.applicationId,
+            reportReference: rep.applicationCode,
+            version: rep.version,
+            status: rep.status,
+            releasedAt: rep.issuedAt,
+            withdrawn: rep.status === 'WITHDRAWN' || rep.status === 'REVOKED',
+            withdrawalReason: rep.withdrawalNoticeEn,
+            fileId: rep.fileId,
+            explanationEn: rep.verificationSummaryEn,
+            explanationBn: rep.verificationSummaryBn,
+            explanationSr: rep.verificationSummarySr,
+          };
+        },
+        signal
+      );
+    }
+    return executeRemoteHttpRequest<ReleasedReportProjection | null>({
+      contract: CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { applicationId },
+      signal,
+      responseValidator: (raw, opId) => validateReleasedReportProjection(raw, opId, applicationId),
+    });
+  },
+
   async listReports(
     accessToken: string | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<VerificationReport[]> {
-    if (SANDBOX_ENABLED) {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REPORT_LIST,
         () => devSandboxServer.listReports(accessToken),
         signal
       );
     }
-    return executeRemoteHttpRequest<VerificationReport[]>({
-      contract: CITIZEN_API_OPERATIONS.REPORT_LIST,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      signal,
-      responseValidator: validateVerificationReportList,
-    });
+    // Compose released reports from scoped applications + authoritative A80 per-case released-report projections.
+    const applications = await citizenApi.listApplications(accessToken, signal, options);
+    const collected: VerificationReport[] = [];
+    for (const app of applications) {
+      if (app.reports.length > 0) {
+        collected.push(...app.reports);
+        continue;
+      }
+      if (app.status === 'REPORT_RELEASED') {
+        const projection = await citizenApi.getReleasedReport(
+          accessToken,
+          app.applicationId,
+          signal,
+          options
+        );
+        if (projection) {
+          collected.push(mapReleasedProjectionToVerificationReport(projection, app));
+        }
+      }
+    }
+    return validateVerificationReportList(collected, CITIZEN_API_OPERATIONS.REPORT_LIST.operationId);
   },
 
   async getAuthorizedReportView(
     accessToken: string | null,
     reportId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { applicationId?: string; baseUrlOverride?: string }
   ): Promise<AuthorizedReportDownload> {
-    if (SANDBOX_ENABLED) {
+    const operationId = CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW.operationId;
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
         () => devSandboxServer.getAuthorizedReportView(accessToken, reportId),
         signal
       );
     }
-    return executeRemoteHttpRequest<AuthorizedReportDownload>({
-      contract: CITIZEN_API_OPERATIONS.REPORT_GET_AUTHORIZED_VIEW,
+    const targetApplicationId = options?.applicationId ?? reportId;
+    // Step 1 (A80): GET /cases/:applicationId/released-report
+    const projection = await citizenApi.getReleasedReport(
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { reportId },
+      targetApplicationId,
       signal,
-      responseValidator: validateAuthorizedReportDownload,
-    });
+      options
+    );
+    if (!projection) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'No released verification report is available for this application.',
+        operationId,
+        statusCode: 404,
+      });
+    }
+    if (projection.withdrawn || projection.status !== 'RELEASED') {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Only actively released verification reports may be downloaded.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+
+    const mappedReport = mapReleasedProjectionToVerificationReport(projection);
+    const contentText = [
+      `One World.BD Verification Report — ${mappedReport.applicationCode}`,
+      `Report ID: ${mappedReport.reportId} (v${mappedReport.version})`,
+      `Status: ${mappedReport.status}`,
+      `Released At: ${mappedReport.issuedAt}`,
+      '',
+      mappedReport.verificationSummaryEn,
+    ].join('\n');
+
+    // Step 2 (A50 -> A71): When backend attaches a private fileId, redeem scoped file grant & binary bytes
+    if (projection.fileId) {
+      const preview = await citizenApi.getAuthorizedDocumentPreview(
+        accessToken,
+        projection.applicationId,
+        projection.fileId,
+        signal,
+        { baseUrlOverride: options?.baseUrlOverride }
+      );
+      return validateAuthorizedReportDownload(
+        {
+          report: mappedReport,
+          grantExpiresAt: preview.grantExpiresAt,
+          contentText,
+          ...(preview.previewUrl ? { downloadUrl: preview.previewUrl } : {}),
+          mimeType: preview.mimeType,
+          fileName: preview.fileName,
+        },
+        operationId
+      );
+    }
+
+    return validateAuthorizedReportDownload(
+      {
+        report: mappedReport,
+        grantExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        contentText,
+      },
+      operationId
+    );
   },
 
   async listNotifications(

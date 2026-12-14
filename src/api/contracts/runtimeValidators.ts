@@ -39,6 +39,7 @@ import type {
   FM07DeclarationInfo,
   NotificationItem,
   PaymentOrder,
+  PaymentOrderStatusSnapshot,
   PaymentStatus,
   PublishedWellbeingArticle,
   ReferenceDataset,
@@ -48,6 +49,7 @@ import type {
   ReferenceOption,
   ReferenceSetKind,
   ReferenceSetResponse,
+  ReleasedReportProjection,
   ReportStatus,
   SessionAccessProjection,
   UploadBytesReceipt,
@@ -1324,6 +1326,99 @@ export function validatePaymentOrder(raw: unknown, operationId: string): Payment
     paidAt: optionalIsoTimestamp(raw, 'paidAt', operationId, 'PaymentOrder'),
     receiptNumber: optionalString(raw, 'receiptNumber', operationId, 'PaymentOrder'),
     simulationNote: optionalString(raw, 'simulationNote', operationId, 'PaymentOrder'),
+    paymentChannel: optionalString(raw, 'paymentChannel', operationId, 'PaymentOrder'),
+    paymentMethod: optionalString(raw, 'paymentMethod', operationId, 'PaymentOrder'),
+    attemptId: optionalString(raw, 'attemptId', operationId, 'PaymentOrder'),
+  };
+}
+
+/** A12: Deeply validates authoritative payment order settlement status returned by GET /orders/:orderId/status. */
+export function validatePaymentOrderStatus(
+  raw: unknown,
+  operationId: string
+): PaymentOrderStatusSnapshot {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A12 payment order status payload must be an object.');
+  }
+  const orderId =
+    optionalString(raw, 'orderId', operationId, 'PaymentOrderStatusSnapshot')?.trim() ||
+    optionalString(raw, 'paymentId', operationId, 'PaymentOrderStatusSnapshot')?.trim();
+  if (!orderId) {
+    throwUnexpectedResponse(operationId, 'PaymentOrderStatusSnapshot is missing required orderId/paymentId.');
+  }
+  const status = requireEnum(raw, 'status', VALID_PAYMENT_STATUSES, operationId, 'PaymentOrderStatusSnapshot');
+  return {
+    orderId,
+    status,
+    attemptId: optionalString(raw, 'attemptId', operationId, 'PaymentOrderStatusSnapshot'),
+    receiptNumber: optionalString(raw, 'receiptNumber', operationId, 'PaymentOrderStatusSnapshot'),
+    updatedAt: optionalIsoTimestamp(raw, 'updatedAt', operationId, 'PaymentOrderStatusSnapshot'),
+  };
+}
+
+/** A80: Deeply validates released verification report projection returned by GET /cases/:applicationId/released-report. */
+export function validateReleasedReportProjection(
+  raw: unknown,
+  operationId: string,
+  expectedApplicationId?: string
+): ReleasedReportProjection | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A80 released report payload must be an object or null.');
+  }
+  const reportId = requireNonEmptyString(raw, 'reportId', operationId, 'ReleasedReportProjection');
+  const applicationId =
+    optionalString(raw, 'applicationId', operationId, 'ReleasedReportProjection')?.trim() ||
+    optionalString(raw, 'caseId', operationId, 'ReleasedReportProjection')?.trim() ||
+    expectedApplicationId;
+  if (!applicationId) {
+    throwUnexpectedResponse(operationId, 'ReleasedReportProjection is missing applicationId/caseId.');
+  }
+  if (expectedApplicationId && applicationId !== expectedApplicationId) {
+    throwUnexpectedResponse(
+      operationId,
+      `ReleasedReportProjection applicationId "${applicationId}" does not match "${expectedApplicationId}".`
+    );
+  }
+  const version = requireFiniteNumber(raw, 'version', operationId, 'ReleasedReportProjection');
+  if (version < 1) {
+    throwUnexpectedResponse(operationId, 'ReleasedReportProjection version must be >= 1.');
+  }
+  const withdrawn =
+    typeof raw.withdrawn === 'boolean'
+      ? raw.withdrawn
+      : raw.status === 'WITHDRAWN' || raw.status === 'REVOKED';
+  const rawStatus = optionalString(raw, 'status', operationId, 'ReleasedReportProjection');
+  const status: ReportStatus = rawStatus
+    ? requireEnum(raw, 'status', VALID_REPORT_STATUSES, operationId, 'ReleasedReportProjection')
+    : withdrawn
+      ? 'WITHDRAWN'
+      : 'RELEASED';
+  const reportReference =
+    optionalString(raw, 'reportReference', operationId, 'ReleasedReportProjection')?.trim() ||
+    optionalString(raw, 'applicationCode', operationId, 'ReleasedReportProjection')?.trim() ||
+    reportId;
+  const releasedAt =
+    optionalIsoTimestamp(raw, 'releasedAt', operationId, 'ReleasedReportProjection') ||
+    requireIsoTimestamp(raw, 'issuedAt', operationId, 'ReleasedReportProjection');
+
+  return {
+    reportId,
+    applicationId,
+    reportReference,
+    version,
+    status,
+    releasedAt,
+    outcome: optionalString(raw, 'outcome', operationId, 'ReleasedReportProjection'),
+    withdrawn,
+    withdrawalReason: optionalString(raw, 'withdrawalReason', operationId, 'ReleasedReportProjection'),
+    contentHash: optionalString(raw, 'contentHash', operationId, 'ReleasedReportProjection'),
+    fileId: optionalString(raw, 'fileId', operationId, 'ReleasedReportProjection'),
+    explanationEn: optionalString(raw, 'explanationEn', operationId, 'ReleasedReportProjection'),
+    explanationBn: optionalString(raw, 'explanationBn', operationId, 'ReleasedReportProjection'),
+    explanationSr: optionalString(raw, 'explanationSr', operationId, 'ReleasedReportProjection'),
   };
 }
 
@@ -1390,6 +1485,7 @@ export function validateVerificationReport(
     withdrawalNoticeBn: optionalString(raw, 'withdrawalNoticeBn', operationId, 'VerificationReport'),
     withdrawalNoticeSr: optionalString(raw, 'withdrawalNoticeSr', operationId, 'VerificationReport'),
     downloadToken: requireNonEmptyString(raw, 'downloadToken', operationId, 'VerificationReport'),
+    fileId: optionalString(raw, 'fileId', operationId, 'VerificationReport'),
   };
 }
 
@@ -1421,10 +1517,24 @@ export function validateAuthorizedReportDownload(
   if (typeof raw.contentText !== 'string') {
     throwUnexpectedResponse(operationId, 'AuthorizedReportDownload is missing contentText.');
   }
+  const downloadUrlRaw = optionalString(raw, 'downloadUrl', operationId, 'AuthorizedReportDownload');
+  let downloadUrl: string | undefined;
+  if (downloadUrlRaw && downloadUrlRaw.trim()) {
+    if (!isSafeDocumentPreviewUrl(downloadUrlRaw)) {
+      throwUnexpectedResponse(
+        operationId,
+        'AuthorizedReportDownload downloadUrl must use an authorized https: or blob: scheme.'
+      );
+    }
+    downloadUrl = downloadUrlRaw.trim();
+  }
   return {
     report,
     grantExpiresAt,
     contentText: raw.contentText,
+    ...(downloadUrl ? { downloadUrl } : {}),
+    mimeType: optionalString(raw, 'mimeType', operationId, 'AuthorizedReportDownload'),
+    fileName: optionalString(raw, 'fileName', operationId, 'AuthorizedReportDownload'),
   };
 }
 
@@ -1436,6 +1546,8 @@ const VALID_REFERENCE_SET_KINDS = new Set<ReferenceSetKind>([
   'trades',
   'serbiaCities',
   'documentSlots',
+  'paymentChannels',
+  'paymentMethods',
 ]);
 
 export function validateReferenceSetResponse(
@@ -1884,6 +1996,19 @@ function validateEvidenceRequestItem(
     ),
     respondedAt: optionalIsoTimestamp(raw, 'respondedAt', operationId, 'EvidenceRequestItem'),
   };
+}
+
+/** A70: Validates structured evidence/action requests returned by GET /cases/:applicationId/requests. */
+export function validateCaseRequestsList(
+  raw: unknown,
+  operationId: string,
+  expectedApplicationId: string
+): EvidenceRequestItem[] {
+  const list = isPlainObject(raw) && Array.isArray(raw.items) ? raw.items : raw;
+  if (!Array.isArray(list)) {
+    throwUnexpectedResponse(operationId, 'A70 case requests payload must be an array or { items: [] }.');
+  }
+  return list.map((item) => validateEvidenceRequestItem(item, operationId, expectedApplicationId));
 }
 
 export function validateCitizenApplication(
