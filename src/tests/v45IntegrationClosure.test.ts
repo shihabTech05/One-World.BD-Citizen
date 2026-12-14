@@ -173,6 +173,7 @@ test('V4.5 Batch D: Company roster remote mutations fail closed (UNAVAILABLE) wi
   });
 
   try {
+    // OW13-A04 strictly requires authoritative company expectedVersion before network dispatch
     await assert.rejects(
       () =>
         citizenApi.addCompanyRosterCitizen(
@@ -191,7 +192,7 @@ test('V4.5 Batch D: Company roster remote mutations fail closed (UNAVAILABLE) wi
           UUID_KEY,
           { baseUrlOverride: PROD_BASE_URL }
         ),
-      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNAVAILABLE'
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
     );
 
     await assert.rejects(
@@ -250,7 +251,7 @@ test('V4.5 Batch E: A18 sends exact clientRef + requestKey without duplicate cli
     assert.equal(capturedBodies.length, 1);
     const body = capturedBodies[0];
     assert.equal(body.clientRef, 'CLM-2026-9910');
-    assert.equal(body.passportNumber, 'E07219482');
+    assert.equal('passportNumber' in body, false, 'A18 must send strictly { clientRef, requestKey }');
     assert.equal(body.requestKey, UUID_KEY);
     assert.equal('clientReference' in body, false, 'Duplicate clientReference alias must be removed');
 
@@ -474,7 +475,7 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     assert.equal(calls[0].body?.expectedVersion, sample.revision);
     assert.equal(calls[0].body?.requestKey, UUID_KEY);
 
-    // Reconciled Citizen reopened correction resubmission: A02 PATCH /draft -> A07 GET /preview -> A08 POST /finalize
+    // Reconciled Citizen reopened correction resubmission: A02 PATCH /draft (FM05) -> A07 GET /preview -> A08 POST /finalize
     const corrApp = await citizenApi.resubmitReopenedCorrection(
       'tok-v45-evd',
       sample.applicationId,
@@ -482,7 +483,7 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
       sample.revision,
       'Corrected employer contract reference.',
       UUID_KEY,
-      { baseUrlOverride: PROD_BASE_URL }
+      { baseUrlOverride: PROD_BASE_URL, formIds: ['FM05'] }
     );
     assert.equal(corrApp.status, 'BD_OFFICE_INTAKE');
     const reopenedCalls = calls.slice(1);
@@ -490,12 +491,14 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     assert.equal(reopenedCalls[0].method, 'PATCH');
     assert.ok(reopenedCalls[0].url.endsWith(`/cases/${sample.applicationId}/draft`));
     assert.equal(reopenedCalls[0].body?.expectedVersion, 5);
+    assert.equal(reopenedCalls[0].body?.formId, 'FM05');
     assert.equal(reopenedCalls[1].method, 'GET');
     assert.ok(reopenedCalls[1].url.endsWith(`/cases/${sample.applicationId}/preview`));
     assert.equal(reopenedCalls[2].method, 'POST');
     assert.ok(reopenedCalls[2].url.endsWith(`/cases/${sample.applicationId}/finalize`));
     assert.equal(reopenedCalls[2].body?.expectedVersion, 6);
     assert.equal(reopenedCalls[2].body?.requestKey, UUID_KEY);
+    assert.equal(reopenedCalls[2].body?.correctionNote, 'Corrected employer contract reference.');
     assert.equal(
       calls.some((c) => c.url.includes('/admin/corrections/')),
       false,

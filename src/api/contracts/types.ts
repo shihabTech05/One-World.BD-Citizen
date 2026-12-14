@@ -176,13 +176,48 @@ export interface AuthClaimRecoveryRequest {
 
 export interface AuthClaimRecoveryResponse {
   readonly accepted: boolean;
-  readonly cooldownSeconds: number;
+  readonly cooldownSeconds?: number;
 }
 
+/**
+ * Fallback constants used ONLY in local dev-sandbox when live GET /help NOTICE items are not queried.
+ * Remote production flows MUST resolve authoritative published versions from GET /help NOTICE items.
+ */
 export const CONSENT_NOTICE_VERSION = 'v1.0-2026';
 export const AUTHORITY_NOTICE_VERSION = 'v1.0-2026';
 
-export type DraftFormSectionId = 'FM02' | 'FM03' | 'FM04' | 'FM05' | 'FM07';
+export interface PublishedNoticeDescriptor {
+  readonly contentId: string;
+  readonly title: string;
+  readonly category: string;
+  readonly status: string;
+  readonly locale: string;
+  readonly version: number | string;
+  readonly revision?: number;
+  readonly versionToken: string;
+  readonly publishedAt?: string;
+}
+
+export interface ClaimActivationResult {
+  readonly accountView?: HostedAccountPreferences;
+  readonly session?: AuthSession;
+  readonly claimedApplicationId?: string;
+  readonly refreshedFromManagedSession?: boolean;
+}
+
+export interface EvidenceRequestResponseView {
+  readonly requestId: string;
+  readonly applicationId: string;
+  readonly status: EvidenceRequestStatus;
+  readonly version: number;
+  readonly respondedAt?: string;
+  readonly applicantResponseNote?: string;
+  readonly updatedCase?: CitizenApplication;
+}
+
+export type DraftFormSectionId = 'FM02' | 'FM03' | 'FM04' | 'FM05';
+
+export type ContactRoutePreference = 'EMAIL' | 'SMS' | 'PHONE' | 'BOTH';
 
 export interface CompanyRosterCitizen {
   readonly citizenId: string;
@@ -203,6 +238,50 @@ export interface CompanyRosterCitizen {
   readonly revision?: number;
   readonly authorityConfirmed?: boolean;
   readonly authorityNoticeVersion?: string;
+  readonly clientRef?: string;
+  readonly status?: string;
+}
+
+export interface CompanyCitizensListQuery {
+  readonly search?: string;
+  readonly status?: string;
+  readonly sort?: string;
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly locale?: LanguageCode;
+}
+
+export interface CompanyCitizenPage {
+  readonly items: readonly CompanyRosterCitizen[];
+  readonly total?: number;
+  readonly nextCursor?: string;
+}
+
+export interface CompanyCaseRow {
+  readonly applicationId: string;
+  readonly applicationCode: string;
+  readonly status: ApplicationStatus;
+  readonly paymentStatus?: PaymentStatus;
+  readonly revision: number;
+  readonly updatedAt: string;
+  readonly createdAt?: string;
+  readonly isLocked?: boolean;
+}
+
+export interface CompanyCasePage {
+  readonly items: readonly CompanyCaseRow[];
+  readonly total?: number;
+  readonly nextCursor?: string;
+}
+
+export interface CompanyCitizenDetailResponse {
+  readonly citizen: CompanyRosterCitizen;
+  readonly cases: CompanyCasePage;
+}
+
+export interface CompanyCitizenCreateResponse {
+  readonly citizen: CompanyRosterCitizen;
+  readonly case?: CitizenApplication;
 }
 
 export interface CompanyRosterCitizenCreatePayload {
@@ -231,6 +310,8 @@ export interface CompanyRosterCitizenUpdatePayload {
 export interface EvidenceResponseOptions {
   readonly baseUrlOverride?: string;
   readonly replacementSlotDocuments?: readonly string[];
+  readonly expectedVersion?: number;
+  readonly fields?: Readonly<Record<string, unknown>>;
 }
 
 export interface FM02PersonalInfo {

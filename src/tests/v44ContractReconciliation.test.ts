@@ -112,8 +112,8 @@ test('V5.3 Registry Invariants: 36/36 operations reconciled (32 standalone + 4 c
   assert.equal(getOperationContract('NOTIF_MARK_READ').authoritativePath, '/me/notices/:notificationId/read');
   assert.equal(getOperationContract('NOTIF_MARK_ALL_READ').authoritativePath, '/me/notices/:notificationId/read');
   assert.equal(getOperationContract('PROFILE_UPDATE').authoritativePath, '/me/preferences');
-  assert.equal(getOperationContract('COMPANY_LIST_ROSTER').authoritativePath, '/company/roster');
-  assert.equal(getOperationContract('COMPANY_ADD_ROSTER_CITIZEN').authoritativePath, '/company/roster');
+  assert.equal(getOperationContract('COMPANY_LIST_ROSTER').authoritativePath, '/company/citizens');
+  assert.equal(getOperationContract('COMPANY_ADD_ROSTER_CITIZEN').authoritativePath, '/company/citizens');
 });
 
 test('V5.3 Work-Package & Acceptance Matrix Honesty: 29/30 applicable WPs PASS (96.67%), 1 PARTIAL (P02-C09), zero fake hosted PASS', () => {
@@ -140,9 +140,9 @@ test('V5.3 Work-Package & Acceptance Matrix Honesty: 29/30 applicable WPs PASS (
   }
 
   const cit01 = B01_ACCEPTANCE_MATRIX.find((row) => row.requirementId === 'CIT-01');
-  assert.ok(cit01 && cit01.verifiedEvidence.includes('30/36'));
+  assert.ok(cit01 && cit01.verifiedEvidence.includes('32/36'));
   const citD08 = CIT_D_DEFECT_REGISTER.find((row) => row.defectId === 'CIT-D08');
-  assert.ok(citD08 && citD08.resolutionSummary.includes('30 proven'));
+  assert.ok(citD08 && citD08.resolutionSummary.includes('32 proven'));
 });
 
 test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): exact wire routes, methods, and validators', async () => {
@@ -190,13 +190,15 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
     assert.equal(calls[0].body?.requestKey, UUID_REQUEST_KEY);
     assert.equal(calls[0].headers.get('x-owbd-context'), 'INDIVIDUAL');
 
-    // A02 PATCH /cases/:applicationId/draft
+    // A02 PATCH /cases/:applicationId/draft (canonical FM02 section)
     await citizenApi.saveDraft('tok-ind-v44', sampleApp.applicationId, sampleApp.formData, 3, {
       baseUrlOverride: PROD_BASE_URL,
+      formId: 'FM02',
     });
     assert.equal(calls[1].method, 'PATCH');
     assert.equal(calls[1].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/draft`);
     assert.equal(calls[1].body?.expectedVersion, 3);
+    assert.equal(calls[1].body?.formId, 'FM02');
 
     // A03 POST /cases/:applicationId/cancel
     await citizenApi.cancelDraft('tok-ind-v44', sampleApp.applicationId, 3, UUID_REQUEST_KEY, {
@@ -393,7 +395,7 @@ test('V4.4 Released Report (A80 -> A50 -> A71), Public A62 Payment Catalogs, and
     if (url.endsWith('/cases')) {
       return makeJsonResponse([sampleApp]);
     }
-    if (url.endsWith('/company/roster')) {
+    if (url.includes('/company/citizens')) {
       return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not published' } }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },

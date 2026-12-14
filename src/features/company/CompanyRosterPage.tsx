@@ -38,6 +38,7 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
+import { resolvePublishedNoticeVersion } from '../../api/contracts/canonicalFieldMapper';
 import {
   AUTHORITY_NOTICE_VERSION,
   type CompanyRosterCitizen,
@@ -127,15 +128,38 @@ export function CompanyRosterPage() {
     setDialogOpen(true);
   };
 
+  const [detailCasesCursor, setDetailCasesCursor] = useState<string | undefined>(undefined);
+
+  const publishedNoticesQuery = useQuery({
+    queryKey: ['published-notices', language],
+    queryFn: ({ signal }) => citizenApi.getPublishedNotices(signal, language),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const resolvedAuthorityNoticeVersion =
+    resolvePublishedNoticeVersion(publishedNoticesQuery.data ?? [], 'AUTHORITY')?.versionToken ??
+    (appConfig.useDevSandbox ? AUTHORITY_NOTICE_VERSION : '');
+
   const rosterQuery = useQuery({
-    queryKey: citizenQueryKeys.companyRoster(queryScope),
-    queryFn: ({ signal }) => citizenApi.listCompanyRoster(accessToken, signal),
+    queryKey: [...citizenQueryKeys.companyRoster(queryScope), language],
+    queryFn: ({ signal }) =>
+      citizenApi.listCompanyRoster(accessToken, signal, { locale: language }),
     enabled: Boolean(accessToken),
   });
 
   const detailQuery = useQuery({
-    queryKey: [...citizenQueryKeys.companyRoster(queryScope), 'detail', detailCitizenId],
-    queryFn: ({ signal }) => citizenApi.getCompanyRosterCitizenDetail(accessToken, detailCitizenId!, signal),
+    queryKey: [
+      ...citizenQueryKeys.companyRoster(queryScope),
+      'detail',
+      detailCitizenId,
+      detailCasesCursor ?? 'first',
+      language,
+    ],
+    queryFn: ({ signal }) =>
+      citizenApi.getCompanyRosterCitizenDetailWithCases(accessToken, detailCitizenId!, signal, {
+        locale: language,
+        casesCursor: detailCasesCursor,
+      }),
     enabled: Boolean(accessToken && detailCitizenId),
   });
 
@@ -146,8 +170,9 @@ export function CompanyRosterPage() {
   });
 
   const addMutation = useMutation({
-    mutationFn: () =>
-      citizenApi.addCompanyRosterCitizen(
+    mutationFn: () => {
+      const authoritativeRevision = rosterQuery.data?.[0]?.revision;
+      return citizenApi.addCompanyRosterCitizen(
         accessToken,
         {
           fullNameEn,
@@ -158,11 +183,16 @@ export function CompanyRosterPage() {
           email,
           tradeCategory,
           authorityConfirmed: true,
-          authorityNoticeVersion: AUTHORITY_NOTICE_VERSION,
-          expectedVersion: 1,
+          authorityNoticeVersion: resolvedAuthorityNoticeVersion,
+          ...(authoritativeRevision !== undefined
+            ? { expectedVersion: authoritativeRevision }
+            : appConfig.useDevSandbox
+              ? { expectedVersion: 1 }
+              : {}),
         },
         createIdempotencyKey('roster')
-      ),
+      );
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
@@ -592,7 +622,15 @@ export function CompanyRosterPage() {
         </Box>
       </Dialog>
 
-      <Dialog open={Boolean(detailCitizenId)} onClose={() => setDetailCitizenId(null)} maxWidth="sm" fullWidth>
+      <Dialog
+        open={Boolean(detailCitizenId)}
+        onClose={() => {
+          setDetailCitizenId(null);
+          setDetailCasesCursor(undefined);
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
         <DialogTitle>{dict.company.detailDialogTitle}</DialogTitle>
         <DialogContent dividers sx={{ p: { xs: 2.5, sm: 3 } }}>
           {detailQuery.isLoading ? (
@@ -609,9 +647,13 @@ export function CompanyRosterPage() {
               )}
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                  {selectDisplayName(language, detailQuery.data.fullNameEn, detailQuery.data.fullNameBn)}
+                  {selectDisplayName(
+                    language,
+                    detailQuery.data.citizen.fullNameEn,
+                    detailQuery.data.citizen.fullNameBn
+                  )}
                 </Typography>
-                <StatusChip status={detailQuery.data.claimStatus} />
+                <StatusChip status={detailQuery.data.citizen.claimStatus} />
               </Stack>
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -619,7 +661,7 @@ export function CompanyRosterPage() {
                     {dict.company.detailPassportLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
-                    {detailQuery.data.passportMasked ?? detailQuery.data.passportNumber}
+                    {detailQuery.data.citizen.passportMasked || detailQuery.data.citizen.passportNumber || '—'}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -627,7 +669,7 @@ export function CompanyRosterPage() {
                     {dict.company.detailNidLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
-                    {detailQuery.data.nidMasked ?? detailQuery.data.nidNumber}
+                    {detailQuery.data.citizen.nidMasked || detailQuery.data.citizen.nidNumber || '—'}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -635,7 +677,7 @@ export function CompanyRosterPage() {
                     {dict.company.detailPhoneLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                    {detailQuery.data.phone}
+                    {detailQuery.data.citizen.phone || '—'}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -643,7 +685,7 @@ export function CompanyRosterPage() {
                     {dict.auth.emailLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                    {detailQuery.data.email}
+                    {detailQuery.data.citizen.email || '—'}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -652,14 +694,14 @@ export function CompanyRosterPage() {
                   </Typography>
                   <Typography variant="body1" sx={{ fontWeight: 600 }}>
                     {(() => {
-                      const found = trades.find((t) => t.code === detailQuery.data.tradeCategory);
+                      const found = trades.find((t) => t.code === detailQuery.data!.citizen.tradeCategory);
                       return found
                         ? selectLocalizedText(language, {
                             en: found.labelEn,
                             bn: found.labelBn,
                             sr: found.labelSr,
                           })
-                        : detailQuery.data.tradeCategory;
+                        : detailQuery.data!.citizen.tradeCategory || '—';
                     })()}
                   </Typography>
                 </Grid>
@@ -668,7 +710,7 @@ export function CompanyRosterPage() {
                     {dict.company.detailClaimCodeLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
-                    {detailQuery.data.claimCode ?? '—'}
+                    {detailQuery.data.citizen.claimCode ?? '—'}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -676,25 +718,80 @@ export function CompanyRosterPage() {
                     {dict.company.appsCol}
                   </Typography>
                   <Typography variant="body1" className="tabular-nums" sx={{ fontWeight: 600 }}>
-                    {toLocaleDigits(detailQuery.data.activeApplicationCount, language)}
+                    {toLocaleDigits(detailQuery.data.citizen.activeApplicationCount, language)}
                   </Typography>
                 </Grid>
-                {detailQuery.data.authorityNoticeVersion && (
+                {detailQuery.data.citizen.authorityNoticeVersion && (
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" color="text.secondary">
                       {dict.company.authorityNoticeVersionLabel}
                     </Typography>
                     <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                      {detailQuery.data.authorityNoticeVersion}
+                      {detailQuery.data.citizen.authorityNoticeVersion}
                     </Typography>
                   </Grid>
                 )}
               </Grid>
+              {detailQuery.data.cases.items.length > 0 && (
+                <Stack spacing={1} sx={{ pt: 1 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    {dict.company.appsCol} ({toLocaleDigits(detailQuery.data.cases.total ?? detailQuery.data.cases.items.length, language)})
+                  </Typography>
+                  {detailQuery.data.cases.items.map((caseRow) => (
+                    <Stack
+                      key={caseRow.applicationId}
+                      direction="row"
+                      spacing={1}
+                      sx={{
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        p: 1.25,
+                        borderRadius: 1.5,
+                        border: '1px solid',
+                        borderColor: 'divider',
+                      }}
+                    >
+                      <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
+                        {caseRow.applicationCode}
+                      </Typography>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                        <StatusChip status={caseRow.status} />
+                        <Button
+                          size="small"
+                          variant="text"
+                          onClick={() => {
+                            setDetailCitizenId(null);
+                            setDetailCasesCursor(undefined);
+                            navigate(`/portal/applications/${caseRow.applicationId}`);
+                          }}
+                        >
+                          {dict.common.view}
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  ))}
+                  {detailQuery.data.cases.nextCursor && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => setDetailCasesCursor(detailQuery.data!.cases.nextCursor)}
+                    >
+                      {dict.common.next}
+                    </Button>
+                  )}
+                </Stack>
+              )}
             </Stack>
           ) : null}
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button variant="outlined" onClick={() => setDetailCitizenId(null)}>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setDetailCitizenId(null);
+              setDetailCasesCursor(undefined);
+            }}
+          >
             {dict.common.close}
           </Button>
           {detailQuery.data && (
@@ -702,8 +799,9 @@ export function CompanyRosterPage() {
               variant="contained"
               startIcon={<AddCircleOutlineIcon />}
               onClick={() => {
-                const targetId = detailQuery.data!.citizenId;
+                const targetId = detailQuery.data!.citizen.citizenId;
                 setDetailCitizenId(null);
+                setDetailCasesCursor(undefined);
                 navigate(`/portal/applications/new?citizenId=${encodeURIComponent(targetId)}`);
               }}
             >

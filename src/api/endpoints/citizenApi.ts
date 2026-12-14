@@ -17,6 +17,18 @@ import {
 import { managedAuthClient } from '../client/managedAuthClient';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
 import {
+  CANONICAL_DRAFT_FORM_SECTIONS,
+  buildCanonicalA02DraftBody,
+  buildDraftFormDataFromRosterPayload,
+  clearStableDraftRequestKey,
+  getOrCreateStableDraftRequestKey,
+  isCanonicalDraftSectionId,
+  normalizeCaseViewToApplicationInput,
+  resolvePublishedNoticeVersion,
+  serializeCanonicalFM08Fields,
+} from '../contracts/canonicalFieldMapper';
+import {
+  extractPublishedNoticeDescriptors,
   isApprovedBinaryTransferUrl,
   validateAuthClaimRecoveryResponse,
   validateAuthRecoveryConfirmResponse,
@@ -30,12 +42,16 @@ import {
   validateAuthorizedReportDownload,
   validateCaseRequestsList,
   validateCitizenApplication,
+  validateClaimActivationAccountView,
   validateClaimActivationResponse,
-  validateCompanyRosterCitizen,
-  validateCompanyRosterList,
+  validateCompanyCitizenCreateResponse,
+  validateCompanyCitizenDetailResponse,
+  validateCompanyCitizenPage,
   validateDashboardSummary,
+  validateEvidenceRequestResponseView,
   validateFileGrantDescriptor,
   validateHostedApplicationPage,
+  validateHostedHelpResponse,
   validateHostedNoticePage,
   validateNoticeReadConfirmation,
   validatePaymentOrder,
@@ -70,15 +86,22 @@ import {
   type AuthorizedDocumentPreview,
   type AuthorizedReportDownload,
   type CitizenApplication,
+  type ClaimActivationResult,
+  type CompanyCitizenCreateResponse,
+  type CompanyCitizenDetailResponse,
+  type CompanyCitizenPage,
+  type CompanyCitizensListQuery,
   type CompanyRosterCitizen,
   type CompanyRosterCitizenCreatePayload,
   type CompanyRosterCitizenUpdatePayload,
+  type ContactRoutePreference,
   type DashboardSummary,
   type DocumentSlotCode,
   type DocumentSlotDefinition,
   type DocumentUploadPayload,
   type DraftFormSectionId,
   type EvidenceRequestItem,
+  type EvidenceRequestResponseView,
   type EvidenceResponseOptions,
   type FileGrantDescriptor,
   type LanguageCode,
@@ -86,6 +109,7 @@ import {
   type PaymentOrder,
   type PaymentOrderCreateOptions,
   type PaymentOrderStatusSnapshot,
+  type PublishedNoticeDescriptor,
   type PublishedWellbeingArticle,
   type ReferenceDataset,
   type ReferenceGeoDistrict,
@@ -566,6 +590,58 @@ export const citizenApi = {
     });
   },
 
+  /**
+   * Resolves live published legal NOTICE descriptors (consent & company authority versions)
+   * directly from GET /help?locale=EN|BN so finalize (A08) and company onboarding (OW13-A04)
+   * never assume hardcoded notice versions remotely.
+   */
+  async getPublishedNotices(
+    signal?: AbortSignal,
+    locale?: LanguageCode,
+    options?: { baseUrlOverride?: string }
+  ): Promise<readonly PublishedNoticeDescriptor[]> {
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return [
+        {
+          contentId: 'sandbox-consent-notice',
+          title: 'Application consent declaration',
+          category: 'NOTICE',
+          status: 'PUBLISHED',
+          locale: locale === 'bn' ? 'BN' : 'EN',
+          version: CONSENT_NOTICE_VERSION,
+          versionToken: CONSENT_NOTICE_VERSION,
+        },
+        {
+          contentId: 'sandbox-authority-notice',
+          title: 'Citizen representation authority acknowledgement',
+          category: 'NOTICE',
+          status: 'PUBLISHED',
+          locale: locale === 'bn' ? 'BN' : 'EN',
+          version: AUTHORITY_NOTICE_VERSION,
+          versionToken: AUTHORITY_NOTICE_VERSION,
+        },
+      ];
+    }
+    const helpPage = await executeRemoteHttpRequest({
+      contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
+      baseUrlOverride: options?.baseUrlOverride,
+      query: { locale: locale === 'bn' ? 'BN' : 'EN' },
+      signal,
+      responseValidator: validateHostedHelpResponse,
+    });
+    return extractPublishedNoticeDescriptors(helpPage.items);
+  },
+
+  async resolvePublishedNoticeVersion(
+    kind: 'CONSENT' | 'AUTHORITY',
+    signal?: AbortSignal,
+    locale?: LanguageCode,
+    options?: { baseUrlOverride?: string }
+  ): Promise<PublishedNoticeDescriptor | null> {
+    const notices = await citizenApi.getPublishedNotices(signal, locale, options);
+    return resolvePublishedNoticeVersion(notices, kind);
+  },
+
   async login(payload: AuthLoginPayload): Promise<AuthSession> {
     const identifier = (payload.identifier || payload.email || '').trim();
     if (SANDBOX_ENABLED) {
@@ -831,12 +907,11 @@ export const citizenApi = {
     },
     idempotencyKey: string,
     options?: { baseUrlOverride?: string; accessToken?: string | null }
-  ): Promise<{ session: AuthSession; claimedApplicationId?: string }> {
+  ): Promise<ClaimActivationResult> {
     const operationId = CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE.operationId;
-    const activationToken = (payload.token ?? payload.claimCode ?? '').trim().toUpperCase();
 
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
-      const claimCode = activationToken;
+      const claimCode = (payload.token ?? payload.claimCode ?? '').trim().toUpperCase();
       const passportNumber = (payload.passportNumber ?? '').trim().toUpperCase();
       const email = (payload.email ?? '').trim().toLowerCase();
       const otpCode = (payload.otpCode ?? '').trim();
@@ -886,10 +961,13 @@ export const citizenApi = {
       return result;
     }
 
-    if (!activationToken || !isValidClaimOrClientReference(activationToken)) {
+    // Remote A19 exact contract: preserve exact opaque token bytes (NEVER uppercase or apply CLM- regex).
+    // Do NOT substitute unverified claimCode when token is missing.
+    const opaqueToken = typeof payload.token === 'string' ? payload.token.trim() : '';
+    if (!opaqueToken || opaqueToken.length > 4096 || /\s/.test(opaqueToken)) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
-        message: 'Provide a valid claim activation token.',
+        message: 'Provide a valid opaque activation token.',
         operationId,
         statusCode: 400,
         fieldErrors: { token: 'validation.required' },
@@ -905,17 +983,72 @@ export const citizenApi = {
       });
     }
 
-    const result = await executeRemoteHttpRequest({
+    const parsed = await executeRemoteHttpRequest<ClaimActivationResult>({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken: bearerToken,
       accountContext: 'INDIVIDUAL',
-      body: { token: activationToken },
+      body: { token: opaqueToken },
       idempotencyKey,
-      responseValidator: validateClaimActivationResponse,
+      responseValidator: (raw, opId): ClaimActivationResult => {
+        // Canonical A19 response is AccountView (accountId, revision, status: 'ACTIVE', preferredLanguage, allowedActions).
+        if (
+          typeof raw === 'object' &&
+          raw !== null &&
+          !Array.isArray(raw) &&
+          'accountId' in raw &&
+          !('session' in raw)
+        ) {
+          const accountView = validateClaimActivationAccountView(raw, opId);
+          return { accountView };
+        }
+        // Backward-compatible legacy { session } response shape
+        const legacy = validateClaimActivationResponse(raw, opId);
+        return {
+          session: legacy.session,
+          ...(legacy.claimedApplicationId ? { claimedApplicationId: legacy.claimedApplicationId } : {}),
+        };
+      },
     });
-    registerSessionAccountContext(result.session);
-    return result;
+
+    if (parsed.session) {
+      registerSessionAccountContext(parsed.session);
+      return parsed;
+    }
+
+    // A19 returns AccountView (never mints a new auth session): refresh authorized workspace projection
+    // using the existing managed bearer session when available.
+    if (parsed.accountView) {
+      let refreshedSession: AuthSession | undefined;
+      if (appConfig.managedAuthReady) {
+        try {
+          const refreshed = await citizenApi.getSession(bearerToken);
+          if (refreshed) {
+            refreshedSession = {
+              ...refreshed,
+              user: {
+                ...refreshed.user,
+                accountActivated: true,
+                accountStatus: 'ACTIVE',
+                accessScope: 'ACTIVATED',
+                allowedActions: parsed.accountView.allowedActions,
+              },
+            };
+            registerSessionAccountContext(refreshedSession);
+          }
+        } catch {
+          // Preserve verified AccountView even if secondary managed refresh is unavailable in isolated tests
+        }
+      }
+      return {
+        accountView: parsed.accountView,
+        ...(refreshedSession
+          ? { session: refreshedSession, refreshedFromManagedSession: true }
+          : {}),
+      };
+    }
+
+    return parsed;
   },
 
   async recoverClaimActivation(
@@ -1022,35 +1155,74 @@ export const citizenApi = {
     );
   },
 
-  async listCompanyRoster(
+  /** OW13-A05: Authoritative cursor-paginated company citizens list (GET /company/citizens). */
+  async listCompanyRosterPage(
     accessToken: string | null,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
-  ): Promise<CompanyRosterCitizen[]> {
+    options?: CompanyCitizensListQuery & { baseUrlOverride?: string }
+  ): Promise<CompanyCitizenPage> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
-      return runSandboxOperation(
+      let items = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
         () => devSandboxServer.listCompanyRoster(accessToken),
         signal
       );
+      if (options?.search?.trim()) {
+        const needle = options.search.trim().toLowerCase();
+        items = items.filter((c) =>
+          `${c.fullNameEn} ${c.fullNameBn} ${c.passportNumber} ${c.nidNumber} ${c.claimCode ?? ''}`
+            .toLowerCase()
+            .includes(needle)
+        );
+      }
+      if (options?.status && options.status !== 'ALL') {
+        items = items.filter((c) => c.claimStatus === options.status || c.status === options.status);
+      }
+      return { items, total: items.length };
     }
-    return executeRemoteHttpRequest<CompanyRosterCitizen[]>({
+    const query: Record<string, string | undefined> = {
+      locale: options?.locale === 'bn' ? 'BN' : 'EN',
+      ...(options?.search?.trim() ? { search: options.search.trim() } : {}),
+      ...(options?.status && options.status !== 'ALL' ? { status: options.status } : {}),
+      ...(options?.sort ? { sort: options.sort } : {}),
+      ...(options?.limit !== undefined ? { limit: String(options.limit) } : {}),
+      ...(options?.cursor ? { cursor: options.cursor } : {}),
+    };
+    return executeRemoteHttpRequest<CompanyCitizenPage>({
       contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
+      accountContext: getRegisteredSessionAccountContext(accessToken) ?? 'COMPANY',
       baseUrlOverride: options?.baseUrlOverride,
+      query,
       signal,
-      responseValidator: validateCompanyRosterList,
+      responseValidator: validateCompanyCitizenPage,
     });
   },
 
-  /** OW13-A06: Authoritative company citizen detail view (GET /company/citizens/:citizenId). */
-  async getCompanyRosterCitizenDetail(
+  async listCompanyRoster(
+    accessToken: string | null,
+    signal?: AbortSignal,
+    options?: CompanyCitizensListQuery & { baseUrlOverride?: string }
+  ): Promise<CompanyRosterCitizen[]> {
+    const page = await citizenApi.listCompanyRosterPage(accessToken, signal, options);
+    return [...page.items];
+  },
+
+  /**
+   * OW13-A06: Authoritative company citizen detail view (GET /company/citizens/:citizenId)
+   * returning { citizen: CitizenView, cases: Page<CaseRow> } with separate case pagination.
+   */
+  async getCompanyRosterCitizenDetailWithCases(
     accessToken: string | null,
     citizenId: string,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
-  ): Promise<CompanyRosterCitizen> {
+    options?: {
+      baseUrlOverride?: string;
+      casesCursor?: string;
+      casesLimit?: number;
+      locale?: LanguageCode;
+    }
+  ): Promise<CompanyCitizenDetailResponse> {
     const operationId = CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER.operationId;
     const trimmedId = citizenId.trim();
     if (!trimmedId) {
@@ -1062,11 +1234,30 @@ export const citizenApi = {
       });
     }
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
-      return runSandboxOperation(
+      const citizen = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
         () => devSandboxServer.getCompanyRosterCitizenDetail(accessToken, trimmedId),
         signal
       );
+      const apps = devSandboxServer
+        .listApplications(accessToken)
+        .filter((app) => app.citizenRosterId === trimmedId);
+      return {
+        citizen,
+        cases: {
+          items: apps.map((app) => ({
+            applicationId: app.applicationId,
+            applicationCode: app.applicationCode,
+            status: app.status,
+            paymentStatus: app.paymentStatus,
+            revision: app.revision,
+            updatedAt: app.updatedAt,
+            createdAt: app.createdAt,
+            isLocked: app.isLocked,
+          })),
+          total: apps.length,
+        },
+      };
     }
     const detailContract: ApiOperationContract = {
       ...CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
@@ -1076,29 +1267,68 @@ export const citizenApi = {
       path: '/company/citizens/:citizenId',
       authoritativePath: '/company/citizens/:citizenId',
     };
-    return executeRemoteHttpRequest<CompanyRosterCitizen>({
+    const query: Record<string, string | undefined> = {
+      locale: options?.locale === 'bn' ? 'BN' : 'EN',
+      ...(options?.casesCursor ? { casesCursor: options.casesCursor } : {}),
+      ...(options?.casesLimit !== undefined ? { casesLimit: String(options.casesLimit) } : {}),
+    };
+    return executeRemoteHttpRequest<CompanyCitizenDetailResponse>({
       contract: detailContract,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
+      accountContext: getRegisteredSessionAccountContext(accessToken) ?? 'COMPANY',
       pathParams: { citizenId: trimmedId },
+      query,
       signal,
-      responseValidator: validateCompanyRosterCitizen,
+      responseValidator: validateCompanyCitizenDetailResponse,
     });
   },
 
-  async addCompanyRosterCitizen(
+  async getCompanyRosterCitizenDetail(
+    accessToken: string | null,
+    citizenId: string,
+    signal?: AbortSignal,
+    options?: {
+      baseUrlOverride?: string;
+      casesCursor?: string;
+      casesLimit?: number;
+      locale?: LanguageCode;
+    }
+  ): Promise<CompanyRosterCitizen> {
+    const detail = await citizenApi.getCompanyRosterCitizenDetailWithCases(
+      accessToken,
+      citizenId,
+      signal,
+      options
+    );
+    return detail.citizen;
+  },
+
+  /**
+   * OW13-A04 exact contract: POST /company/citizens sends STRICTLY
+   * { expectedVersion, authorityConfirmed: true, authorityNoticeVersion, requestKey }
+   * with ZERO additional top-level personal fields, requires an explicit authoritative
+   * company revision (never defaults to 1), validates { citizen: CitizenView, case: CaseView },
+   * and transfers collected applicant details via canonical A02 PATCH /cases/{caseId}/draft
+   * (FM02–FM05) when a newly created DRAFT case is returned.
+   */
+  async createCompanyRosterCitizen(
     accessToken: string | null,
     payload: CompanyRosterCitizenCreatePayload,
     idempotencyKey: string,
-    options?: { baseUrlOverride?: string; expectedVersion?: number }
-  ): Promise<CompanyRosterCitizen> {
+    options?: {
+      baseUrlOverride?: string;
+      expectedVersion?: number;
+      transferDraftFields?: boolean;
+    }
+  ): Promise<CompanyCitizenCreateResponse> {
     const operationId = CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN.operationId;
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
-      return runSandboxOperation(
+      const citizen = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
         () => devSandboxServer.addCompanyRosterCitizen(accessToken, payload, idempotencyKey)
       );
+      return { citizen };
     }
     if (payload.authorityConfirmed !== true) {
       throw new ApiClientError({
@@ -1109,46 +1339,105 @@ export const citizenApi = {
         fieldErrors: { authorityConfirmed: 'validation.required' },
       });
     }
-    const authorityNoticeVersion = (payload.authorityNoticeVersion ?? AUTHORITY_NOTICE_VERSION).trim();
+    const authorityNoticeVersion = (payload.authorityNoticeVersion ?? '').trim();
     if (!authorityNoticeVersion) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
-        message: 'Authority notice version is required.',
+        message: 'Authoritative published authorityNoticeVersion is required.',
         operationId,
         statusCode: 400,
         fieldErrors: { authorityNoticeVersion: 'validation.required' },
       });
     }
-    const expectedRevision = options?.expectedVersion ?? payload.expectedVersion ?? 1;
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+    const expectedRevision = options?.expectedVersion ?? payload.expectedVersion;
+    if (
+      expectedRevision === undefined ||
+      !Number.isSafeInteger(expectedRevision) ||
+      expectedRevision < 1
+    ) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
-        message: 'Expected company citizen version must be an integer >= 1.',
+        message: 'Authoritative company expectedVersion (>= 1) from CompanyView is required.',
         operationId,
         statusCode: 400,
         fieldErrors: { expectedVersion: 'validation.required' },
       });
     }
-    return executeRemoteHttpRequest<CompanyRosterCitizen>({
+
+    const created = await executeRemoteHttpRequest<CompanyCitizenCreateResponse>({
       contract: CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
+      accountContext: getRegisteredSessionAccountContext(accessToken) ?? 'COMPANY',
+      // Exact OW13-A04 request body: strictly NO additional top-level personal properties.
       body: {
         authorityConfirmed: true,
         authorityNoticeVersion,
-        fullNameEn: payload.fullNameEn.trim(),
-        fullNameBn: payload.fullNameBn.trim() || payload.fullNameEn.trim(),
-        passportNumber: payload.passportNumber.trim().toUpperCase(),
-        nidNumber: payload.nidNumber.trim(),
-        phone: payload.phone.trim(),
-        email: payload.email.trim().toLowerCase(),
-        tradeCategory: payload.tradeCategory,
       },
       expectedRevision,
       idempotencyKey,
-      responseValidator: validateCompanyRosterCitizen,
+      responseValidator: (raw, opId) => validateCompanyCitizenCreateResponse(raw, opId),
     });
+
+    // Transfer collected applicant details via canonical A02 PATCH /cases/{caseId}/draft (FM02-FM05)
+    // whenever OW13-A04 returns a newly created DRAFT case and applicant fields were supplied.
+    const hasApplicantFields = Boolean(
+      payload.fullNameEn.trim() ||
+        payload.passportNumber.trim() ||
+        payload.phone.trim() ||
+        payload.email.trim() ||
+        payload.tradeCategory.trim()
+    );
+    if (
+      options?.transferDraftFields !== false &&
+      created.case &&
+      created.case.status === 'DRAFT' &&
+      hasApplicantFields
+    ) {
+      const partialDraft = buildDraftFormDataFromRosterPayload(payload);
+      const mergedFormData: ApplicationFormData = {
+        fm02: { ...created.case.formData.fm02, ...(partialDraft.fm02 ?? {}) },
+        fm03: { ...created.case.formData.fm03, ...(partialDraft.fm03 ?? {}) },
+        fm04: { ...created.case.formData.fm04, ...(partialDraft.fm04 ?? {}) },
+        fm05: { ...created.case.formData.fm05, ...(partialDraft.fm05 ?? {}) },
+        fm07: { ...created.case.formData.fm07 },
+      };
+      const updatedCase = await citizenApi.saveDraft(
+        accessToken,
+        created.case.applicationId,
+        mergedFormData,
+        created.case.revision,
+        {
+          baseUrlOverride: options?.baseUrlOverride,
+          formIds: CANONICAL_DRAFT_FORM_SECTIONS,
+        }
+      );
+      return {
+        citizen: created.citizen,
+        case: updatedCase,
+      };
+    }
+
+    return created;
+  },
+
+  async addCompanyRosterCitizen(
+    accessToken: string | null,
+    payload: CompanyRosterCitizenCreatePayload,
+    idempotencyKey: string,
+    options?: {
+      baseUrlOverride?: string;
+      expectedVersion?: number;
+      transferDraftFields?: boolean;
+    }
+  ): Promise<CompanyRosterCitizen> {
+    const result = await citizenApi.createCompanyRosterCitizen(
+      accessToken,
+      payload,
+      idempotencyKey,
+      options
+    );
+    return result.citizen;
   },
 
   async updateCompanyRosterCitizen(
@@ -1378,6 +1667,7 @@ export const citizenApi = {
       baseUrlOverride?: string;
       formId?: DraftFormSectionId;
       formIds?: readonly DraftFormSectionId[];
+      contactRoute?: ContactRoutePreference;
       idempotencyKey?: string;
     }
   ): Promise<CitizenApplication> {
@@ -1398,44 +1688,84 @@ export const citizenApi = {
       });
     }
 
-    const sectionFields: Record<DraftFormSectionId, Record<string, unknown>> = {
-      FM02: { ...formData.fm02 },
-      FM03: { ...formData.fm03 },
-      FM04: { ...formData.fm04 },
-      FM05: { ...formData.fm05 },
-      FM07: { ...formData.fm07 },
-    };
-    const targetSections: readonly DraftFormSectionId[] = options?.formId
+    const rawSections: readonly string[] = options?.formId
       ? [options.formId]
       : options?.formIds && options.formIds.length > 0
         ? options.formIds
-        : ['FM02', 'FM03', 'FM04', 'FM05', 'FM07'];
+        : CANONICAL_DRAFT_FORM_SECTIONS;
+
+    const targetSections: DraftFormSectionId[] = [];
+    for (const section of rawSections) {
+      if (!isCanonicalDraftSectionId(section)) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: `Invalid draft formId "${section}". Only canonical sections FM02, FM03, FM04, and FM05 are permitted on A02.`,
+          operationId,
+          statusCode: 400,
+          fieldErrors: { formId: 'validation.required' },
+        });
+      }
+      targetSections.push(section);
+    }
+
+    if (options?.contactRoute !== undefined && !targetSections.includes('FM03')) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'contactRoute is only allowed on FM03 draft updates.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { contactRoute: 'validation.required' },
+      });
+    }
 
     const accountContext = getRegisteredSessionAccountContext(accessToken);
     let currentRevision = expectedRevision;
     let latestApp: CitizenApplication | null = null;
 
     for (const formId of targetSections) {
+      const commandRevision = currentRevision;
       const requestKey =
         targetSections.length === 1 && options?.idempotencyKey
           ? options.idempotencyKey
-          : createIdempotencyKey(`draft-${formId}`);
-      const updated = await executeRemoteHttpRequest<CitizenApplication>({
-        contract: CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
-        baseUrlOverride: options?.baseUrlOverride,
-        accessToken,
-        accountContext,
-        pathParams: { applicationId },
-        body: {
-          formId,
-          fields: sectionFields[formId],
-        },
-        expectedRevision: currentRevision,
-        idempotencyKey: requestKey,
-        responseValidator: validateCitizenApplication,
+          : getOrCreateStableDraftRequestKey(applicationId, formId, commandRevision, () =>
+              createIdempotencyKey(`draft-${formId}`)
+            );
+      const draftBody = buildCanonicalA02DraftBody({
+        formId,
+        formData,
+        ...(formId === 'FM03' && options?.contactRoute
+          ? { contactRoute: options.contactRoute }
+          : {}),
       });
-      currentRevision = updated.revision;
-      latestApp = updated;
+      try {
+        const updated = await executeRemoteHttpRequest<CitizenApplication>({
+          contract: CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
+          baseUrlOverride: options?.baseUrlOverride,
+          accessToken,
+          accountContext,
+          pathParams: { applicationId },
+          body: draftBody,
+          expectedRevision: commandRevision,
+          idempotencyKey: requestKey,
+          responseValidator: (raw, opId) =>
+            validateCitizenApplication(
+              normalizeCaseViewToApplicationInput(raw, {
+                ownerAccountType: accountContext ?? 'INDIVIDUAL',
+                formData,
+              }),
+              opId
+            ),
+        });
+        clearStableDraftRequestKey(applicationId, formId, commandRevision);
+        currentRevision = updated.revision;
+        latestApp = updated;
+      } catch (error) {
+        // Clear pending command key on non-retryable revision conflict; preserve it on network/lost-response retry.
+        if (error instanceof ApiClientError && error.shape.code === 'CONFLICT_REVISION') {
+          clearStableDraftRequestKey(applicationId, formId, commandRevision);
+        }
+        throw error;
+      }
     }
 
     return latestApp!;
@@ -1889,6 +2219,7 @@ export const citizenApi = {
       baseUrlOverride?: string;
       consentVersion?: string;
       consentAccepted?: boolean;
+      correctionNote?: string;
     }
   ): Promise<CitizenApplication> {
     const operationId = CITIZEN_API_OPERATIONS.APP_SUBMIT.operationId;
@@ -1924,19 +2255,29 @@ export const citizenApi = {
           )
       );
     }
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+    const trimmedCorrectionNote = options?.correctionNote?.trim();
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SUBMIT,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
+      accountContext,
       pathParams: { applicationId },
       body: {
         consentVersion,
         consentAccepted: true,
+        ...(trimmedCorrectionNote ? { correctionNote: trimmedCorrectionNote } : {}),
       },
       expectedRevision,
       idempotencyKey,
-      responseValidator: validateCitizenApplication,
+      responseValidator: (raw, opId) =>
+        validateCitizenApplication(
+          normalizeCaseViewToApplicationInput(raw, {
+            ownerAccountType: accountContext ?? 'INDIVIDUAL',
+            formData,
+          }),
+          opId
+        ),
     });
   },
 
@@ -2104,7 +2445,12 @@ export const citizenApi = {
     });
   },
 
-  async respondToEvidenceRequest(
+  /**
+   * V5.4 A27 exact contract: POST /me/requests/{requestId}/response sends
+   * { expectedVersion, requestKey, fields: FieldMap<FM08> } and validates RequestView,
+   * followed by authorized A17 case readback refresh when RequestView is returned.
+   */
+  async submitEvidenceRequestResponse(
     accessToken: string | null,
     applicationId: string,
     requestId: string,
@@ -2112,7 +2458,7 @@ export const citizenApi = {
     expectedRevision: number,
     idempotencyKey: string,
     options?: EvidenceResponseOptions
-  ): Promise<CitizenApplication> {
+  ): Promise<EvidenceRequestResponseView> {
     const operationId = CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE.operationId;
     if (responseNote.trim().length < 3) {
       throw new ApiClientError({
@@ -2123,7 +2469,8 @@ export const citizenApi = {
         fieldErrors: { responseNote: 'validation.requiredMin3' },
       });
     }
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+    const requestVersion = options?.expectedVersion ?? expectedRevision;
+    if (!Number.isSafeInteger(requestVersion) || requestVersion < 1) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
         message: 'Evidence request version is required before submitting a response.',
@@ -2133,7 +2480,7 @@ export const citizenApi = {
       });
     }
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
-      return runSandboxOperation(
+      const updatedApp = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
         () =>
           devSandboxServer.respondToEvidenceRequest(
@@ -2141,28 +2488,106 @@ export const citizenApi = {
             applicationId,
             requestId,
             responseNote,
-            expectedRevision,
+            requestVersion,
             idempotencyKey
           )
       );
+      const matched = updatedApp.evidenceRequests.find((r) => r.requestId === requestId);
+      return {
+        requestId,
+        applicationId: updatedApp.applicationId,
+        status: matched?.status ?? 'SUBMITTED',
+        version: matched?.version ?? matched?.revision ?? updatedApp.revision,
+        respondedAt: matched?.respondedAt,
+        applicantResponseNote: matched?.applicantResponseNote ?? responseNote.trim(),
+        updatedCase: updatedApp,
+      };
     }
-    const fields: Record<string, unknown> = {
-      applicantResponseNote: responseNote.trim(),
-      ...(options?.replacementSlotDocuments && options.replacementSlotDocuments.length > 0
-        ? { replacementSlotDocuments: [...options.replacementSlotDocuments] }
-        : {}),
-    };
-    return executeRemoteHttpRequest<CitizenApplication>({
+
+    const fields = serializeCanonicalFM08Fields({
+      responseNote,
+      replacementSlotDocuments: options?.replacementSlotDocuments,
+      extraFields: options?.fields,
+    });
+
+    const parsed = await executeRemoteHttpRequest<
+      | { kind: 'REQUEST_VIEW'; view: EvidenceRequestResponseView }
+      | { kind: 'FULL_APP'; app: CitizenApplication }
+    >({
       contract: CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { requestId },
       body: { fields },
+      expectedRevision: requestVersion,
+      idempotencyKey,
+      responseValidator: (raw, opId) => {
+        // Canonical A27 returns RequestView (requestId + status + version/revision, without full formData).
+        if (
+          typeof raw === 'object' &&
+          raw !== null &&
+          !Array.isArray(raw) &&
+          'requestId' in raw &&
+          !('formData' in raw)
+        ) {
+          return {
+            kind: 'REQUEST_VIEW' as const,
+            view: validateEvidenceRequestResponseView(raw, opId, requestId),
+          };
+        }
+        return {
+          kind: 'FULL_APP' as const,
+          app: validateCitizenApplication(raw, opId),
+        };
+      },
+    });
+
+    if (parsed.kind === 'FULL_APP') {
+      const matched = parsed.app.evidenceRequests.find((r) => r.requestId === requestId);
+      return {
+        requestId,
+        applicationId: parsed.app.applicationId,
+        status: matched?.status ?? 'SUBMITTED',
+        version: matched?.version ?? matched?.revision ?? parsed.app.revision,
+        respondedAt: matched?.respondedAt,
+        applicantResponseNote: matched?.applicantResponseNote ?? responseNote.trim(),
+        updatedCase: parsed.app,
+      };
+    }
+
+    // Refresh authoritative case projection via A17 GET /cases/{applicationId} after RequestView confirmation.
+    const refreshedCase = await citizenApi.getApplicationDetail(
+      accessToken,
+      parsed.view.applicationId || applicationId,
+      undefined,
+      { baseUrlOverride: options?.baseUrlOverride }
+    );
+    return {
+      ...parsed.view,
+      updatedCase: refreshedCase,
+    };
+  },
+
+  async respondToEvidenceRequest(
+    accessToken: string | null,
+    applicationId: string,
+    requestId: string,
+    responseNote: string,
+    expectedRevision: number,
+    idempotencyKey: string,
+    options?: EvidenceResponseOptions
+  ): Promise<CitizenApplication> {
+    const result = await citizenApi.submitEvidenceRequestResponse(
+      accessToken,
+      applicationId,
+      requestId,
+      responseNote,
       expectedRevision,
       idempotencyKey,
-      responseValidator: validateCitizenApplication,
-    });
+      options
+    );
+    return result.updatedCase!;
   },
 
   async resubmitReopenedCorrection(
@@ -2213,9 +2638,14 @@ export const citizenApi = {
           )
       );
     }
-    // Citizen reopened-correction resubmission executes strictly through shared Citizen endpoints:
-    // A02 PATCH /cases/:applicationId/draft (per section) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
-    // (never invoking Admin-only A56/A57 routes).
+    // Citizen reopened-correction resubmission executes strictly through canonical Citizen endpoints:
+    // A02 PATCH /cases/:applicationId/draft (FM02-FM05 only, never FM07) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
+    // Never invokes Admin-only A56/A57 routes and preserves correctionNote rather than silently dropping it.
+    const editableSections =
+      options?.formIds && options.formIds.length > 0
+        ? options.formIds
+        : CANONICAL_DRAFT_FORM_SECTIONS;
+
     await citizenApi.saveDraft(
       accessToken,
       applicationId,
@@ -2223,7 +2653,7 @@ export const citizenApi = {
       expectedRevision,
       {
         baseUrlOverride: options?.baseUrlOverride,
-        formIds: options?.formIds,
+        formIds: editableSections,
       }
     );
     const previewApp = await citizenApi.getApplicationPreview(
@@ -2242,6 +2672,7 @@ export const citizenApi = {
         baseUrlOverride: options?.baseUrlOverride,
         consentVersion,
         consentAccepted: true,
+        ...(correctionNote?.trim() ? { correctionNote: correctionNote.trim() } : {}),
       }
     );
   },

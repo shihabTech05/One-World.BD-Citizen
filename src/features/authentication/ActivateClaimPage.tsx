@@ -96,21 +96,23 @@ export function ActivateClaimPage() {
     const nextFieldErrors: Record<string, string> = {};
     if (!claimCode.trim()) {
       nextFieldErrors.claimCode = dict.validation.required;
-    } else if (!isValidClaimOrClientReference(claimCode)) {
+    } else if (appConfig.useDevSandbox && !isValidClaimOrClientReference(claimCode)) {
       nextFieldErrors.claimCode = dict.validation.loginIdentifier;
     }
-    if (!passportNumber.trim()) {
-      nextFieldErrors.passportNumber = dict.validation.required;
-    } else if (!isValidPassport(passportNumber)) {
-      nextFieldErrors.passportNumber = dict.validation.passportFormat;
-    }
-    if (!email.trim()) {
-      nextFieldErrors.email = dict.validation.required;
-    } else if (!isValidEmail(email)) {
-      nextFieldErrors.email = dict.validation.emailFormat;
-    }
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      nextFieldErrors.otpCode = dict.validation.otpFormat;
+    if (appConfig.useDevSandbox) {
+      if (!passportNumber.trim()) {
+        nextFieldErrors.passportNumber = dict.validation.required;
+      } else if (!isValidPassport(passportNumber)) {
+        nextFieldErrors.passportNumber = dict.validation.passportFormat;
+      }
+      if (!email.trim()) {
+        nextFieldErrors.email = dict.validation.required;
+      } else if (!isValidEmail(email)) {
+        nextFieldErrors.email = dict.validation.emailFormat;
+      }
+      if (!/^\d{6}$/.test(otpCode.trim())) {
+        nextFieldErrors.otpCode = dict.validation.otpFormat;
+      }
     }
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -126,18 +128,35 @@ export function ActivateClaimPage() {
     setSubmitting(true);
     try {
       const result = await citizenApi.claimAndActivateCitizen(
-        {
-          token: claimCode.trim(),
-          claimCode: claimCode.trim(),
-          passportNumber: passportNumber.trim().toUpperCase(),
-          email: email.trim(),
-          otpCode: otpCode.trim(),
-        },
+        appConfig.useDevSandbox
+          ? {
+              token: claimCode.trim(),
+              claimCode: claimCode.trim(),
+              passportNumber: passportNumber.trim().toUpperCase(),
+              email: email.trim(),
+              otpCode: otpCode.trim(),
+            }
+          : {
+              token: claimCode.trim(),
+            },
         claimIdempotencyRef.current,
         { accessToken: session?.accessToken }
       );
       claimIdempotencyRef.current = null;
-      setAuthenticatedSession(result.session);
+      if (result.session) {
+        setAuthenticatedSession(result.session);
+      } else if (result.accountView && session) {
+        setAuthenticatedSession({
+          ...session,
+          user: {
+            ...session.user,
+            accountActivated: true,
+            accountStatus: 'ACTIVE',
+            accessScope: 'ACTIVATED',
+            allowedActions: result.accountView.allowedActions,
+          },
+        });
+      }
       if (result.claimedApplicationId) {
         navigate(`/portal/applications/${result.claimedApplicationId}`, { replace: true });
       } else {
@@ -197,7 +216,9 @@ export function ActivateClaimPage() {
         claimRecoveryIdempotencyRef.current
       );
       claimRecoveryIdempotencyRef.current = null;
-      setRecoveryCooldown(res.cooldownSeconds || 30);
+      if (typeof res.cooldownSeconds === 'number' && res.cooldownSeconds > 0) {
+        setRecoveryCooldown(res.cooldownSeconds);
+      }
       setRecoveryMessage(dict.auth.claimRecoverySuccess);
     } catch (err) {
       reportClientDiagnostic('ActivateClaimPage.handleClaimRecovery', err);
@@ -243,9 +264,9 @@ export function ActivateClaimPage() {
           <CitizenTextField
             id="claim-code"
             label={dict.auth.claimCodeLabel}
-            placeholder="CLM-YYYY-XXXX"
+            placeholder={appConfig.useDevSandbox ? 'CLM-YYYY-XXXX' : 'Opaque activation token'}
             required
-            uppercase
+            uppercase={appConfig.useDevSandbox}
             value={claimCode}
             errorText={fieldErrors.claimCode}
             onValueChange={(val) => {

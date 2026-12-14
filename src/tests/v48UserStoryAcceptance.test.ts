@@ -576,10 +576,11 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
       { baseUrlOverride: PROD_API_URL }
     );
     assert.equal(corrRemote.status, 'BD_OFFICE_INTAKE');
-    assert.equal(remoteDispatches.length, 4);
+    // 1 A27 POST + 4 canonical A02 PATCHes (FM02-FM05, never FM07) + 1 A07 GET + 1 A08 POST = 7
+    assert.equal(remoteDispatches.length, 7);
     assert.deepEqual(
       remoteDispatches.slice(1).map((c) => c.method),
-      ['PATCH', 'GET', 'POST']
+      ['PATCH', 'PATCH', 'PATCH', 'PATCH', 'GET', 'POST']
     );
     assert.equal(remoteDispatches.some((c) => c.url.includes('/admin/corrections/')), false);
   } finally {
@@ -669,6 +670,7 @@ test('V4.8 US-COMP-01..03, US-CA-01 & US-SA-01 (Company Roster, Sponsored Intake
     },
     'v48-ca-activate'
   );
+  assert.ok(claimed.session);
   assert.equal(claimed.session.user.accountType, 'INDIVIDUAL');
   assert.equal(claimed.session.user.accountActivated, true);
   assert.equal(claimed.claimedApplicationId, 'app-comp-2026-102');
@@ -678,7 +680,7 @@ test('V4.8 US-COMP-01..03, US-CA-01 & US-SA-01 (Company Roster, Sponsored Intake
   assert.equal(ownApp.citizenClaimStatus, 'CLAIMED');
 
   await assert.rejects(
-    () => citizenApi.getApplicationDetail(claimed.session.accessToken, 'app-comp-2026-101'),
+    () => citizenApi.getApplicationDetail(claimed.session!.accessToken, 'app-comp-2026-101'),
     (err: unknown) => err instanceof ApiClientError && err.shape.code === 'FORBIDDEN'
   );
 
@@ -726,19 +728,19 @@ test('V4.8 US-SEC-01 & US-SEC-02 (Origin Allowlist, Secret Rejection, Error Sani
   assert.equal(formatted.includes('INTERNAL_SQL_STACKTRACE'), false);
   assert.equal(formatted.includes('pg_hba_conf_rejected'), false);
 
-  // Verify 6 null paths (4 composite + 2 OW13 unpublished) & 3 PARTIAL work packages + UI-17 partial status remain accurate
+  // Verify 4 composite null paths (32 standalone + 4 composite = 36/36) & 1 PARTIAL work package (P02-C09)
   const nullPathOps = Object.values(CITIZEN_API_OPERATIONS).filter((o) => o.authoritativePath === null);
-  assert.equal(nullPathOps.length, 6);
+  assert.equal(nullPathOps.length, 4);
   assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
   assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
   assert.equal(getOperationContract('EVIDENCE_SUBMIT_RESPONSE').authoritativePath, '/me/requests/:requestId/response');
   assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
   for (const key of ['COMPANY_LIST_ROSTER', 'COMPANY_ADD_ROSTER_CITIZEN'] as const) {
-    assert.equal(getOperationContract(key).authoritativePath, null);
+    assert.equal(getOperationContract(key).authoritativePath, '/company/citizens');
   }
   assert.equal(
     CITIZEN_WORK_PACKAGE_MATRIX.filter((wp) => wp.contractReconciliation === 'PARTIAL').length,
-    3
+    1
   );
 
   // Release gate refuses certification whenever hosted checks are BLOCKED

@@ -6,6 +6,7 @@ import {
 import { normalizeLanguageCode } from '../../localization/i18next';
 import { isValidSha256Hex } from '../../utilities/crypto';
 import type { TranslationDictionary } from '../../localization/en';
+import { normalizeCaseViewToApplicationInput } from './canonicalFieldMapper';
 import type {
   AccountAccessScope,
   AccountType,
@@ -25,22 +26,30 @@ import type {
   CitizenPermission,
   ClaimStatus,
   CompanyAccessRecord,
+  CompanyCasePage,
+  CompanyCaseRow,
+  CompanyCitizenCreateResponse,
+  CompanyCitizenDetailResponse,
+  CompanyCitizenPage,
   CompanyRosterCitizen,
   DashboardSummary,
   DocumentSlotCode,
   DocumentSlotDefinition,
   DocumentUploadStatus,
   EvidenceRequestItem,
+  EvidenceRequestResponseView,
   FileGrantDescriptor,
   FM02PersonalInfo,
   FM03PassportInfo,
   FM04ContactAddressInfo,
   FM05EmploymentInfo,
   FM07DeclarationInfo,
+  HostedAccountPreferences,
   NotificationItem,
   PaymentOrder,
   PaymentOrderStatusSnapshot,
   PaymentStatus,
+  PublishedNoticeDescriptor,
   PublishedWellbeingArticle,
   ReferenceDataset,
   ReferenceGeoDistrict,
@@ -959,12 +968,89 @@ export function validateAuthClaimRecoveryResponse(
   if (!isPlainObject(raw) || typeof raw.accepted !== 'boolean') {
     throwUnexpectedResponse(operationId, 'Claim recovery response is malformed.');
   }
+  const hasCooldown = raw.cooldownSeconds !== undefined && raw.cooldownSeconds !== null;
+  if (hasCooldown && (typeof raw.cooldownSeconds !== 'number' || !Number.isFinite(raw.cooldownSeconds) || raw.cooldownSeconds < 0)) {
+    throwUnexpectedResponse(operationId, 'Claim recovery response cooldownSeconds must be a non-negative number.');
+  }
   return {
     accepted: raw.accepted,
-    cooldownSeconds:
-      typeof raw.cooldownSeconds === 'number' && Number.isFinite(raw.cooldownSeconds)
-        ? Math.max(0, raw.cooldownSeconds)
-        : 60,
+    ...(hasCooldown ? { cooldownSeconds: Math.max(0, raw.cooldownSeconds as number) } : {}),
+  };
+}
+
+/**
+ * V5.4 A19 exact contract validator: POST /account/activation/claim returns AccountView
+ * (NOT an auth session). Must report ACTIVE status after claim activation.
+ */
+export function validateClaimActivationAccountView(
+  raw: unknown,
+  operationId: string
+): HostedAccountPreferences {
+  const accountView = validateHostedAccountPreferences(raw, operationId);
+  if (accountView.status !== 'ACTIVE') {
+    throwUnexpectedResponse(
+      operationId,
+      'A19 claim activation AccountView must have status ACTIVE.'
+    );
+  }
+  return accountView;
+}
+
+/**
+ * V5.4 A27 exact contract validator: POST /me/requests/{requestId}/response returns RequestView.
+ */
+export function validateEvidenceRequestResponseView(
+  raw: unknown,
+  operationId: string,
+  expectedRequestId?: string
+): EvidenceRequestResponseView {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A27 RequestView response must be an object.');
+  }
+  const requestId = requireNonEmptyString(raw, 'requestId', operationId, 'RequestView');
+  if (expectedRequestId && requestId !== expectedRequestId) {
+    throwUnexpectedResponse(
+      operationId,
+      `A27 RequestView requestId mismatch (expected ${expectedRequestId}, got ${requestId}).`
+    );
+  }
+  const applicationId =
+    optionalString(raw, 'applicationId', operationId, 'RequestView') ??
+    optionalString(raw, 'caseId', operationId, 'RequestView');
+  if (!applicationId || !applicationId.trim()) {
+    throwUnexpectedResponse(operationId, 'A27 RequestView is missing applicationId or caseId.');
+  }
+  const rawStatus = requireNonEmptyString(raw, 'status', operationId, 'RequestView').toUpperCase();
+  const statusMap: Record<string, EvidenceRequestResponseView['status']> = {
+    OPEN: 'OPEN',
+    SUBMITTED: 'SUBMITTED',
+    RESPONDED: 'SUBMITTED',
+    RESOLVED: 'RESOLVED',
+    CLOSED: 'RESOLVED',
+  };
+  const status = statusMap[rawStatus];
+  if (!status) {
+    throwUnexpectedResponse(operationId, `A27 RequestView has invalid status "${rawStatus}".`);
+  }
+  const rawVersion =
+    raw.version !== undefined && raw.version !== null ? raw.version : raw.revision;
+  if (typeof rawVersion !== 'number' || !Number.isSafeInteger(rawVersion) || rawVersion < 1) {
+    throwUnexpectedResponse(operationId, 'A27 RequestView must include an integral version/revision >= 1.');
+  }
+  const respondedAt = optionalIsoTimestamp(raw, 'respondedAt', operationId, 'RequestView');
+  const applicantResponseNote = optionalString(
+    raw,
+    'applicantResponseNote',
+    operationId,
+    'RequestView'
+  );
+  return {
+    requestId,
+    applicationId,
+    status,
+    version: rawVersion,
+    ...(respondedAt ? { respondedAt } : {}),
+    ...(applicantResponseNote !== undefined ? { applicantResponseNote } : {}),
   };
 }
 
@@ -1018,6 +1104,8 @@ export interface HostedHelpNoticeItem {
   readonly summary?: string;
   readonly category?: string;
   readonly publishedAt?: string;
+  readonly version?: number | string;
+  readonly revision?: number;
 }
 
 export function validateHostedHelpResponse(
@@ -1041,6 +1129,14 @@ export function validateHostedHelpResponse(
     const summary = optionalString(item, 'summary', operationId, 'HostedHelpNoticeItem');
     const category = optionalString(item, 'category', operationId, 'HostedHelpNoticeItem');
     const publishedAt = optionalIsoTimestamp(item, 'publishedAt', operationId, 'HostedHelpNoticeItem');
+    const rawVersion = item.version;
+    const version =
+      typeof rawVersion === 'number' && Number.isFinite(rawVersion) && rawVersion >= 1
+        ? rawVersion
+        : typeof rawVersion === 'string' && rawVersion.trim()
+          ? rawVersion.trim()
+          : undefined;
+    const revision = optionalNonNegativeNumber(item, 'revision', operationId, 'HostedHelpNoticeItem');
     items.push({
       contentId,
       title,
@@ -1050,9 +1146,40 @@ export function validateHostedHelpResponse(
       summary,
       category,
       publishedAt,
+      ...(version !== undefined ? { version } : {}),
+      ...(revision !== undefined ? { revision } : {}),
     });
   }
   return { items, total };
+}
+
+export function extractPublishedNoticeDescriptors(
+  items: readonly HostedHelpNoticeItem[]
+): PublishedNoticeDescriptor[] {
+  return items
+    .filter(
+      (item) =>
+        item.status.toUpperCase() === 'PUBLISHED' &&
+        (item.category?.toUpperCase() === 'NOTICE' || item.category?.toUpperCase() === 'LEGAL')
+    )
+    .map((item) => {
+      const version = item.version ?? item.revision ?? 1;
+      const versionToken =
+        typeof version === 'string'
+          ? version
+          : `v${version}`;
+      return {
+        contentId: item.contentId,
+        title: item.title,
+        category: item.category ?? 'NOTICE',
+        status: item.status,
+        locale: item.locale,
+        version,
+        ...(item.revision !== undefined ? { revision: item.revision } : {}),
+        versionToken,
+        ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
+      };
+    });
 }
 
 function validateReferenceOption(
@@ -1261,6 +1388,30 @@ export function validateWellbeingArticles(
   });
 }
 
+function normalizeClaimStatus(raw: Record<string, unknown>, operationId: string): ClaimStatus {
+  const candidate =
+    typeof raw.claimStatus === 'string'
+      ? raw.claimStatus.trim().toUpperCase()
+      : typeof raw.activationStatus === 'string'
+        ? raw.activationStatus.trim().toUpperCase()
+        : typeof raw.status === 'string'
+          ? raw.status.trim().toUpperCase()
+          : '';
+  if (candidate === 'UNCLAIMED' || candidate === 'PENDING_VERIFICATION' || candidate === 'CLAIMED') {
+    return candidate;
+  }
+  if (candidate === 'PRE_ENROLLMENT' || candidate === 'PENDING_ACTIVATION') {
+    return 'PENDING_VERIFICATION';
+  }
+  if (candidate === 'ACTIVE' || candidate === 'ACTIVATED') {
+    return 'CLAIMED';
+  }
+  throwUnexpectedResponse(
+    operationId,
+    `CompanyRosterCitizen has invalid claimStatus "${candidate || 'missing'}".`
+  );
+}
+
 export function validateCompanyRosterCitizen(
   raw: unknown,
   operationId: string
@@ -1268,15 +1419,35 @@ export function validateCompanyRosterCitizen(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Company roster citizen payload must be an object.');
   }
+  const citizenId =
+    optionalString(raw, 'citizenId', operationId, 'CompanyRosterCitizen')?.trim() ||
+    optionalString(raw, 'accountId', operationId, 'CompanyRosterCitizen')?.trim();
+  if (!citizenId) {
+    throwUnexpectedResponse(operationId, 'CompanyRosterCitizen is missing citizenId.');
+  }
+  const companyId = requireNonEmptyString(raw, 'companyId', operationId, 'CompanyRosterCitizen');
+  const clientRef = optionalString(raw, 'clientRef', operationId, 'CompanyRosterCitizen')?.trim();
+  const rawFullNameEn =
+    optionalString(raw, 'fullNameEn', operationId, 'CompanyRosterCitizen')?.trim() ||
+    optionalString(raw, 'displayName', operationId, 'CompanyRosterCitizen')?.trim() ||
+    clientRef;
+  if (!rawFullNameEn) {
+    throwUnexpectedResponse(
+      operationId,
+      'CompanyRosterCitizen must include fullNameEn, displayName, or clientRef.'
+    );
+  }
+  const fullNameBn = optionalString(raw, 'fullNameBn', operationId, 'CompanyRosterCitizen') ?? '';
   const rawPassport = optionalString(raw, 'passportNumber', operationId, 'CompanyRosterCitizen')?.trim();
   const rawPassportMasked = optionalString(raw, 'passportMasked', operationId, 'CompanyRosterCitizen')?.trim();
-  const passportNumber = rawPassport || rawPassportMasked;
-  if (!passportNumber) {
-    throwUnexpectedResponse(operationId, 'CompanyRosterCitizen is missing passportNumber or passportMasked.');
-  }
+  const passportNumber = rawPassport || rawPassportMasked || '';
   const rawNid = optionalString(raw, 'nidNumber', operationId, 'CompanyRosterCitizen')?.trim();
   const rawNidMasked = optionalString(raw, 'nidMasked', operationId, 'CompanyRosterCitizen')?.trim();
   const nidNumber = rawNid ?? rawNidMasked ?? '';
+  const phone = optionalString(raw, 'phone', operationId, 'CompanyRosterCitizen') ?? '';
+  const email = optionalString(raw, 'email', operationId, 'CompanyRosterCitizen') ?? '';
+  const tradeCategory = optionalString(raw, 'tradeCategory', operationId, 'CompanyRosterCitizen') ?? '';
+
   const revision = optionalNonNegativeNumber(raw, 'revision', operationId, 'CompanyRosterCitizen');
   if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
     throwUnexpectedResponse(operationId, 'CompanyRosterCitizen revision must be an integer >= 1.');
@@ -1292,30 +1463,71 @@ export function validateCompanyRosterCitizen(
       ? requireBoolean(raw, 'authorityConfirmed', operationId, 'CompanyRosterCitizen')
       : undefined;
 
+  const activeApplicationCount =
+    optionalNonNegativeNumber(raw, 'activeApplicationCount', operationId, 'CompanyRosterCitizen') ??
+    optionalNonNegativeNumber(raw, 'caseCount', operationId, 'CompanyRosterCitizen') ??
+    0;
+
+  const rawAddedAt =
+    optionalIsoTimestamp(raw, 'addedAt', operationId, 'CompanyRosterCitizen') ??
+    optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyRosterCitizen');
+  if (!rawAddedAt) {
+    throwUnexpectedResponse(operationId, 'CompanyRosterCitizen is missing valid addedAt or createdAt timestamp.');
+  }
+
+  const rawStatus = optionalString(raw, 'status', operationId, 'CompanyRosterCitizen');
+
   return {
-    citizenId: requireNonEmptyString(raw, 'citizenId', operationId, 'CompanyRosterCitizen'),
-    companyId: requireNonEmptyString(raw, 'companyId', operationId, 'CompanyRosterCitizen'),
-    fullNameEn: requireNonEmptyString(raw, 'fullNameEn', operationId, 'CompanyRosterCitizen'),
-    fullNameBn: requireString(raw, 'fullNameBn', operationId, 'CompanyRosterCitizen'),
+    citizenId,
+    companyId,
+    fullNameEn: rawFullNameEn,
+    fullNameBn,
     passportNumber,
     ...(rawPassportMasked ? { passportMasked: rawPassportMasked } : {}),
     nidNumber,
     ...(rawNidMasked ? { nidMasked: rawNidMasked } : {}),
-    phone: requireString(raw, 'phone', operationId, 'CompanyRosterCitizen'),
-    email: requireNonEmptyString(raw, 'email', operationId, 'CompanyRosterCitizen'),
-    tradeCategory: requireString(raw, 'tradeCategory', operationId, 'CompanyRosterCitizen'),
-    claimStatus: requireEnum(raw, 'claimStatus', VALID_CLAIM_STATUSES, operationId, 'CompanyRosterCitizen'),
+    phone,
+    email,
+    tradeCategory,
+    claimStatus: normalizeClaimStatus(raw, operationId),
     claimCode: optionalString(raw, 'claimCode', operationId, 'CompanyRosterCitizen'),
-    activeApplicationCount: requireNonNegativeNumber(
-      raw,
-      'activeApplicationCount',
-      operationId,
-      'CompanyRosterCitizen'
-    ),
-    addedAt: requireIsoTimestamp(raw, 'addedAt', operationId, 'CompanyRosterCitizen'),
+    activeApplicationCount,
+    addedAt: rawAddedAt,
     ...(revision !== undefined ? { revision } : {}),
     ...(authorityConfirmed !== undefined ? { authorityConfirmed } : {}),
     ...(authorityNoticeVersion !== undefined ? { authorityNoticeVersion } : {}),
+    ...(clientRef ? { clientRef } : {}),
+    ...(rawStatus ? { status: rawStatus } : {}),
+  };
+}
+
+export function validateCompanyCitizenPage(
+  raw: unknown,
+  operationId: string
+): CompanyCitizenPage {
+  if (Array.isArray(raw)) {
+    return {
+      items: raw.map((item) => validateCompanyRosterCitizen(item, operationId)),
+    };
+  }
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) {
+    throwUnexpectedResponse(
+      operationId,
+      'Company roster list payload must be an array or paginated { items } object.'
+    );
+  }
+  const total = optionalNonNegativeNumber(raw, 'total', operationId, 'CompanyCitizenPage');
+  const nextCursor = optionalString(raw, 'nextCursor', operationId, 'CompanyCitizenPage');
+  if (
+    (total !== undefined && (!Number.isSafeInteger(total) || raw.items.length > total)) ||
+    (nextCursor !== undefined && (!nextCursor.trim() || nextCursor.length > 4096 || raw.items.length === 0))
+  ) {
+    throwUnexpectedResponse(operationId, 'Invalid OW13-A05 CompanyCitizenPage total or cursor.');
+  }
+  return {
+    items: raw.items.map((item) => validateCompanyRosterCitizen(item, operationId)),
+    ...(total !== undefined ? { total } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
   };
 }
 
@@ -1323,11 +1535,137 @@ export function validateCompanyRosterList(
   raw: unknown,
   operationId: string
 ): CompanyRosterCitizen[] {
-  const list = isPlainObject(raw) && Array.isArray(raw.items) ? raw.items : raw;
-  if (!Array.isArray(list)) {
-    throwUnexpectedResponse(operationId, 'Company roster list payload must be an array.');
+  return [...validateCompanyCitizenPage(raw, operationId).items];
+}
+
+function validateCompanyCaseRow(raw: unknown, operationId: string): CompanyCaseRow {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'CompanyCaseRow must be an object.');
   }
-  return list.map((item) => validateCompanyRosterCitizen(item, operationId));
+  const applicationId =
+    optionalString(raw, 'applicationId', operationId, 'CompanyCaseRow')?.trim() ||
+    optionalString(raw, 'caseId', operationId, 'CompanyCaseRow')?.trim();
+  if (!applicationId) {
+    throwUnexpectedResponse(operationId, 'CompanyCaseRow is missing applicationId or caseId.');
+  }
+  const applicationCode =
+    optionalString(raw, 'applicationCode', operationId, 'CompanyCaseRow')?.trim() ||
+    optionalString(raw, 'caseCode', operationId, 'CompanyCaseRow')?.trim() ||
+    optionalString(raw, 'referenceCode', operationId, 'CompanyCaseRow')?.trim() ||
+    applicationId;
+  const status = requireEnum(raw, 'status', VALID_APPLICATION_STATUSES, operationId, 'CompanyCaseRow');
+  const paymentStatus =
+    raw.paymentStatus !== undefined && raw.paymentStatus !== null
+      ? requireEnum(raw, 'paymentStatus', VALID_PAYMENT_STATUSES, operationId, 'CompanyCaseRow')
+      : undefined;
+  const rawRevision = raw.revision !== undefined && raw.revision !== null ? raw.revision : raw.version;
+  if (typeof rawRevision !== 'number' || !Number.isSafeInteger(rawRevision) || rawRevision < 1) {
+    throwUnexpectedResponse(operationId, 'CompanyCaseRow revision/version must be an integer >= 1.');
+  }
+  const updatedAt =
+    optionalIsoTimestamp(raw, 'updatedAt', operationId, 'CompanyCaseRow') ??
+    optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyCaseRow');
+  if (!updatedAt) {
+    throwUnexpectedResponse(operationId, 'CompanyCaseRow is missing valid updatedAt timestamp.');
+  }
+  const createdAt = optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyCaseRow');
+  const isLocked =
+    raw.isLocked !== undefined && raw.isLocked !== null
+      ? requireBoolean(raw, 'isLocked', operationId, 'CompanyCaseRow')
+      : undefined;
+
+  return {
+    applicationId,
+    applicationCode,
+    status,
+    ...(paymentStatus ? { paymentStatus } : {}),
+    revision: rawRevision,
+    updatedAt,
+    ...(createdAt ? { createdAt } : {}),
+    ...(isLocked !== undefined ? { isLocked } : {}),
+  };
+}
+
+export function validateCompanyCasePage(raw: unknown, operationId: string): CompanyCasePage {
+  if (Array.isArray(raw)) {
+    return {
+      items: raw.map((item) => validateCompanyCaseRow(item, operationId)),
+    };
+  }
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) {
+    throwUnexpectedResponse(operationId, 'OW13-A06 cases payload must be a Page<CaseRow> object.');
+  }
+  const total = optionalNonNegativeNumber(raw, 'total', operationId, 'CompanyCasePage');
+  const nextCursor = optionalString(raw, 'nextCursor', operationId, 'CompanyCasePage');
+  if (
+    (total !== undefined && (!Number.isSafeInteger(total) || raw.items.length > total)) ||
+    (nextCursor !== undefined && (!nextCursor.trim() || nextCursor.length > 4096 || raw.items.length === 0))
+  ) {
+    throwUnexpectedResponse(operationId, 'Invalid OW13-A06 CompanyCasePage total or cursor.');
+  }
+  return {
+    items: raw.items.map((item) => validateCompanyCaseRow(item, operationId)),
+    ...(total !== undefined ? { total } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
+/**
+ * V5.4 OW13-A04 exact contract validator: POST /company/citizens returns { citizen: CitizenView, case: CaseView }.
+ */
+export function validateCompanyCitizenCreateResponse(
+  raw: unknown,
+  operationId: string,
+  fallbackOwner?: Partial<Pick<CitizenApplication, 'ownerAccountType' | 'ownerUserId' | 'submittedByCompanyId'>>
+): CompanyCitizenCreateResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'OW13-A04 response must be an object.');
+  }
+  if ('citizen' in raw && isPlainObject(raw.citizen)) {
+    const citizen = validateCompanyRosterCitizen(raw.citizen, operationId);
+    let createdCase: CitizenApplication | undefined;
+    if ('case' in raw && raw.case !== undefined && raw.case !== null) {
+      const normalizedCase = normalizeCaseViewToApplicationInput(raw.case, {
+        ownerAccountType: 'COMPANY',
+        ownerUserId: fallbackOwner?.ownerUserId ?? citizen.citizenId,
+        submittedByCompanyId: fallbackOwner?.submittedByCompanyId ?? citizen.companyId,
+      });
+      createdCase = validateCitizenApplication(normalizedCase, operationId);
+    }
+    return {
+      citizen,
+      ...(createdCase ? { case: createdCase } : {}),
+    };
+  }
+  // Backward-compatible flat citizen shape (sandbox or legacy fixture)
+  return {
+    citizen: validateCompanyRosterCitizen(raw, operationId),
+  };
+}
+
+/**
+ * V5.4 OW13-A06 exact contract validator: GET /company/citizens/{citizenId} returns
+ * { citizen: CitizenView, cases: Page<CaseRow> }.
+ */
+export function validateCompanyCitizenDetailResponse(
+  raw: unknown,
+  operationId: string
+): CompanyCitizenDetailResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'OW13-A06 detail response must be an object.');
+  }
+  if ('citizen' in raw && isPlainObject(raw.citizen)) {
+    const citizen = validateCompanyRosterCitizen(raw.citizen, operationId);
+    const cases = 'cases' in raw && raw.cases !== undefined
+      ? validateCompanyCasePage(raw.cases, operationId)
+      : { items: [] };
+    return { citizen, cases };
+  }
+  // Flat fallback when sandbox returns CompanyRosterCitizen directly
+  return {
+    citizen: validateCompanyRosterCitizen(raw, operationId),
+    cases: { items: [] },
+  };
 }
 
 export function validatePaymentOrder(raw: unknown, operationId: string): PaymentOrder {

@@ -1098,6 +1098,7 @@ test('V4.9 US-CA-01: Existing Individual identity preserved during A18/A19 compa
     },
     'v49-ca-claim'
   );
+  assert.ok(claimed.session);
   assert.equal(claimed.session.user.userId, preSession.user.userId);
   assert.equal(claimed.claimedApplicationId, sponsoredDraft.applicationId);
 
@@ -1145,6 +1146,7 @@ test('V4.9 US-SA-01: Staff-assisted PRE_ENROLLMENT gate blocks sign-in before ac
     },
     'v49-sa-claim'
   );
+  assert.ok(activated.session);
   assert.equal(activated.session.user.accountActivated, true);
   assert.equal(activated.session.user.accountType, 'INDIVIDUAL');
 });

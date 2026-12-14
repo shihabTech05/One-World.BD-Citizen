@@ -21,6 +21,8 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
+import { appConfig } from '../../app/configuration/env';
+import { resolvePublishedNoticeVersion } from '../../api/contracts/canonicalFieldMapper';
 import {
   CONSENT_NOTICE_VERSION,
   type ApplicationFormData,
@@ -163,6 +165,16 @@ export function ApplicationWizardPage() {
     setBannerError(formatUserFacingApiError(err, dict));
   };
 
+  const publishedNoticesQuery = useQuery({
+    queryKey: ['published-notices', language],
+    queryFn: ({ signal }) => citizenApi.getPublishedNotices(signal, language),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const resolvedConsentVersion =
+    resolvePublishedNoticeVersion(publishedNoticesQuery.data ?? [], 'CONSENT')?.versionToken ??
+    (appConfig.useDevSandbox ? CONSENT_NOTICE_VERSION : '');
+
   const saveDraftMutation = useMutation({
     mutationFn: () => {
       if (!draftApp) throw new Error('Draft not initialized');
@@ -172,7 +184,7 @@ export function ApplicationWizardPage() {
         'FM04',
         'FM05',
         undefined,
-        'FM07',
+        undefined,
       ];
       const activeFormId = sectionByStep[activeStep];
       return citizenApi.saveDraft(
@@ -239,7 +251,7 @@ export function ApplicationWizardPage() {
           correctionNote.trim() || undefined,
           createIdempotencyKey(`reopen-${draftApp.applicationId}`),
           {
-            consentVersion: CONSENT_NOTICE_VERSION,
+            consentVersion: resolvedConsentVersion,
             consentAccepted,
           }
         );
@@ -251,7 +263,7 @@ export function ApplicationWizardPage() {
         draftApp.revision,
         createIdempotencyKey(`submit-${draftApp.applicationId}`),
         {
-          consentVersion: CONSENT_NOTICE_VERSION,
+          consentVersion: resolvedConsentVersion,
           consentAccepted,
         }
       );

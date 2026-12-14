@@ -105,6 +105,9 @@ export function EvidenceResponsePage() {
         updated
       );
       queryClient.invalidateQueries({
+        queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
+      });
+      queryClient.invalidateQueries({
         queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
       });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });

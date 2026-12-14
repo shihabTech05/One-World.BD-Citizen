@@ -442,6 +442,7 @@ test('V4.6 Batch H & Negative Security: Company Roster, Assisted Lifecycle, A18/
     },
     'v46-claim-ok'
   );
+  assert.ok(claimed.session);
   assert.equal(claimed.session.user.accountType, 'INDIVIDUAL');
   assert.equal(claimed.claimedApplicationId, compSubmitted.applicationId);
 
@@ -461,11 +462,11 @@ test('V4.6 Batch H & Negative Security: Company Roster, Assisted Lifecycle, A18/
   );
 });
 
-test('V4.6/V5.2 Honest Contract Accounting: 36 operations (30 standalone + 4 composite + 2 OW13), 35 work packages (30 applicable, 27 PASS)', () => {
+test('V4.6/V5.4 Honest Contract Accounting: 36 operations (32 standalone + 4 composite), 35 work packages (30 applicable, 29 PASS, 1 PARTIAL)', () => {
   const allOps = Object.values(CITIZEN_API_OPERATIONS);
   assert.equal(allOps.length, 36);
   const nullOps = allOps.filter((op) => op.authoritativePath === null);
-  assert.equal(nullOps.length, 6);
+  assert.equal(nullOps.length, 4);
 
   // Verify A18, A19, A27 hold exact reconciled standalone paths & CORRECTION_SUBMIT_REOPENED uses A02/A07/A08
   assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
@@ -475,10 +476,10 @@ test('V4.6/V5.2 Honest Contract Accounting: 36 operations (30 standalone + 4 com
   assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
   assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').lifecyclePaths?.finalize, '/cases/:applicationId/finalize');
 
-  // Only the 2 unpublished OW13 roster routes remain PENDING_BACKEND_HANDOFF with null path
+  // OW13 company citizens operations reconciled to /company/citizens
   for (const key of ['COMPANY_LIST_ROSTER', 'COMPANY_ADD_ROSTER_CITIZEN'] as const) {
-    assert.equal(getOperationContract(key).authoritativePath, null);
-    assert.equal(getOperationContract(key).handoffStatus, 'PENDING_BACKEND_HANDOFF');
+    assert.equal(getOperationContract(key).authoritativePath, '/company/citizens');
+    assert.equal(getOperationContract(key).handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
   }
 
   assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.length, 35);
