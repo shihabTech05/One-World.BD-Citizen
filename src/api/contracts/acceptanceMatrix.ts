@@ -479,7 +479,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PASS',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Fails closed on staff/inactive/suspended/mismatched accounts and never treats PRE_ENROLLMENT as activated; awaits live A78 endpoint.',
+    notes: 'Resolves A78 + A85 account state without inferring activation from provider contact verification; blocks all BD/RS staff roles and workspaces; awaits live owbd-api.',
   },
   {
     wpId: 'P01-12',
@@ -503,7 +503,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PASS',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Revokes active file grants and broadcasts SIGNED_OUT across tabs; live server revocation awaits managed Auth provisioning.',
+    notes: 'Fail-closed A77 file-grant revocation with guaranteed provider logout execution and BroadcastChannel SIGNED_OUT sync; live server revocation awaits production owbd-api.',
   },
   {
     wpId: 'P01-14',
@@ -563,7 +563,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PARTIAL',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Profile update path awaits authoritative production path publication (currently null in operations.ts).',
+    notes: 'Reconciled to Rev30 A85 GET /me/preferences readback + A20 PATCH /me/preferences with UUIDv4 requestKey, expectedVersion, and same-account confirmation; awaits production owbd-api.',
   },
   {
     wpId: 'P01-19',
@@ -771,7 +771,7 @@ export const CITIZEN_WORK_PACKAGE_MATRIX: readonly CitizenWorkPackageRow[] = [
     contractReconciliation: 'PARTIAL',
     hostedAcceptance: 'BLOCKED',
     productionRelease: 'BLOCKED',
-    notes: 'Scoped query invalidation, simulated payment outcomes, reports, and notifications verified locally; production paths await backend publication.',
+    notes: 'Simulated payment outcomes, reports, and Rev30 A65 /me/notices + A66 POST /me/notices/:notificationId/read (composite mark-all, UUIDv4 requestKey) verified locally; production paths await owbd-api deployment.',
   },
 ] as const;
 

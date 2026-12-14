@@ -12,6 +12,7 @@ import {
   parseJwtSubjectId,
   validateCitizenPermissions,
   validateSessionAccessProjection,
+  validateHostedAccountPreferences,
 } from '../contracts/runtimeValidators';
 import type {
   AccountType,
@@ -57,6 +58,13 @@ export interface ManagedApiEndpointConfig {
 
 const STAFF_ROLES = new Set([
   'SUPER_ADMIN',
+  'BD_INTAKE',
+  'BD_REVIEWER',
+  'BD_LEAD',
+  'RS_INTAKE',
+  'RS_LEAD',
+  'RS_INSPECTOR',
+  'RS_DECIDER',
   'BD_OFFICE_ADMIN',
   'BD_OFFICER',
   'RS_OFFICE_ADMIN',
@@ -71,6 +79,8 @@ const STAFF_ROLES = new Set([
 ]);
 
 const STAFF_WORKSPACES = new Set([
+  'BD',
+  'RS',
   'ADMIN',
   'SUPER_ADMIN',
   'BD_OFFICE',
@@ -430,6 +440,86 @@ export async function fetchAuthoritativeSessionAccess(
   }
 }
 
+/** Resolve the actual Rev30 citizen account state after ordinary managed sign-in.
+ * Provider contact verification is not the same as application activation.
+ * Existing A78 action grants, not client metadata, decide whether A85 may be read.
+ */
+export async function fetchManagedCitizenAccess(
+  accessToken: string,
+  user: SupabaseUserPayload,
+  config: ManagedApiEndpointConfig,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+  operationId: string = CITIZEN_API_OPERATIONS.AUTH_GET_SESSION.operationId,
+): Promise<SessionAccessProjection> {
+  const projection = await fetchAuthoritativeSessionAccess(accessToken, config, signal, fetchImpl, operationId);
+  // Validate provider identity and workspace before making any account request.
+  resolveAuthoritativeCitizenProfile(user, projection, operationId);
+  if (projection.accountStatus !== undefined) return projection;
+  const actions = projection.allowedActions ?? [];
+  if (!actions.includes('A85')) {
+    if (actions.includes('A01')) {
+      return {
+        ...projection,
+        accountStatus: 'PRE_ENROLLMENT',
+        accountActivated: false,
+        accessScope: 'PRE_ENROLLMENT',
+      };
+    }
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'A78 did not establish an authorized citizen account state.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+  const baseUrl = assertAllowedProductionApiBaseUrl(config.apiBaseUrl, operationId);
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${accessToken}`,
+    'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
+  };
+  if (config.supabaseAnonKey) headers.apikey = config.supabaseAnonKey;
+  const response = await fetchImpl(`${baseUrl}/me/preferences`, {
+    method: 'GET',
+    headers,
+    credentials: 'omit',
+    redirect: 'error',
+    signal,
+  });
+  let raw: unknown;
+  try {
+    raw = await response.json();
+  } catch {
+    if (!response.ok) throw new ApiClientError(normalizeApiErrorEnvelope({}, response.status, operationId));
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'A85 returned invalid JSON.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+  if (!response.ok) throw new ApiClientError(normalizeApiErrorEnvelope(raw, response.status, operationId));
+  const account = validateHostedAccountPreferences(unwrapApiResponseEnvelope(raw, operationId), operationId);
+  if (projection.clientReference && account.clientRef && projection.clientReference !== account.clientRef) {
+    throw new ApiClientError({
+      code: 'FORBIDDEN',
+      message: 'A78 and A85 account references do not match.',
+      operationId,
+      statusCode: 403,
+    });
+  }
+  const active = account.status === 'ACTIVE';
+  return {
+    ...projection,
+    accountStatus: account.status,
+    accountActivated: active,
+    accessScope: active ? 'ACTIVATED' : 'PRE_ENROLLMENT',
+    clientReference: account.clientRef ?? projection.clientReference,
+    preferredLanguage: account.preferredLanguage === 'BN' ? 'bn' : 'en',
+  };
+}
+
 /**
  * Resolves an authoritative Citizen AuthUserProfile from verified Supabase identity (`user`)
  * combined with the backend-authoritative A78 `/session/access` projection (`projection`).
@@ -606,7 +696,7 @@ export function resolveAuthoritativeCitizenProfile(
   }
 
   const meta = user.user_metadata ?? {};
-  const preferredLanguage = normalizeLanguageCode(
+  const preferredLanguage = projection.preferredLanguage ?? normalizeLanguageCode(
     typeof meta.preferredLanguage === 'string' ? meta.preferredLanguage : 'en'
   );
 
@@ -1172,8 +1262,9 @@ async function resolveSessionWithAuthoritativeAccess(
   }
 
   if (appConfig.apiBaseUrl) {
-    const projection = await fetchAuthoritativeSessionAccess(
+    const projection = await fetchManagedCitizenAccess(
       payload.access_token,
+      payload.user,
       {
         apiBaseUrl: appConfig.apiBaseUrl,
         supabaseAnonKey: appConfig.supabaseAnonKey,
@@ -1417,8 +1508,9 @@ export const managedAuthClient = {
     let profile: AuthUserProfile;
     let projectionSessionId: string | undefined;
     if (appConfig.apiBaseUrl) {
-      const projection = await fetchAuthoritativeSessionAccess(
+      const projection = await fetchManagedCitizenAccess(
         accessToken,
+        user,
         {
           apiBaseUrl: appConfig.apiBaseUrl,
           supabaseAnonKey: appConfig.supabaseAnonKey,
@@ -1474,12 +1566,12 @@ export const managedAuthClient = {
     if (!accessToken) return;
     await completeManagedLogout(
       async () => {
-        if (appConfig.apiBaseUrl) {
-          await revokeManagedSessionGrants(accessToken, {
-            apiBaseUrl: appConfig.apiBaseUrl,
-            supabaseAnonKey: appConfig.supabaseAnonKey,
-          });
-        }
+        // Missing configuration is a failed revocation, not a confirmed logout.
+        // completeManagedLogout still attempts provider logout in that case.
+        await revokeManagedSessionGrants(accessToken, {
+          apiBaseUrl: appConfig.apiBaseUrl,
+          supabaseAnonKey: appConfig.supabaseAnonKey,
+        });
       },
       async () => {
         await callSupabaseAuth({

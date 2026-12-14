@@ -1,10 +1,12 @@
 import test from 'node:test';
+import { createIdempotencyKey } from '../utilities/format';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   ApiClientError,
   buildContractRequestHeaders,
+  buildWireTransportPayload,
   executeRemoteHttpRequest,
   unwrapApiResponseEnvelope,
 } from '../api/client/httpClient';
@@ -13,6 +15,12 @@ import { CITIZEN_API_OPERATIONS, ALL_BACKEND_HANDOFF_GAPS } from '../api/contrac
 import {
   validateCitizenApplication,
   validateHostedHelpResponse,
+  validateHostedNoticePage,
+  validateHostedAccountPreferences,
+  validateHostedReferencePage,
+  mergeHostedReferenceLocales,
+  confirmHostedPreferenceWrite,
+  validateNoticeReadConfirmation,
   validatePaymentOrder,
   validateReferenceDataset,
   validateVoidResponse,
@@ -312,7 +320,7 @@ test('V1.5 Fix 01: httpClient validates envelope meta/requestId and blocks HTTP 
     // Explicit expectVoid endpoint succeeds on HTTP 204 and JSON envelope {}
     globalThis.fetch = async () => new Response(null, { status: 204 });
     await executeRemoteHttpRequest<void>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
+      contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
       baseUrlOverride: 'https://api.example.test',
       expectVoid: true,
       responseValidator: validateVoidResponse,
@@ -598,4 +606,137 @@ test('B01 A77: require actual grant revocation confirmation and never send token
     })
   );
   assert.equal(sent, 1);
+});
+
+test('Citizen mutation request keys conform to FINAL R3 UUID contract without embedded business identifiers', () => {
+  const keys = Array.from({ length: 128 }, () => createIdempotencyKey('private-business-reference'));
+  for (const key of keys) {
+    assert.match(key, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  }
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+test('A77 missing production API config cannot certify file grant revocation and provider logout still runs', async () => {
+  let providerCalls = 0;
+  let networkCalls = 0;
+  await assert.rejects(
+    () =>
+      completeManagedLogout(
+        () =>
+          revokeManagedSessionGrants(
+            'test-token',
+            { apiBaseUrl: '', supabaseAnonKey: 'test-public' },
+            async () => {
+              networkCalls++;
+              throw new Error('must not call');
+            }
+          ),
+        async () => {
+          providerCalls++;
+        }
+      ),
+    (error: unknown) => error instanceof ApiClientError && error.shape.code === 'UNAVAILABLE'
+  );
+  assert.equal(providerCalls, 1);
+  assert.equal(networkCalls, 0);
+});
+
+test('A65/A66 exact Rev30 notice transport, strict page and acknowledgement validation', () => {
+  const list = CITIZEN_API_OPERATIONS.NOTIF_LIST;
+  const read = CITIZEN_API_OPERATIONS.NOTIF_MARK_READ;
+  assert.equal(list.path, '/me/notices');
+  assert.equal(read.path, '/me/notices/:notificationId/read');
+  assert.equal(read.method, 'POST');
+  assert.equal(read.requiresIdempotency, true);
+  assert.equal(CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ.path, read.path);
+  const id = '1b9d3510-7a88-46cb-a916-a3a3de19e8d8';
+  const notice = {
+    noticeId: id,
+    type: 'PAYMENT',
+    title: 'Payment',
+    body: 'Confirmed',
+    createdAt: '2026-12-14T00:00:00Z',
+  };
+  assert.equal(validateHostedNoticePage({ items: [notice], total: 1 }, 'A65').items[0].noticeId, id);
+  assert.throws(() => validateHostedNoticePage({ items: [notice], total: 0 }, 'A65'));
+  assert.throws(() => validateHostedNoticePage({ items: [], total: 1, nextCursor: 'x' }, 'A65'));
+  assert.throws(() => validateNoticeReadConfirmation(notice, 'A66', id));
+  const readNotice = { ...notice, readAt: '2026-12-14T00:01:00Z' };
+  assert.doesNotThrow(() => validateNoticeReadConfirmation(readNotice, 'A66', id));
+  assert.throws(() => validateNoticeReadConfirmation(readNotice, 'A66', 'different'));
+});
+
+test('A20/A85 canonical preference version and same-account readback are required', () => {
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const before = validateHostedAccountPreferences(
+    { accountId: id, revision: 3, status: 'ACTIVE', preferredLanguage: 'EN', allowedActions: ['A20'] },
+    'A85'
+  );
+  const after = validateHostedAccountPreferences({ ...before, revision: 4, preferredLanguage: 'BN' }, 'A20');
+  assert.doesNotThrow(() => confirmHostedPreferenceWrite(before, after, after, 'BN', 'A20'));
+  assert.throws(() => confirmHostedPreferenceWrite(before, after, before, 'BN', 'A20'));
+  assert.throws(() =>
+    confirmHostedPreferenceWrite(
+      before,
+      after,
+      { ...after, accountId: '12345678-1234-4234-8234-123456789abd' },
+      'BN',
+      'A20'
+    )
+  );
+  assert.throws(() => validateHostedAccountPreferences({ ...before, revision: 0 }, 'A85'));
+  assert.throws(() => validateHostedAccountPreferences({ ...before, preferredLanguage: 'SR' }, 'A85'));
+  const contract = CITIZEN_API_OPERATIONS.PROFILE_UPDATE;
+  assert.equal(contract.path, '/me/preferences');
+  assert.equal(contract.method, 'PATCH');
+  const wire = buildWireTransportPayload(contract, { preferredLanguage: 'BN' }, undefined, id, before.revision);
+  assert.deepEqual(wire.effectiveBody, { preferredLanguage: 'BN', expectedVersion: 3, requestKey: id });
+});
+
+test('Hosted public guidance refuses a fabricated publication timestamp', () => {
+  assert.throws(() =>
+    validateWellbeingArticles(
+      {
+        total: 1,
+        items: [
+          {
+            contentId: 'test',
+            title: 'Guidance',
+            locale: 'EN',
+            status: 'PUBLISHED',
+            body: 'Public information',
+          },
+        ],
+      },
+      'OW_CIT_PUBLIC_001'
+    )
+  );
+});
+
+test('A62 scoped catalog uses exact bilingual identity, version, parent and enabled state', () => {
+  const row = {
+    set: 'project_district',
+    code: 'PBD-D01-01',
+    label: 'Barguna',
+    parentCode: 'PBD-D01',
+    version: 'OWBD-OPTIONS-1.1',
+    order: 1,
+    enabled: true,
+  };
+  const en = validateHostedReferencePage({ items: [row], total: 1 }, 'A62');
+  const bn = validateHostedReferencePage({ items: [{ ...row, label: 'বরগুনা' }], total: 1 }, 'A62');
+  assert.deepEqual(mergeHostedReferenceLocales(en.items, bn.items, 'A62'), [
+    { code: row.code, labelEn: row.label, labelBn: 'বরগুনা' },
+  ]);
+  assert.throws(() =>
+    mergeHostedReferenceLocales(en.items, [{ ...bn.items[0], parentCode: 'wrong-parent' }], 'A62')
+  );
+  assert.throws(() =>
+    mergeHostedReferenceLocales(en.items, [{ ...bn.items[0], version: 'different-version' }], 'A62')
+  );
+  assert.throws(() => validateHostedReferencePage({ items: [], total: 1, nextCursor: 'invalid' }, 'A62'));
+  assert.deepEqual(
+    mergeHostedReferenceLocales([{ ...row, enabled: false }], [{ ...row, label: 'বরগুনা', enabled: false }], 'A62'),
+    []
+  );
 });

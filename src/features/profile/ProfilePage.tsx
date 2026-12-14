@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -9,13 +9,17 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { appConfig } from '../../app/configuration/env';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
+import { createIdempotencyKey } from '../../utilities/format';
+import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { LanguageCode } from '../../api/contracts/types';
+import type { AuthUserProfile, HostedAccountPreferences, LanguageCode } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { PageHeader, SuccessState } from '../../design-system/components/FeedbackStates';
@@ -27,7 +31,24 @@ import {
 import { isValidBdPhone } from '../../utilities/validation';
 
 export function ProfilePage() {
-  const { user, accessToken, updateSessionUser } = useAuth();
+  const { user, accessToken, updateSessionUser, sessionGeneration } = useAuth();
+  const connected = !appConfig.useDevSandbox;
+  const queryClient = useQueryClient();
+  const preferenceKey = citizenQueryKeys.profilePreferences(buildQueryScope(user, sessionGeneration));
+  const preferenceQuery = useQuery({
+    queryKey: preferenceKey,
+    queryFn: ({ signal }) => citizenApi.readProfilePreferences(accessToken, signal),
+    enabled: connected && Boolean(accessToken && user),
+    refetchOnWindowFocus: false,
+  });
+  const activeGeneration = useRef(sessionGeneration);
+  activeGeneration.current = sessionGeneration;
+  const pendingIntent = useRef<{
+    before: HostedAccountPreferences;
+    requestKey: string;
+    language: LanguageCode;
+    generation: number;
+  } | null>(null);
   const { dict, language, setLanguage } = useLocalization();
 
   const [fullNameEn, setFullNameEn] = useState(user?.fullNameEn ?? '');
@@ -50,23 +71,39 @@ export function ProfilePage() {
     setRepresentativeTitle(user.representativeTitle ?? '');
   }, [user]);
 
+  useEffect(() => {
+    if (connected && preferenceQuery.data) {
+      setPreferredLanguage(preferenceQuery.data.preferredLanguage === 'BN' ? 'bn' : 'en');
+    }
+  }, [connected, preferenceQuery.data]);
+
   const updateMutation = useMutation({
-    mutationFn: () =>
-      citizenApi.updateProfile(accessToken, {
-        fullNameEn: fullNameEn.trim(),
-        fullNameBn: fullNameBn.trim(),
-        phone: phone.trim(),
-        preferredLanguage,
-        representativeTitle: user?.accountType === 'COMPANY' ? representativeTitle.trim() : undefined,
-      }),
-    onSuccess: (updatedUser) => {
+    mutationFn: ({
+      token,
+      payload,
+      hosted,
+    }: {
+      token: string | null;
+      generation: number;
+      payload: Parameters<typeof citizenApi.updateProfile>[1];
+      hosted?: { user: AuthUserProfile; before: HostedAccountPreferences; requestKey: string };
+    }) => citizenApi.updateProfile(token, payload, hosted),
+    onSuccess: (updatedUser, variables) => {
+      if (activeGeneration.current !== variables.generation) return;
+      pendingIntent.current = null;
+      if (connected) void queryClient.invalidateQueries({ queryKey: preferenceKey });
       updateSessionUser(updatedUser);
       setLanguage(updatedUser.preferredLanguage);
       setErrorMsg(null);
       setFieldErrors({});
       setSaved(true);
     },
-    onError: (err) => {
+    onError: (err, variables) => {
+      if (activeGeneration.current !== variables.generation) return;
+      if (connected && err instanceof ApiClientError && err.shape.code === 'CONFLICT_REVISION') {
+        pendingIntent.current = null;
+        void queryClient.invalidateQueries({ queryKey: preferenceKey });
+      }
       setSaved(false);
       reportClientDiagnostic('ProfilePage.updateProfile', err);
       setErrorMsg(formatUserFacingApiError(err, dict));
@@ -80,8 +117,41 @@ export function ProfilePage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (updateMutation.isPending) return;
     setSaved(false);
     setErrorMsg(null);
+    if (connected) {
+      if (preferredLanguage === 'sr') {
+        setErrorMsg(dict.profile.hostedSerbianNotice);
+        return;
+      }
+      const before = preferenceQuery.data;
+      if (!before || preferenceQuery.isError || preferenceQuery.isFetching) return;
+      const previous = pendingIntent.current;
+      // Retain the exact request key/revision when a response is lost; do not silently retry a changed intent.
+      if (
+        !previous ||
+        previous.generation !== sessionGeneration ||
+        previous.language !== preferredLanguage ||
+        previous.before.accountId !== before.accountId
+      ) {
+        pendingIntent.current = {
+          before,
+          requestKey: createIdempotencyKey('profile-preference'),
+          language: preferredLanguage,
+          generation: sessionGeneration,
+        };
+      }
+      const intent = pendingIntent.current;
+      if (!intent) return;
+      updateMutation.mutate({
+        token: accessToken,
+        generation: sessionGeneration,
+        payload: { preferredLanguage },
+        hosted: { user, before: intent.before, requestKey: intent.requestKey },
+      });
+      return;
+    }
     const nextErrors: Record<string, string> = {};
     if (fullNameEn.trim().length < 3) {
       nextErrors.fullNameEn = dict.validation.requiredMin3;
@@ -95,7 +165,17 @@ export function ProfilePage() {
       return;
     }
     setFieldErrors({});
-    updateMutation.mutate();
+    updateMutation.mutate({
+      token: accessToken,
+      generation: sessionGeneration,
+      payload: {
+        fullNameEn: fullNameEn.trim(),
+        fullNameBn: fullNameBn.trim(),
+        phone: phone.trim(),
+        preferredLanguage,
+        representativeTitle: user.accountType === 'COMPANY' ? representativeTitle.trim() : undefined,
+      },
+    });
   };
 
   return (
@@ -192,12 +272,27 @@ export function ProfilePage() {
                 </Alert>
               )}
 
+              {connected && <Alert severity="info" sx={{ mb: 2 }}>{dict.profile.hostedPreferenceNotice}</Alert>}
+              {connected && preferenceQuery.isError && (
+                <Alert
+                  severity="error"
+                  sx={{ mb: 2 }}
+                  action={
+                    <Button color="inherit" size="small" onClick={() => void preferenceQuery.refetch()}>
+                      {dict.common.retry}
+                    </Button>
+                  }
+                >
+                  {formatUserFacingApiError(preferenceQuery.error, dict)}
+                </Alert>
+              )}
               <Box component="form" onSubmit={handleSubmit} noValidate>
                 <Stack spacing={2.5}>
                   <Grid container spacing={2.5}>
                     <Grid size={{ xs: 12, md: 6 }}>
                       <CitizenTextField
                         id="profile-name-en"
+                        disabled={connected || updateMutation.isPending}
                         label={dict.auth.fullNameEnLabel}
                         required
                         value={fullNameEn}
@@ -211,6 +306,7 @@ export function ProfilePage() {
                     <Grid size={{ xs: 12, md: 6 }}>
                       <CitizenTextField
                         id="profile-name-bn"
+                        disabled={connected || updateMutation.isPending}
                         label={dict.auth.fullNameBnLabel}
                         value={fullNameBn}
                         onValueChange={setFullNameBn}
@@ -219,6 +315,7 @@ export function ProfilePage() {
                     <Grid size={{ xs: 12, md: 6 }}>
                       <CitizenPhoneField
                         id="profile-phone"
+                        disabled={connected || updateMutation.isPending}
                         label={dict.auth.phoneLabel}
                         required
                         value={phone}
@@ -239,6 +336,11 @@ export function ProfilePage() {
                           { value: 'bn', label: 'বাংলা' },
                           { value: 'sr', label: 'Српски' },
                         ]}
+                        disabled={
+                          updateMutation.isPending ||
+                          (connected &&
+                            (!preferenceQuery.data || preferenceQuery.isFetching || preferenceQuery.isError))
+                        }
                         onValueChange={setPreferredLanguage}
                       />
                     </Grid>
@@ -246,6 +348,7 @@ export function ProfilePage() {
                       <Grid size={{ xs: 12 }}>
                         <CitizenTextField
                           id="profile-rep-title"
+                          disabled={connected || updateMutation.isPending}
                           label={dict.auth.repTitleLabel}
                           value={representativeTitle}
                           onValueChange={setRepresentativeTitle}
@@ -255,7 +358,16 @@ export function ProfilePage() {
                   </Grid>
 
                   <Box>
-                    <Button type="submit" variant="contained" size="large" disabled={updateMutation.isPending}>
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      size="large"
+                      disabled={
+                        updateMutation.isPending ||
+                        (connected &&
+                          (!preferenceQuery.data || preferenceQuery.isFetching || preferenceQuery.isError))
+                      }
+                    >
                       {dict.profile.saveBtn}
                     </Button>
                   </Box>

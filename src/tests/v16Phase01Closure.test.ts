@@ -9,6 +9,7 @@ import {
 import {
   buildSessionFromSupabaseAndA78,
   fetchAuthoritativeSessionAccess,
+  fetchManagedCitizenAccess,
   resolveAuthoritativeCitizenProfile,
   type SupabaseUserPayload,
 } from '../api/client/managedAuthClient';
@@ -532,4 +533,73 @@ test('V1.6 Task 04: A18 claim activation recovery enforces strict client-referen
   assert.deepEqual(unknownRef, { accepted: true, cooldownSeconds: 30 });
 
   devSandboxServer.reset();
+});
+
+test('Rev34: ordinary managed sign-in resolves actual A85 activation and preference without extra MFA', async () => {
+  const base = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
+  const config = { apiBaseUrl: base, supabaseAnonKey: 'test-public-key' };
+  const user = { ...BASE_USER, user_metadata: { fullNameEn: 'Demo citizen', preferredLanguage: 'en' } };
+  const a78 = {
+    subjectId: user.id,
+    activeRoles: ['CITIZEN'],
+    allowedWorkspaces: ['CITIZEN'],
+    allowedActions: ['A01', 'A85', 'A78', 'A77'],
+  };
+  const envelope = (data: unknown) => new Response(JSON.stringify({ data, meta: VALID_META }), { status: 200 });
+  for (const status of ['ACTIVE', 'PENDING_ACTIVATION'] as const) {
+    const calls: string[] = [];
+    const projection = await fetchManagedCitizenAccess('demo-token', user, config, undefined, async (url, init) => {
+      calls.push(String(url));
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer demo-token');
+      assert.equal(init?.redirect, 'error');
+      return String(url).endsWith('/session/access')
+        ? envelope(a78)
+        : envelope({
+            accountId: '11111111-1111-4111-8111-111111111111',
+            revision: 1,
+            status,
+            preferredLanguage: 'BN',
+            clientRef: 'DEMO-1',
+            allowedActions: ['A20'],
+          });
+    });
+    assert.deepEqual(calls, [`${base}/session/access`, `${base}/me/preferences`]);
+    const profile = resolveAuthoritativeCitizenProfile(user, projection);
+    assert.equal(profile.accountActivated, status === 'ACTIVE');
+    assert.equal(profile.preferredLanguage, 'bn');
+    assert.equal(profile.clientReference, 'DEMO-1');
+  }
+  let calls = 0;
+  const pre = await fetchManagedCitizenAccess('demo-token', user, config, undefined, async () => {
+    calls++;
+    return envelope({ ...a78, allowedActions: ['A01', 'A77', 'A78'] });
+  });
+  assert.equal(calls, 1);
+  assert.equal(pre.accountStatus, 'PRE_ENROLLMENT');
+  assert.equal(resolveAuthoritativeCitizenProfile(user, pre).accountActivated, false);
+  for (const role of [
+    'BD_INTAKE',
+    'BD_REVIEWER',
+    'BD_LEAD',
+    'RS_INTAKE',
+    'RS_LEAD',
+    'RS_INSPECTOR',
+    'RS_DECIDER',
+    'RS_RELEASER',
+  ]) {
+    assert.throws(
+      () => resolveAuthoritativeCitizenProfile(user, { ...a78, activeRoles: ['CITIZEN', role] }),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'FORBIDDEN'
+    );
+  }
+  for (const ws of ['BD', 'RS']) {
+    assert.throws(() => resolveAuthoritativeCitizenProfile(user, { ...a78, allowedWorkspaces: ['CITIZEN', ws] }));
+  }
+  await assert.rejects(
+    () =>
+      fetchManagedCitizenAccess('demo-token', user, config, undefined, async (url) =>
+        String(url).endsWith('/session/access') ? envelope(a78) : new Response('{}', { status: 404 })
+      ),
+    ApiClientError
+  );
 });

@@ -1,6 +1,8 @@
 import { appConfig } from '../../app/configuration/env';
 import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import { computeFileSha256Hex } from '../../utilities/crypto';
+import { createIdempotencyKey } from '../../utilities/format';
+import { selectLocalizedText, isSerbianMissingBackendTranslation } from '../../utilities/localizeRecord';
 import { isValidPassport } from '../../utilities/validation';
 import {
   assertSafeRemoteRequestOrigin,
@@ -22,7 +24,8 @@ import {
   validateAuthRegisterResponse,
   validateAuthResendVerificationResponse,
   validateAuthSession,
-  validateAuthUserProfile,
+  validateHostedAccountPreferences,
+  confirmHostedPreferenceWrite,
   validateAuthorizedDocumentPreview,
   validateAuthorizedReportDownload,
   validateCitizenApplication,
@@ -32,11 +35,14 @@ import {
   validateCompanyRosterList,
   validateDashboardSummary,
   validateFileGrantDescriptor,
-  validateNotificationItem,
-  validateNotificationList,
+  validateHostedNoticePage,
+  validateNoticeReadConfirmation,
   validatePaymentOrder,
   validateReferenceDataset,
-  validateReferenceSetResponse,
+  validateHostedReferencePage,
+  mergeHostedReferenceLocales,
+  type HostedReferenceOption,
+  type HostedReferencePage,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
   validateVerificationReportList,
@@ -54,6 +60,7 @@ import type {
   AuthResendVerificationResponse,
   AuthSession,
   AuthUserProfile,
+  HostedAccountPreferences,
   AuthorizedDocumentPreview,
   AuthorizedReportDownload,
   CitizenApplication,
@@ -64,7 +71,7 @@ import type {
   DocumentUploadPayload,
   FileGrantDescriptor,
   LanguageCode,
-  NotificationItem,
+  PortalNotification,
   PaymentOrder,
   PublishedWellbeingArticle,
   ReferenceDataset,
@@ -282,23 +289,88 @@ export const citizenApi = {
         signal
       );
     }
+    // Verified public A62 catalog names; do not assume fixture trade/city/document IDs exist in SQL.
+    const supported: Partial<Record<ReferenceSetQuery['set'], string>> = {
+      divisions: 'project_division',
+      districts: 'project_district',
+      nationalities: 'project_country',
+    };
+    const set = supported[query.set];
     const scopedSetContract: ApiOperationContract = {
       ...CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
       path: '/reference/:set',
       authoritativePath: null,
+      authRequired: false,
+      authMechanism: 'NONE',
+      authorizedAccounts: ['PUBLIC', 'INDIVIDUAL', 'COMPANY'],
+      requiredPermissions: [],
     };
-    return executeRemoteHttpRequest<ReferenceSetResponse>({
-      contract: scopedSetContract,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { set: query.set },
-      query: {
-        parentId: query.parentId,
-        locale: locale.toUpperCase(),
-      },
-      signal,
-      responseValidator: validateReferenceSetResponse,
-    });
+    const invalid = () =>
+      new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        operationId: scopedSetContract.operationId,
+        statusCode: 502,
+        message: 'A62 returned an inconsistent catalog snapshot.',
+      });
+    if (!set) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        operationId: scopedSetContract.operationId,
+        statusCode: 503,
+        message: 'No authoritative reference catalog mapping is available for this set.',
+      });
+    }
+    const read = async (language: 'EN' | 'BN', version?: string): Promise<HostedReferenceOption[]> => {
+      let cursor: string | undefined;
+      let total: number | undefined;
+      let snapshotVersion = version;
+      const seenCodes = new Set<string>();
+      const seenCursors = new Set<string>();
+      const items: HostedReferenceOption[] = [];
+      do {
+        // Do not attach a bearer token to these specifically public reference sets.
+        const page: HostedReferencePage = await executeRemoteHttpRequest<HostedReferencePage>({
+          contract: scopedSetContract,
+          pathParams: { set },
+          query: { locale: language, parent: query.parentId, limit: '50', cursor, version },
+          signal,
+          responseValidator: validateHostedReferencePage,
+        });
+        total ??= page.total;
+        if (total !== page.total) throw invalid();
+        for (const item of page.items) {
+          snapshotVersion ??= item.version;
+          if (
+            item.set !== set ||
+            item.version !== snapshotVersion ||
+            seenCodes.has(item.code) ||
+            (query.parentId && item.parentCode !== query.parentId)
+          ) {
+            throw invalid();
+          }
+          seenCodes.add(item.code);
+          items.push(item);
+        }
+        cursor = page.nextCursor;
+        if (
+          items.length > total ||
+          (!cursor && items.length !== total) ||
+          (cursor && (items.length >= total || seenCursors.has(cursor)))
+        ) {
+          throw invalid();
+        }
+        if (cursor) seenCursors.add(cursor);
+      } while (cursor);
+      return items;
+    };
+    const en = await read('EN');
+    const bn = await read('BN', en[0]?.version);
+    return {
+      set: query.set,
+      parentId: query.parentId,
+      locale,
+      items: mergeHostedReferenceLocales(en, bn, scopedSetContract.operationId),
+    };
   },
 
   async getWellbeingContent(
@@ -314,7 +386,7 @@ export const citizenApi = {
     }
     return executeRemoteHttpRequest<readonly PublishedWellbeingArticle[]>({
       contract: CITIZEN_API_OPERATIONS.PUBLIC_GET_WELLBEING_CONTENT,
-      query: locale ? { locale: locale.toUpperCase() } : undefined,
+      query: { locale: locale === 'bn' ? 'BN' : 'EN' },
       signal,
       responseValidator: validateWellbeingArticles,
     });
@@ -1498,57 +1570,131 @@ export const citizenApi = {
 
   async listNotifications(
     accessToken: string | null,
-    signal?: AbortSignal
-  ): Promise<NotificationItem[]> {
+    signal?: AbortSignal,
+    language: LanguageCode = 'en'
+  ): Promise<PortalNotification[]> {
     if (SANDBOX_ENABLED) {
-      return runSandboxOperation(
+      const items = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.NOTIF_LIST,
         () => devSandboxServer.listNotifications(accessToken),
         signal
       );
+      return items.map((item) => ({
+        notificationId: item.notificationId,
+        createdAt: item.createdAt,
+        read: item.read,
+        title: selectLocalizedText(language, { en: item.titleEn, bn: item.titleBn, sr: item.titleSr }),
+        body: selectLocalizedText(language, { en: item.bodyEn, bn: item.bodyBn, sr: item.bodySr }),
+        englishFallback:
+          isSerbianMissingBackendTranslation(language, item.titleSr) ||
+          isSerbianMissingBackendTranslation(language, item.bodySr),
+        actionPath: item.actionPath,
+      }));
     }
-    return executeRemoteHttpRequest<NotificationItem[]>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_LIST,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      signal,
-      responseValidator: validateNotificationList,
-    });
+    const contract = CITIZEN_API_OPERATIONS.NOTIF_LIST;
+    const items: PortalNotification[] = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    let expectedTotal: number | undefined;
+    do {
+      const page = await executeRemoteHttpRequest({
+        contract,
+        accessToken,
+        accountContext: getRegisteredSessionAccountContext(accessToken),
+        query: { locale: language === 'bn' ? 'BN' : 'EN', limit: '50', cursor },
+        signal,
+        responseValidator: validateHostedNoticePage,
+      });
+      const invalidPage = () =>
+        new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Notice snapshot is incomplete or inconsistent.',
+          operationId: contract.operationId,
+          statusCode: 502,
+        });
+      expectedTotal ??= page.total;
+      if (page.total !== expectedTotal) throw invalidPage();
+      for (const item of page.items) {
+        if (seenIds.has(item.noticeId)) throw invalidPage();
+        seenIds.add(item.noticeId);
+        items.push({
+          notificationId: item.noticeId,
+          createdAt: item.createdAt,
+          read: Boolean(item.readAt),
+          title: item.title,
+          body: item.body,
+          englishFallback: language === 'sr',
+        });
+      }
+      cursor = page.nextCursor;
+      if (
+        items.length > expectedTotal ||
+        (!cursor && items.length !== expectedTotal) ||
+        (cursor && (items.length >= expectedTotal || seenCursors.has(cursor)))
+      ) {
+        throw invalidPage();
+      }
+      if (cursor) seenCursors.add(cursor);
+    } while (cursor);
+    return items;
   },
 
-  async markNotificationRead(
-    accessToken: string | null,
-    notificationId: string
-  ): Promise<NotificationItem> {
+  async markNotificationRead(accessToken: string | null, notificationId: string): Promise<void> {
     if (SANDBOX_ENABLED) {
-      return runSandboxOperation(
-        CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
-        () => devSandboxServer.markNotificationRead(accessToken, notificationId)
+      await runSandboxOperation(CITIZEN_API_OPERATIONS.NOTIF_MARK_READ, () =>
+        devSandboxServer.markNotificationRead(accessToken, notificationId)
       );
+      return;
     }
-    return executeRemoteHttpRequest<NotificationItem>({
+    const requestKey = createIdempotencyKey('notice-read');
+    await executeRemoteHttpRequest<void>({
       contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { notificationId },
-      responseValidator: validateNotificationItem,
+      body: { requestKey },
+      idempotencyKey: requestKey,
+      responseValidator: (raw, operationId) =>
+        validateNoticeReadConfirmation(raw, operationId, notificationId),
     });
   },
 
-  async markAllNotificationsRead(accessToken: string | null): Promise<void> {
+  async markAllNotificationsRead(
+    accessToken: string | null,
+    language: LanguageCode = 'en'
+  ): Promise<void> {
     if (SANDBOX_ENABLED) {
-      await runSandboxOperation(
-        CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
-        () => devSandboxServer.markAllNotificationsRead(accessToken)
+      await runSandboxOperation(CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ, () =>
+        devSandboxServer.markAllNotificationsRead(accessToken)
       );
       return;
     }
-    await executeRemoteHttpRequest<void>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
+    // A66 is per notice; take a complete authorized snapshot before mutating it.
+    const snapshot = await citizenApi.listNotifications(accessToken, undefined, language);
+    for (const item of snapshot) {
+      if (!item.read) await citizenApi.markNotificationRead(accessToken, item.notificationId);
+    }
+  },
+
+  async readProfilePreferences(
+    accessToken: string | null,
+    signal?: AbortSignal
+  ): Promise<HostedAccountPreferences> {
+    const contract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
+      operationId: 'A85',
+      ledgerOperationId: 'A85',
+      method: 'GET',
+      requiresIdempotency: false,
+      requiresRevisionCheck: false,
+    };
+    return executeRemoteHttpRequest({
+      contract,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
-      expectVoid: true,
-      responseValidator: validateVoidResponse,
+      signal,
+      responseValidator: validateHostedAccountPreferences,
     });
   },
 
@@ -1560,20 +1706,47 @@ export const citizenApi = {
       phone?: string;
       preferredLanguage?: LanguageCode;
       representativeTitle?: string;
-    }
+    },
+    hosted?: { user: AuthUserProfile; before: HostedAccountPreferences; requestKey: string }
   ): Promise<AuthUserProfile> {
     if (SANDBOX_ENABLED) {
-      return runSandboxOperation(
-        CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
-        () => devSandboxServer.updateProfile(accessToken, payload)
+      return runSandboxOperation(CITIZEN_API_OPERATIONS.PROFILE_UPDATE, () =>
+        devSandboxServer.updateProfile(accessToken, payload)
       );
     }
-    return executeRemoteHttpRequest<AuthUserProfile>({
-      contract: CITIZEN_API_OPERATIONS.PROFILE_UPDATE,
+    const contract = CITIZEN_API_OPERATIONS.PROFILE_UPDATE;
+    // A20 cannot update managed identity or verified contacts. Those require their own verified flow.
+    const language =
+      payload.preferredLanguage === 'en' ? 'EN' : payload.preferredLanguage === 'bn' ? 'BN' : null;
+    if (
+      !hosted ||
+      !language ||
+      !hosted.before.allowedActions.includes('A20') ||
+      (hosted.user.clientReference && hosted.before.clientRef !== hosted.user.clientReference) ||
+      (payload.fullNameEn !== undefined && payload.fullNameEn !== hosted.user.fullNameEn) ||
+      (payload.fullNameBn !== undefined && payload.fullNameBn !== hosted.user.fullNameBn) ||
+      (payload.phone !== undefined && payload.phone !== hosted.user.phone) ||
+      (payload.representativeTitle !== undefined &&
+        payload.representativeTitle !== hosted.user.representativeTitle)
+    ) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        operationId: contract.operationId,
+        statusCode: 422,
+        message: 'Only an authorized EN/BN preference change is supported by A20.',
+      });
+    }
+    const updated = await executeRemoteHttpRequest({
+      contract,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
-      body: payload,
-      responseValidator: validateAuthUserProfile,
+      body: { preferredLanguage: language },
+      idempotencyKey: hosted.requestKey,
+      expectedRevision: hosted.before.revision,
+      responseValidator: validateHostedAccountPreferences,
     });
+    const readback = await citizenApi.readProfilePreferences(accessToken);
+    confirmHostedPreferenceWrite(hosted.before, updated, readback, language, contract.operationId);
+    return { ...hosted.user, preferredLanguage: language === 'BN' ? 'bn' : 'en' };
   },
 };

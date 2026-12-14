@@ -55,8 +55,8 @@ export function PortalLayout() {
   );
 
   const { data: notifications = [] } = useQuery({
-    queryKey: citizenQueryKeys.notifications(queryScope),
-    queryFn: ({ signal }) => citizenApi.listNotifications(accessToken, signal),
+    queryKey: citizenQueryKeys.notifications(queryScope, language),
+    queryFn: ({ signal }) => citizenApi.listNotifications(accessToken, signal, language),
     enabled: Boolean(accessToken),
   });
 

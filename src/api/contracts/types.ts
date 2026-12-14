@@ -92,6 +92,8 @@ export interface SessionAccessProjection {
   readonly representativeTitle?: string;
   readonly clientReference?: string;
   readonly companyAccess?: readonly CompanyAccessRecord[];
+  /** Authoritative A85 preference attached to the managed session projection. */
+  readonly preferredLanguage?: LanguageCode;
 }
 
 export interface AuthSession {
@@ -131,6 +133,16 @@ export interface AuthUserProfile {
   readonly companyName?: string;
   readonly companyRegNumber?: string;
   readonly representativeTitle?: string;
+}
+
+/** Authoritative A85/A20 AccountView. Not a replacement for managed Auth identity. */
+export interface HostedAccountPreferences {
+  readonly accountId: string;
+  readonly revision: number;
+  readonly status: 'ACTIVE' | 'PENDING_ACTIVATION';
+  readonly clientRef?: string;
+  readonly preferredLanguage: 'EN' | 'BN';
+  readonly allowedActions: readonly string[];
 }
 
 export interface AuthLoginPayload {
@@ -471,6 +483,17 @@ export interface NotificationItem {
   readonly read: boolean;
   readonly actionPath?: string;
   readonly relatedApplicationId?: string;
+}
+
+/** Actual localized notice projection used by the portal (no fabricated translation or case ID). */
+export interface PortalNotification {
+  readonly notificationId: string;
+  readonly createdAt: string;
+  readonly read: boolean;
+  readonly title: string;
+  readonly body: string;
+  readonly englishFallback: boolean;
+  readonly actionPath?: string;
 }
 
 export interface DashboardSummary {
