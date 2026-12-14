@@ -77,9 +77,12 @@ test('CIT-01: Centralized operation registry has all 36 unique reconciled operat
   assert.equal(getOperationContract('AUTH_RESEND_VERIFICATION').operationId, 'OW_CIT_AUTH_008');
   assert.equal(getOperationContract('AUTH_REFRESH_SESSION').operationId, 'OW_CIT_AUTH_009');
   assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').ledgerOperationId, 'A19');
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
   assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').operationId, 'OW_CIT_CLAIM_002');
   assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').ledgerOperationId, 'A18');
-  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').handoffStatus, 'CONTRACT_MISMATCH_IN_CANDIDATE');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
 });
 
 test('CIT-06: Production API & Managed Auth config forbids sandbox fallback, rejects service_role keys, and sets CORS-safe credentials', () => {

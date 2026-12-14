@@ -422,13 +422,13 @@ test('V1.5 Fix 02 & Fix 03: release gate blocks certified production when hosted
   assert.equal(fullPassReport.exitCode, 0);
   assert.equal(fullPassReport.report.certifiedReleasePermitted, true);
 
-  // API registry reconciliation invariants: 36 operations, 27 authoritative + 9 honestly null
+  // API registry reconciliation invariants: 36 operations, 30 authoritative + 6 honestly null (4 composite + 2 OW13)
   const allOps = Object.values(CITIZEN_API_OPERATIONS);
   assert.equal(allOps.length, 36);
   const nonNullPaths = allOps.filter((op) => op.authoritativePath !== null);
   const nullPaths = allOps.filter((op) => op.authoritativePath === null);
-  assert.equal(nonNullPaths.length, 27);
-  assert.equal(nullPaths.length, 9);
+  assert.equal(nonNullPaths.length, 30);
+  assert.equal(nullPaths.length, 6);
 
   const a18Gap = ALL_BACKEND_HANDOFF_GAPS.find((g) => g.operationId === 'OW_CIT_CLAIM_002');
   assert.ok(a18Gap);

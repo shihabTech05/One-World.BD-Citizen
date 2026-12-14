@@ -15,9 +15,11 @@ import {
 import { PersonAddAlt1Outlined as PersonAddAlt1OutlinedIcon } from '@mui/icons-material';
 import { AddCircleOutlined as AddCircleOutlineIcon } from '@mui/icons-material';
 import { EditOutlined as EditOutlinedIcon } from '@mui/icons-material';
+import { VisibilityOutlined as VisibilityOutlinedIcon } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { appConfig } from '../../app/configuration/env';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
@@ -25,6 +27,7 @@ import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/com
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
 import {
   CitizenAutocompleteField,
+  CitizenCheckboxField,
   CitizenNumericField,
   CitizenPhoneField,
   CitizenTextField,
@@ -35,7 +38,10 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { CompanyRosterCitizen } from '../../api/contracts/types';
+import {
+  AUTHORITY_NOTICE_VERSION,
+  type CompanyRosterCitizen,
+} from '../../api/contracts/types';
 import { createIdempotencyKey, toLocaleDigits } from '../../utilities/format';
 import { selectDisplayName, selectLocalizedText } from '../../utilities/localizeRecord';
 import { isValidBdPhone, isValidEmail, isValidNid, isValidPassport } from '../../utilities/validation';
@@ -64,6 +70,8 @@ export function CompanyRosterPage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [tradeCategory, setTradeCategory] = useState('');
+  const [authorityConfirmed, setAuthorityConfirmed] = useState(false);
+  const [detailCitizenId, setDetailCitizenId] = useState<string | null>(null);
 
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
@@ -84,6 +92,7 @@ export function CompanyRosterPage() {
     setPhone('');
     setEmail('');
     setTradeCategory('');
+    setAuthorityConfirmed(false);
     setFormError(null);
     setFieldErrors({});
   };
@@ -97,6 +106,7 @@ export function CompanyRosterPage() {
     setPhone('');
     setEmail('');
     setTradeCategory('');
+    setAuthorityConfirmed(false);
     setFormError(null);
     setFieldErrors({});
     setDialogOpen(true);
@@ -111,6 +121,7 @@ export function CompanyRosterPage() {
     setPhone(row.phone);
     setEmail(row.email);
     setTradeCategory(row.tradeCategory);
+    setAuthorityConfirmed(Boolean(row.authorityConfirmed ?? true));
     setFormError(null);
     setFieldErrors({});
     setDialogOpen(true);
@@ -120,6 +131,12 @@ export function CompanyRosterPage() {
     queryKey: citizenQueryKeys.companyRoster(queryScope),
     queryFn: ({ signal }) => citizenApi.listCompanyRoster(accessToken, signal),
     enabled: Boolean(accessToken),
+  });
+
+  const detailQuery = useQuery({
+    queryKey: [...citizenQueryKeys.companyRoster(queryScope), 'detail', detailCitizenId],
+    queryFn: ({ signal }) => citizenApi.getCompanyRosterCitizenDetail(accessToken, detailCitizenId!, signal),
+    enabled: Boolean(accessToken && detailCitizenId),
   });
 
   const refQuery = useQuery({
@@ -132,7 +149,18 @@ export function CompanyRosterPage() {
     mutationFn: () =>
       citizenApi.addCompanyRosterCitizen(
         accessToken,
-        { fullNameEn, fullNameBn, passportNumber, nidNumber, phone, email, tradeCategory },
+        {
+          fullNameEn,
+          fullNameBn,
+          passportNumber,
+          nidNumber,
+          phone,
+          email,
+          tradeCategory,
+          authorityConfirmed: true,
+          authorityNoticeVersion: AUTHORITY_NOTICE_VERSION,
+          expectedVersion: 1,
+        },
         createIdempotencyKey('roster')
       ),
     onSuccess: () => {
@@ -190,6 +218,9 @@ export function CompanyRosterPage() {
     }
     if (!tradeCategory) {
       nextErrors.tradeCategory = dict.validation.required;
+    }
+    if (!editingCitizenId && !authorityConfirmed) {
+      nextErrors.authorityConfirmed = dict.validation.required;
     }
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
@@ -291,8 +322,17 @@ export function CompanyRosterPage() {
           <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
             <Button
               size="small"
+              variant="text"
+              startIcon={<VisibilityOutlinedIcon />}
+              onClick={() => setDetailCitizenId(row.citizenId)}
+            >
+              {dict.company.viewCitizenBtn}
+            </Button>
+            <Button
+              size="small"
               variant="outlined"
               startIcon={<EditOutlinedIcon />}
+              disabled={!appConfig.useDevSandbox}
               onClick={() => openEditDialog(row)}
             >
               {dict.company.editCitizenBtn}
@@ -330,6 +370,12 @@ export function CompanyRosterPage() {
           </Button>
         }
       />
+
+      {!appConfig.useDevSandbox && (
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          {dict.company.remoteEditDisabledNotice}
+        </Alert>
+      )}
 
       {rosterQuery.isLoading ? (
         <LoadingSkeleton rows={4} />
@@ -372,8 +418,17 @@ export function CompanyRosterPage() {
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                 <Button
                   size="small"
+                  variant="text"
+                  startIcon={<VisibilityOutlinedIcon />}
+                  onClick={() => setDetailCitizenId(row.citizenId)}
+                >
+                  {dict.company.viewCitizenBtn}
+                </Button>
+                <Button
+                  size="small"
                   variant="outlined"
                   startIcon={<EditOutlinedIcon />}
+                  disabled={!appConfig.useDevSandbox}
                   onClick={() => openEditDialog(row)}
                 >
                   {dict.company.editCitizenBtn}
@@ -498,6 +553,23 @@ export function CompanyRosterPage() {
                     }}
                   />
                 </Grid>
+                {!editingCitizenId && (
+                  <Grid size={{ xs: 12 }}>
+                    <CitizenCheckboxField
+                      id="roster-authority-confirmed"
+                      checked={authorityConfirmed}
+                      label={<Typography variant="body2">{dict.company.authorityConfirmLabel}</Typography>}
+                      errorText={fieldErrors.authorityConfirmed}
+                      onCheckedChange={(checked) => {
+                        setAuthorityConfirmed(checked);
+                        clearFieldError('authorityConfirmed');
+                      }}
+                    />
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                      {dict.company.authorityNoticeVersionLabel}: {AUTHORITY_NOTICE_VERSION}
+                    </Typography>
+                  </Grid>
+                )}
               </Grid>
             </Stack>
           </DialogContent>
@@ -518,6 +590,127 @@ export function CompanyRosterPage() {
             </Button>
           </DialogActions>
         </Box>
+      </Dialog>
+
+      <Dialog open={Boolean(detailCitizenId)} onClose={() => setDetailCitizenId(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{dict.company.detailDialogTitle}</DialogTitle>
+        <DialogContent dividers sx={{ p: { xs: 2.5, sm: 3 } }}>
+          {detailQuery.isLoading ? (
+            <LoadingSkeleton rows={3} />
+          ) : detailQuery.error ? (
+            <ErrorState
+              message={formatUserFacingApiError(detailQuery.error, dict)}
+              onRetry={() => detailQuery.refetch()}
+            />
+          ) : detailQuery.data ? (
+            <Stack spacing={2}>
+              {!appConfig.useDevSandbox && (
+                <Alert severity="info">{dict.company.detailRemoteMaskedNote}</Alert>
+              )}
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                  {selectDisplayName(language, detailQuery.data.fullNameEn, detailQuery.data.fullNameBn)}
+                </Typography>
+                <StatusChip status={detailQuery.data.claimStatus} />
+              </Stack>
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.company.detailPassportLabel}
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
+                    {detailQuery.data.passportMasked ?? detailQuery.data.passportNumber}
+                  </Typography>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.company.detailNidLabel}
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
+                    {detailQuery.data.nidMasked ?? detailQuery.data.nidNumber}
+                  </Typography>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.company.detailPhoneLabel}
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                    {detailQuery.data.phone}
+                  </Typography>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.auth.emailLabel}
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                    {detailQuery.data.email}
+                  </Typography>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.company.detailTradeLabel}
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                    {(() => {
+                      const found = trades.find((t) => t.code === detailQuery.data.tradeCategory);
+                      return found
+                        ? selectLocalizedText(language, {
+                            en: found.labelEn,
+                            bn: found.labelBn,
+                            sr: found.labelSr,
+                          })
+                        : detailQuery.data.tradeCategory;
+                    })()}
+                  </Typography>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.company.detailClaimCodeLabel}
+                  </Typography>
+                  <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
+                    {detailQuery.data.claimCode ?? '—'}
+                  </Typography>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {dict.company.appsCol}
+                  </Typography>
+                  <Typography variant="body1" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                    {toLocaleDigits(detailQuery.data.activeApplicationCount, language)}
+                  </Typography>
+                </Grid>
+                {detailQuery.data.authorityNoticeVersion && (
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {dict.company.authorityNoticeVersionLabel}
+                    </Typography>
+                    <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                      {detailQuery.data.authorityNoticeVersion}
+                    </Typography>
+                  </Grid>
+                )}
+              </Grid>
+            </Stack>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button variant="outlined" onClick={() => setDetailCitizenId(null)}>
+            {dict.common.close}
+          </Button>
+          {detailQuery.data && (
+            <Button
+              variant="contained"
+              startIcon={<AddCircleOutlineIcon />}
+              onClick={() => {
+                const targetId = detailQuery.data!.citizenId;
+                setDetailCitizenId(null);
+                navigate(`/portal/applications/new?citizenId=${encodeURIComponent(targetId)}`);
+              }}
+            >
+              {dict.company.startAppForCitizen}
+            </Button>
+          )}
+        </DialogActions>
       </Dialog>
 
       <Snackbar

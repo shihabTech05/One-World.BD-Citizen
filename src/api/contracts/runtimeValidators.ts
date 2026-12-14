@@ -1268,13 +1268,39 @@ export function validateCompanyRosterCitizen(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Company roster citizen payload must be an object.');
   }
+  const rawPassport = optionalString(raw, 'passportNumber', operationId, 'CompanyRosterCitizen')?.trim();
+  const rawPassportMasked = optionalString(raw, 'passportMasked', operationId, 'CompanyRosterCitizen')?.trim();
+  const passportNumber = rawPassport || rawPassportMasked;
+  if (!passportNumber) {
+    throwUnexpectedResponse(operationId, 'CompanyRosterCitizen is missing passportNumber or passportMasked.');
+  }
+  const rawNid = optionalString(raw, 'nidNumber', operationId, 'CompanyRosterCitizen')?.trim();
+  const rawNidMasked = optionalString(raw, 'nidMasked', operationId, 'CompanyRosterCitizen')?.trim();
+  const nidNumber = rawNid ?? rawNidMasked ?? '';
+  const revision = optionalNonNegativeNumber(raw, 'revision', operationId, 'CompanyRosterCitizen');
+  if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
+    throwUnexpectedResponse(operationId, 'CompanyRosterCitizen revision must be an integer >= 1.');
+  }
+  const authorityNoticeVersion = optionalString(
+    raw,
+    'authorityNoticeVersion',
+    operationId,
+    'CompanyRosterCitizen'
+  );
+  const authorityConfirmed =
+    raw.authorityConfirmed !== undefined && raw.authorityConfirmed !== null
+      ? requireBoolean(raw, 'authorityConfirmed', operationId, 'CompanyRosterCitizen')
+      : undefined;
+
   return {
     citizenId: requireNonEmptyString(raw, 'citizenId', operationId, 'CompanyRosterCitizen'),
     companyId: requireNonEmptyString(raw, 'companyId', operationId, 'CompanyRosterCitizen'),
     fullNameEn: requireNonEmptyString(raw, 'fullNameEn', operationId, 'CompanyRosterCitizen'),
     fullNameBn: requireString(raw, 'fullNameBn', operationId, 'CompanyRosterCitizen'),
-    passportNumber: requireNonEmptyString(raw, 'passportNumber', operationId, 'CompanyRosterCitizen'),
-    nidNumber: requireString(raw, 'nidNumber', operationId, 'CompanyRosterCitizen'),
+    passportNumber,
+    ...(rawPassportMasked ? { passportMasked: rawPassportMasked } : {}),
+    nidNumber,
+    ...(rawNidMasked ? { nidMasked: rawNidMasked } : {}),
     phone: requireString(raw, 'phone', operationId, 'CompanyRosterCitizen'),
     email: requireNonEmptyString(raw, 'email', operationId, 'CompanyRosterCitizen'),
     tradeCategory: requireString(raw, 'tradeCategory', operationId, 'CompanyRosterCitizen'),
@@ -1287,6 +1313,9 @@ export function validateCompanyRosterCitizen(
       'CompanyRosterCitizen'
     ),
     addedAt: requireIsoTimestamp(raw, 'addedAt', operationId, 'CompanyRosterCitizen'),
+    ...(revision !== undefined ? { revision } : {}),
+    ...(authorityConfirmed !== undefined ? { authorityConfirmed } : {}),
+    ...(authorityNoticeVersion !== undefined ? { authorityNoticeVersion } : {}),
   };
 }
 
@@ -1978,6 +2007,15 @@ function validateEvidenceRequestItem(
     return slot as DocumentSlotCode;
   });
 
+  const version = optionalNonNegativeNumber(raw, 'version', operationId, 'EvidenceRequestItem');
+  if (version !== undefined && (!Number.isSafeInteger(version) || version < 1)) {
+    throwUnexpectedResponse(operationId, 'EvidenceRequestItem version must be an integer >= 1.');
+  }
+  const revision = optionalNonNegativeNumber(raw, 'revision', operationId, 'EvidenceRequestItem');
+  if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) {
+    throwUnexpectedResponse(operationId, 'EvidenceRequestItem revision must be an integer >= 1.');
+  }
+
   return {
     requestId: requireNonEmptyString(raw, 'requestId', operationId, 'EvidenceRequestItem'),
     applicationId,
@@ -1995,6 +2033,8 @@ function validateEvidenceRequestItem(
       operationId,
       'EvidenceRequestItem'
     ),
+    ...(version !== undefined ? { version } : {}),
+    ...(revision !== undefined ? { revision } : {}),
     applicantResponseNote: optionalString(
       raw,
       'applicantResponseNote',

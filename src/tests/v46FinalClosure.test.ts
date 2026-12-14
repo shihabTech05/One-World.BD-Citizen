@@ -461,22 +461,24 @@ test('V4.6 Batch H & Negative Security: Company Roster, Assisted Lifecycle, A18/
   );
 });
 
-test('V4.6 Honest Contract Accounting: 36 operations, 35 work packages (30 applicable), and explicit 6-gap dependency register', () => {
+test('V4.6/V5.2 Honest Contract Accounting: 36 operations (30 standalone + 4 composite + 2 OW13), 35 work packages (30 applicable, 27 PASS)', () => {
   const allOps = Object.values(CITIZEN_API_OPERATIONS);
   assert.equal(allOps.length, 36);
-  const unpublishedOps = allOps.filter((op) => op.authoritativePath === null);
-  assert.equal(unpublishedOps.length, 9);
+  const nullOps = allOps.filter((op) => op.authoritativePath === null);
+  assert.equal(nullOps.length, 6);
 
-  // Verify the 6 unpublished backend routes remain strictly null (never fabricated)
-  for (const key of [
-    'AUTH_CLAIM_AND_ACTIVATE',
-    'AUTH_CLAIM_RECOVER',
-    'COMPANY_LIST_ROSTER',
-    'COMPANY_ADD_ROSTER_CITIZEN',
-    'EVIDENCE_SUBMIT_RESPONSE',
-    'CORRECTION_SUBMIT_REOPENED',
-  ] as const) {
+  // Verify A18, A19, A27 hold exact reconciled standalone paths & CORRECTION_SUBMIT_REOPENED uses A02/A07/A08
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
+  assert.equal(getOperationContract('EVIDENCE_SUBMIT_RESPONSE').authoritativePath, '/me/requests/:requestId/response');
+  assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').authoritativePath, null);
+  assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
+  assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').lifecyclePaths?.finalize, '/cases/:applicationId/finalize');
+
+  // Only the 2 unpublished OW13 roster routes remain PENDING_BACKEND_HANDOFF with null path
+  for (const key of ['COMPANY_LIST_ROSTER', 'COMPANY_ADD_ROSTER_CITIZEN'] as const) {
     assert.equal(getOperationContract(key).authoritativePath, null);
+    assert.equal(getOperationContract(key).handoffStatus, 'PENDING_BACKEND_HANDOFF');
   }
 
   assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.length, 35);

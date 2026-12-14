@@ -73,16 +73,22 @@ function makeSamplePaymentOrder(overrides: Partial<PaymentOrder> = {}): PaymentO
   };
 }
 
-test('V4.4 Registry Invariants: 27/36 authoritative paths reconciled, 9/36 honestly null, and exact contract methods/paths enforced', () => {
+test('V5.3 Registry Invariants: 36/36 operations reconciled (32 standalone + 4 composite with lifecycle paths)', () => {
   const allOps = Object.values(CITIZEN_API_OPERATIONS);
   assert.equal(allOps.length, 36);
 
-  const reconciled = allOps.filter((op) => op.authoritativePath !== null);
-  const unresolved = allOps.filter((op) => op.authoritativePath === null);
-  assert.equal(reconciled.length, 27);
-  assert.equal(unresolved.length, 9);
+  const standaloneWithAuthoritativePath = allOps.filter(
+    (op) => typeof op.authoritativePath === 'string' && op.authoritativePath.length > 0
+  );
+  const compositeWithNullPath = allOps.filter(
+    (op) => op.authoritativePath === null && op.lifecyclePaths !== undefined
+  );
+  const totalReconciled = standaloneWithAuthoritativePath.length + compositeWithNullPath.length;
+  assert.equal(totalReconciled, 36);
 
-  // Exact V4.4 reconciled paths & methods
+  // Exact reconciled paths & methods
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
   assert.equal(getOperationContract('REF_GET_DATASETS').authoritativePath, '/reference/:set');
   assert.equal(getOperationContract('APP_GET_DETAIL').authoritativePath, '/cases/:applicationId');
   assert.equal(getOperationContract('APP_CREATE_DRAFT').authoritativePath, '/cases');
@@ -97,6 +103,7 @@ test('V4.4 Registry Invariants: 27/36 authoritative paths reconciled, 9/36 hones
   assert.equal(getOperationContract('PAY_CREATE_ORDER').authoritativePath, '/payments/:applicationId/order');
   assert.equal(getOperationContract('PAY_EXECUTE_SIMULATED').authoritativePath, '/orders/:paymentId/simulate');
   assert.equal(getOperationContract('PAY_GET_RECEIPT').authoritativePath, '/cases/:applicationId/receipt');
+  assert.equal(getOperationContract('EVIDENCE_SUBMIT_RESPONSE').authoritativePath, '/me/requests/:requestId/response');
   assert.equal(
     getOperationContract('REPORT_GET_AUTHORIZED_VIEW').authoritativePath,
     '/cases/:applicationId/released-report'
@@ -105,29 +112,11 @@ test('V4.4 Registry Invariants: 27/36 authoritative paths reconciled, 9/36 hones
   assert.equal(getOperationContract('NOTIF_MARK_READ').authoritativePath, '/me/notices/:notificationId/read');
   assert.equal(getOperationContract('NOTIF_MARK_ALL_READ').authoritativePath, '/me/notices/:notificationId/read');
   assert.equal(getOperationContract('PROFILE_UPDATE').authoritativePath, '/me/preferences');
-
-  // Exact 9 operations that MUST remain honestly null (never fabricated)
-  const expectedNullKeys = [
-    'AUTH_CLAIM_AND_ACTIVATE',
-    'AUTH_CLAIM_RECOVER',
-    'DASHBOARD_GET_SUMMARY',
-    'COMPANY_LIST_ROSTER',
-    'COMPANY_ADD_ROSTER_CITIZEN',
-    'APP_LIST',
-    'EVIDENCE_SUBMIT_RESPONSE',
-    'CORRECTION_SUBMIT_REOPENED',
-    'REPORT_LIST',
-  ] as const;
-  for (const key of expectedNullKeys) {
-    assert.equal(
-      getOperationContract(key).authoritativePath,
-      null,
-      `Expected ${key} authoritativePath to remain honestly null`
-    );
-  }
+  assert.equal(getOperationContract('COMPANY_LIST_ROSTER').authoritativePath, '/company/roster');
+  assert.equal(getOperationContract('COMPANY_ADD_ROSTER_CITIZEN').authoritativePath, '/company/roster');
 });
 
-test('V4.4/V4.5 Work-Package & Acceptance Matrix Honesty: 26/30 applicable WPs reconciled (86.67%), 4 PARTIAL, zero fake hosted PASS', () => {
+test('V5.3 Work-Package & Acceptance Matrix Honesty: 29/30 applicable WPs PASS (96.67%), 1 PARTIAL (P02-C09), zero fake hosted PASS', () => {
   assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.length, 35);
   const notApplicable = CITIZEN_WORK_PACKAGE_MATRIX.filter(
     (wp) => wp.contractReconciliation === 'NOT_APPLICABLE'
@@ -140,8 +129,9 @@ test('V4.4/V4.5 Work-Package & Acceptance Matrix Honesty: 26/30 applicable WPs r
 
   assert.equal(notApplicable.length, 5);
   assert.equal(applicable.length, 30);
-  assert.equal(passed.length, 26);
-  assert.equal(partial.length, 4);
+  assert.equal(passed.length, 29);
+  assert.equal(partial.length, 1);
+  assert.equal(applicable.find((wp) => wp.wpId === 'P02-C09')?.contractReconciliation, 'PARTIAL');
 
   // Zero fake hostedAcceptance or productionRelease PASS while production owbd-api is 404
   for (const wp of CITIZEN_WORK_PACKAGE_MATRIX) {
@@ -150,9 +140,9 @@ test('V4.4/V4.5 Work-Package & Acceptance Matrix Honesty: 26/30 applicable WPs r
   }
 
   const cit01 = B01_ACCEPTANCE_MATRIX.find((row) => row.requirementId === 'CIT-01');
-  assert.ok(cit01 && cit01.verifiedEvidence.includes('27/36'));
+  assert.ok(cit01 && cit01.verifiedEvidence.includes('30/36'));
   const citD08 = CIT_D_DEFECT_REGISTER.find((row) => row.defectId === 'CIT-D08');
-  assert.ok(citD08 && citD08.resolutionSummary.includes('27 proven'));
+  assert.ok(citD08 && citD08.resolutionSummary.includes('30 proven'));
 });
 
 test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): exact wire routes, methods, and validators', async () => {

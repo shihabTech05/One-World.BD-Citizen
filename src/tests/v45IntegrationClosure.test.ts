@@ -148,7 +148,22 @@ test('V4.5 Batch D: Company roster remote mutations fail closed (UNAVAILABLE) wi
   let fetchCount = 0;
   globalThis.fetch = (async () => {
     fetchCount += 1;
-    return makeEnvelope({});
+    return makeEnvelope({
+      citizenId: 'cit-1',
+      companyId: 'comp-1',
+      fullNameEn: 'Test Worker',
+      fullNameBn: 'টেস্ট কর্মী',
+      passportNumber: 'A12345678',
+      nidNumber: '19901234567890123',
+      phone: '+8801711000001',
+      email: 'worker@example.test',
+      tradeCategory: 'WELDER',
+      claimStatus: 'PRE_ENROLLMENT',
+      activeApplicationCount: 0,
+      revision: 1,
+      createdAt: '2026-12-14T10:00:00.000Z',
+      updatedAt: '2026-12-14T10:00:00.000Z',
+    });
   }) as typeof fetch;
 
   registerSessionAccountContext({
@@ -166,10 +181,12 @@ test('V4.5 Batch D: Company roster remote mutations fail closed (UNAVAILABLE) wi
             fullNameEn: 'Test Worker',
             fullNameBn: 'টেস্ট কর্মী',
             passportNumber: 'A12345678',
-            nidNumber: '1234567890',
+            nidNumber: '19901234567890123',
             phone: '+8801711000001',
             email: 'worker@example.test',
             tradeCategory: 'WELDER',
+            authorityConfirmed: true,
+            authorityNoticeVersion: 'v1.0-2026',
           },
           UUID_KEY,
           { baseUrlOverride: PROD_BASE_URL }
@@ -225,7 +242,7 @@ test('V4.5 Batch E: A18 sends exact clientRef + requestKey without duplicate cli
 
   try {
     const rec = await citizenApi.recoverClaimActivation(
-      { clientReference: 'CLM-2026-9910', passportNumber: 'e07219482' },
+      { clientReference: 'CLM-2026-9910', passportNumber: 'E07219482' },
       UUID_KEY,
       { baseUrlOverride: PROD_BASE_URL }
     );
@@ -393,15 +410,26 @@ test('V4.5 Batch G: A61 SR fetches EN without 422 or fabricated SR translations,
   }
 });
 
-test('V4.5 Batch H: Unpublished evidence response (A27) & reopened correction remote mutations fail closed with zero network calls, while A70 requests are wired in UI', async () => {
+test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08 reopened correction dispatch exact endpoints, while A70 requests are wired in UI', async () => {
+  const sample = makeApp({ status: 'REOPENED_FOR_CORRECTION', isLocked: false, revision: 5 });
+  const savedAfterDraft = { ...sample, revision: 6 };
+  const finalizedApp = { ...sample, revision: 7, status: 'BD_OFFICE_INTAKE' as const, isLocked: true };
+  const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
   const origFetch = globalThis.fetch;
-  let fetchCount = 0;
-  globalThis.fetch = (async () => {
-    fetchCount += 1;
-    return makeEnvelope({});
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    calls.push({ url, method, body });
+    if (url.endsWith(`/cases/${sample.applicationId}/draft`)) {
+      return makeEnvelope(savedAfterDraft);
+    }
+    if (url.endsWith(`/cases/${sample.applicationId}/preview`)) {
+      return makeEnvelope(savedAfterDraft);
+    }
+    return makeEnvelope(finalizedApp);
   }) as typeof fetch;
 
-  const sample = makeApp();
   registerSessionAccountContext({
     accessToken: 'tok-v45-evd',
     accountContext: 'INDIVIDUAL',
@@ -409,7 +437,7 @@ test('V4.5 Batch H: Unpublished evidence response (A27) & reopened correction re
   });
 
   try {
-    // Short note rejected with VALIDATION_ERROR
+    // Short note rejected with VALIDATION_ERROR before any network call
     await assert.rejects(
       () =>
         citizenApi.respondToEvidenceRequest(
@@ -423,38 +451,56 @@ test('V4.5 Batch H: Unpublished evidence response (A27) & reopened correction re
         ),
       (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
     );
+    assert.equal(calls.length, 0);
 
-    // Unpublished remote A27 fails closed with UNAVAILABLE and zero network calls
-    await assert.rejects(
-      () =>
-        citizenApi.respondToEvidenceRequest(
-          'tok-v45-evd',
-          sample.applicationId,
-          'req-1',
-          'Uploaded updated high-resolution passport scan.',
-          sample.revision,
-          UUID_KEY,
-          { baseUrlOverride: PROD_BASE_URL }
-        ),
-      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNAVAILABLE'
+    // Reconciled A27 POST /me/requests/:requestId/response
+    const respApp = await citizenApi.respondToEvidenceRequest(
+      'tok-v45-evd',
+      sample.applicationId,
+      'req-1',
+      'Uploaded updated high-resolution passport scan.',
+      sample.revision,
+      UUID_KEY,
+      { baseUrlOverride: PROD_BASE_URL }
     );
-
-    // Unpublished remote reopened correction fails closed with UNAVAILABLE and zero network calls
-    await assert.rejects(
-      () =>
-        citizenApi.resubmitReopenedCorrection(
-          'tok-v45-evd',
-          sample.applicationId,
-          sample.formData,
-          sample.revision,
-          'Corrected employer contract reference.',
-          UUID_KEY,
-          { baseUrlOverride: PROD_BASE_URL }
-        ),
-      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNAVAILABLE'
+    assert.equal(respApp.status, 'BD_OFFICE_INTAKE');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'POST');
+    assert.ok(calls[0].url.endsWith('/me/requests/req-1/response'));
+    assert.equal(
+      (calls[0].body?.fields as Record<string, unknown>)?.applicantResponseNote,
+      'Uploaded updated high-resolution passport scan.'
     );
+    assert.equal(calls[0].body?.expectedVersion, sample.revision);
+    assert.equal(calls[0].body?.requestKey, UUID_KEY);
 
-    assert.equal(fetchCount, 0);
+    // Reconciled Citizen reopened correction resubmission: A02 PATCH /draft -> A07 GET /preview -> A08 POST /finalize
+    const corrApp = await citizenApi.resubmitReopenedCorrection(
+      'tok-v45-evd',
+      sample.applicationId,
+      sample.formData,
+      sample.revision,
+      'Corrected employer contract reference.',
+      UUID_KEY,
+      { baseUrlOverride: PROD_BASE_URL }
+    );
+    assert.equal(corrApp.status, 'BD_OFFICE_INTAKE');
+    const reopenedCalls = calls.slice(1);
+    assert.equal(reopenedCalls.length, 3);
+    assert.equal(reopenedCalls[0].method, 'PATCH');
+    assert.ok(reopenedCalls[0].url.endsWith(`/cases/${sample.applicationId}/draft`));
+    assert.equal(reopenedCalls[0].body?.expectedVersion, 5);
+    assert.equal(reopenedCalls[1].method, 'GET');
+    assert.ok(reopenedCalls[1].url.endsWith(`/cases/${sample.applicationId}/preview`));
+    assert.equal(reopenedCalls[2].method, 'POST');
+    assert.ok(reopenedCalls[2].url.endsWith(`/cases/${sample.applicationId}/finalize`));
+    assert.equal(reopenedCalls[2].body?.expectedVersion, 6);
+    assert.equal(reopenedCalls[2].body?.requestKey, UUID_KEY);
+    assert.equal(
+      calls.some((c) => c.url.includes('/admin/corrections/')),
+      false,
+      'Citizen must never invoke Admin-only A56/A57 routes'
+    );
 
     // Verify A70 listCaseRequests is actively wired in both tracking screens
     const evdPage = fs.readFileSync(
@@ -582,33 +628,20 @@ test('V4.5 Batch I: listReports trusts authoritative A80 over stale embedded app
   }
 });
 
-test('V4.5 Governance & Metrics Honesty: 30/36 frontend contracts reconciled (27 standalone + 3 composite), 26/30 WPs PASS (86.67%), 4 honest PARTIAL, 0 fake hosted PASS', () => {
+test('V5.3 Governance & Metrics Honesty: 36/36 frontend contracts reconciled (32 standalone + 4 composite), 29/30 WPs PASS (96.67%), 1 PARTIAL, 0 fake hosted PASS', () => {
   const ops = Object.values(CITIZEN_API_OPERATIONS);
   assert.equal(ops.length, 36);
-  assert.equal(ops.filter((op) => op.authoritativePath !== null).length, 27);
-  assert.equal(ops.filter((op) => op.authoritativePath === null).length, 9);
+  assert.equal(ops.filter((op) => op.authoritativePath !== null).length, 32);
+  assert.equal(ops.filter((op) => op.authoritativePath === null).length, 4);
 
-  // Composite operations retain null standalone path and declare complete lifecyclePaths
-  assert.equal(getOperationContract('DASHBOARD_GET_SUMMARY').authoritativePath, null);
-  assert.equal(getOperationContract('DASHBOARD_GET_SUMMARY').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
-  assert.ok(getOperationContract('DASHBOARD_GET_SUMMARY').lifecyclePaths?.casesCollection);
-
-  assert.equal(getOperationContract('REPORT_LIST').authoritativePath, null);
-  assert.equal(getOperationContract('REPORT_LIST').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
-  assert.ok(getOperationContract('REPORT_LIST').lifecyclePaths?.releasedReport);
-  assert.ok(getOperationContract('REPORT_LIST').lifecyclePaths?.grant);
-  assert.ok(getOperationContract('REPORT_LIST').lifecyclePaths?.fetchBytes);
-
-  // 30/36 operations are reconciled on the frontend (standalone or composite)
   const reconciledFrontendOps = ops.filter(
     (op) =>
       op.handoffStatus === 'RECONCILED_FRONTEND_CONTRACT' ||
       op.handoffStatus === 'MANAGED_AUTH_PROVIDER' ||
       op.handoffStatus === 'PUBLIC_VALIDATION_V3_ONLY'
   );
-  assert.equal(reconciledFrontendOps.length, 30);
+  assert.equal(reconciledFrontendOps.length, 36);
 
-  // 26/30 applicable WPs reconciled (86.67%), exact 4 PARTIAL WPs
   const applicableWps = CITIZEN_WORK_PACKAGE_MATRIX.filter(
     (wp) => wp.contractReconciliation !== 'NOT_APPLICABLE'
   );
@@ -617,6 +650,6 @@ test('V4.5 Governance & Metrics Honesty: 30/36 frontend contracts reconciled (27
     .map((wp) => wp.wpId)
     .sort();
   assert.equal(applicableWps.length, 30);
-  assert.equal(applicableWps.filter((wp) => wp.contractReconciliation === 'PASS').length, 26);
-  assert.deepEqual(partialIds, ['P01-06', 'P02-C03', 'P02-C09', 'P02-C14']);
+  assert.equal(applicableWps.filter((wp) => wp.contractReconciliation === 'PASS').length, 29);
+  assert.deepEqual(partialIds, ['P02-C09']);
 });

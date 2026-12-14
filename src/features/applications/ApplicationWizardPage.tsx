@@ -21,11 +21,13 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type {
-  ApplicationFormData,
-  CitizenApplication,
-  DocumentSlotCode,
-  DocumentUploadPayload,
+import {
+  CONSENT_NOTICE_VERSION,
+  type ApplicationFormData,
+  type CitizenApplication,
+  type DocumentSlotCode,
+  type DocumentUploadPayload,
+  type DraftFormSectionId,
 } from '../../api/contracts/types';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
@@ -164,7 +166,25 @@ export function ApplicationWizardPage() {
   const saveDraftMutation = useMutation({
     mutationFn: () => {
       if (!draftApp) throw new Error('Draft not initialized');
-      return citizenApi.saveDraft(accessToken, draftApp.applicationId, formData, draftApp.revision);
+      const sectionByStep: readonly (DraftFormSectionId | undefined)[] = [
+        'FM02',
+        'FM03',
+        'FM04',
+        'FM05',
+        undefined,
+        'FM07',
+      ];
+      const activeFormId = sectionByStep[activeStep];
+      return citizenApi.saveDraft(
+        accessToken,
+        draftApp.applicationId,
+        formData,
+        draftApp.revision,
+        {
+          ...(activeFormId ? { formId: activeFormId } : {}),
+          idempotencyKey: createIdempotencyKey('draft-save'),
+        }
+      );
     },
     onSuccess: (updated) => {
       setDraftApp(updated);
@@ -205,6 +225,11 @@ export function ApplicationWizardPage() {
   const submitMutation = useMutation({
     mutationFn: () => {
       if (!draftApp) throw new Error('Draft not initialized');
+      const consentAccepted = Boolean(
+        formData.fm07.fm07_accuracy_confirmed &&
+          formData.fm07.fm07_terms_accepted &&
+          formData.fm07.fm07_privacy_acknowledged
+      );
       if (draftApp.status === 'REOPENED_FOR_CORRECTION') {
         return citizenApi.resubmitReopenedCorrection(
           accessToken,
@@ -212,7 +237,11 @@ export function ApplicationWizardPage() {
           formData,
           draftApp.revision,
           correctionNote.trim() || undefined,
-          createIdempotencyKey(`reopen-${draftApp.applicationId}`)
+          createIdempotencyKey(`reopen-${draftApp.applicationId}`),
+          {
+            consentVersion: CONSENT_NOTICE_VERSION,
+            consentAccepted,
+          }
         );
       }
       return citizenApi.submitApplication(
@@ -220,7 +249,11 @@ export function ApplicationWizardPage() {
         draftApp.applicationId,
         formData,
         draftApp.revision,
-        createIdempotencyKey(`submit-${draftApp.applicationId}`)
+        createIdempotencyKey(`submit-${draftApp.applicationId}`),
+        {
+          consentVersion: CONSENT_NOTICE_VERSION,
+          consentAccepted,
+        }
       );
     },
     onSuccess: (submitted) => {
