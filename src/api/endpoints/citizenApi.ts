@@ -2504,11 +2504,21 @@ export const citizenApi = {
       };
     }
 
-    const fields = serializeCanonicalFM08Fields({
-      responseNote,
-      replacementSlotDocuments: options?.replacementSlotDocuments,
-      extraFields: options?.fields,
-    });
+    let fields: Record<string, unknown>;
+    try {
+      fields = serializeCanonicalFM08Fields({
+        responseNote,
+        replacementSlotDocuments: options?.replacementSlotDocuments,
+        extraFields: options?.fields,
+      });
+    } catch {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Evidence response does not match the canonical FM08 field contract.',
+        operationId,
+        statusCode: 400,
+      });
+    }
 
     const parsed = await executeRemoteHttpRequest<
       | { kind: 'REQUEST_VIEW'; view: EvidenceRequestResponseView }
@@ -2531,15 +2541,27 @@ export const citizenApi = {
           'requestId' in raw &&
           !('formData' in raw)
         ) {
-          return {
-            kind: 'REQUEST_VIEW' as const,
-            view: validateEvidenceRequestResponseView(raw, opId, requestId),
-          };
+          const view = validateEvidenceRequestResponseView(raw, opId, requestId);
+          if (view.applicationId !== applicationId || view.status === 'OPEN') {
+            throw new ApiClientError({
+              code: 'UNEXPECTED_RESPONSE',
+              message: 'A27 response does not confirm the requested case and submitted evidence.',
+              operationId: opId,
+              statusCode: 502,
+            });
+          }
+          return { kind: 'REQUEST_VIEW' as const, view };
         }
-        return {
-          kind: 'FULL_APP' as const,
-          app: validateCitizenApplication(raw, opId),
-        };
+        const app = validateCitizenApplication(raw, opId);
+        if (app.applicationId !== applicationId) {
+          throw new ApiClientError({
+            code: 'UNEXPECTED_RESPONSE',
+            message: 'A27 response belongs to another case.',
+            operationId: opId,
+            statusCode: 502,
+          });
+        }
+        return { kind: 'FULL_APP' as const, app };
       },
     });
 
@@ -2563,10 +2585,15 @@ export const citizenApi = {
       undefined,
       { baseUrlOverride: options?.baseUrlOverride }
     );
-    return {
-      ...parsed.view,
-      updatedCase: refreshedCase,
-    };
+    if (refreshedCase.applicationId !== applicationId) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A17 refresh returned another case.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    return { ...parsed.view, updatedCase: refreshedCase };
   },
 
   async respondToEvidenceRequest(

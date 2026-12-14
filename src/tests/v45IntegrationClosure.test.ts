@@ -469,7 +469,7 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     assert.equal(calls[0].method, 'POST');
     assert.ok(calls[0].url.endsWith('/me/requests/req-1/response'));
     assert.equal(
-      (calls[0].body?.fields as Record<string, unknown>)?.applicantResponseNote,
+      (calls[0].body?.fields as Record<string, unknown>)?.['F-0473'],
       'Uploaded updated high-resolution passport scan.'
     );
     assert.equal(calls[0].body?.expectedVersion, sample.revision);

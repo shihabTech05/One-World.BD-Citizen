@@ -4,6 +4,7 @@ import { ApiClientError } from '../api/client/httpClient';
 import {
   clearAllStableDraftRequestKeys,
   resolvePublishedNoticeVersion,
+  serializeCanonicalFM08Fields,
 } from '../api/contracts/canonicalFieldMapper';
 import {
   validateAuthClaimRecoveryResponse,
@@ -383,7 +384,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
       UUID_KEY_1,
       {
         baseUrlOverride: PROD_BASE_URL,
-        replacementSlotDocuments: ['doc-passport-v2'],
+        replacementSlotDocuments: ['33333333-3333-4333-8333-333333333333'],
       }
     );
 
@@ -398,8 +399,8 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
     assert.equal(calls[0].body?.expectedVersion, 1);
     assert.equal(calls[0].body?.requestKey, UUID_KEY_1);
     assert.deepEqual(calls[0].body?.fields, {
-      applicantResponseNote: 'Uploaded clear passport bio page.',
-      replacementSlotDocuments: ['doc-passport-v2'],
+      'F-0473': 'Uploaded clear passport bio page.',
+      'F-0474': '33333333-3333-4333-8333-333333333333',
     });
     assert.equal(calls[1].method, 'GET');
     assert.ok(calls[1].url.endsWith(`/cases/${sampleApp.applicationId}`));
@@ -667,5 +668,38 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
   } finally {
     globalThis.fetch = origFetch;
     clearSessionAccountContext('tok-v54-comp');
+  }
+});
+
+test('FM08 SQL contract: reject aliases, conflicting text, multiple documents and non-UUID document IDs before remote dispatch', async () => {
+  assert.deepEqual(serializeCanonicalFM08Fields({ responseNote: 'Information response' }), {
+    'F-0473': 'Information response',
+  });
+  assert.throws(() => serializeCanonicalFM08Fields({
+    responseNote: 'Information response', extraFields: { applicantResponseNote: 'unexpected' },
+  }));
+  assert.throws(() => serializeCanonicalFM08Fields({
+    responseNote: 'Information response', extraFields: { 'F-0473': 'changed' },
+  }));
+  assert.throws(() => serializeCanonicalFM08Fields({
+    responseNote: 'Information response', replacementSlotDocuments: ['not-a-uuid'],
+  }));
+  assert.throws(() => serializeCanonicalFM08Fields({
+    responseNote: 'Information response',
+    replacementSlotDocuments: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+  }));
+  assert.throws(() => serializeCanonicalFM08Fields({ responseNote: 'x'.repeat(2001) }));
+  const sampleApp = makeSampleApp();
+  const originalFetch = globalThis.fetch;
+  let count = 0;
+  globalThis.fetch = (async () => { count++; return makeEnvelope({}); }) as typeof fetch;
+  try {
+    await assert.rejects(() => citizenApi.submitEvidenceRequestResponse(
+      'tok-invalid-fm08', sampleApp.applicationId, 'request-fm08', 'Information response',
+      1, UUID_KEY_1, { baseUrlOverride: PROD_BASE_URL, fields: { unexpected: true } },
+    ), (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR');
+    assert.equal(count, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

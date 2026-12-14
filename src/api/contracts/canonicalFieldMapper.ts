@@ -251,20 +251,35 @@ export function serializeCanonicalFM08Fields(params: {
   replacementSlotDocuments?: readonly string[];
   extraFields?: Readonly<Record<string, unknown>>;
 }): Record<string, unknown> {
+  // Authoritative FM08 / submit_evidence_response permits only F-0473 (text)
+  // and F-0474 (one document UUID linked to this REQUEST_RESPONSE parent).
+  // Never send workspace aliases or let extra fields override a user's response.
   const fields: Record<string, unknown> = {};
-  const trimmedNote = params.responseNote.trim();
-  if (trimmedNote) {
-    fields.applicantResponseNote = trimmedNote;
+  const note = params.responseNote.trim();
+  if (note.length > 2000) {
+    throw new Error('Evidence response exceeds the canonical 2000-character limit.');
   }
-  if (params.replacementSlotDocuments && params.replacementSlotDocuments.length > 0) {
-    fields.replacementSlotDocuments = [...params.replacementSlotDocuments];
+  const supplied = params.extraFields ?? {};
+  if (Object.keys(supplied).some((key) => key !== 'F-0473' && key !== 'F-0474')) {
+    throw new Error('Unknown FM08 evidence field.');
   }
-  if (params.extraFields) {
-    for (const [key, value] of Object.entries(params.extraFields)) {
-      if (value !== undefined) {
-        fields[key] = value;
-      }
+  if ('F-0473' in supplied && supplied['F-0473'] !== note) {
+    throw new Error('Conflicting FM08 evidence response text.');
+  }
+  const documentIds = params.replacementSlotDocuments ?? [];
+  if (documentIds.length > 1) {
+    throw new Error('FM08 permits one request-scoped response document.');
+  }
+  if (documentIds.length && 'F-0474' in supplied && supplied['F-0474'] !== documentIds[0]) {
+    throw new Error('Conflicting FM08 evidence response document.');
+  }
+  const documentId = documentIds[0] ?? supplied['F-0474'];
+  if (note) fields['F-0473'] = note;
+  if (documentId !== undefined && documentId !== null) {
+    if (typeof documentId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(documentId)) {
+      throw new Error('FM08 response document must be a canonical document UUID.');
     }
+    fields['F-0474'] = documentId;
   }
   return fields;
 }
