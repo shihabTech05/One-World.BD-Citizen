@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   CANONICAL_CITIZEN_USER_STORIES,
+  CANONICAL_USER_STORY_IDS,
   CITIZEN_CANONICAL_REQUIREMENT_UNIVERSE,
   UNRECOVERED_EXTERNAL_SOURCE_REFS,
   type CanonicalUserStoryRole,
@@ -62,7 +63,11 @@ function makeJsonEnvelope(data: unknown, status = 200): Response {
 // ===========================================================================
 
 test('V4.8 Phase 01: Canonical User-Story Register enforces 20-field structure, all 7 roles, and zero fabricated hosted/prod claims', () => {
-  assert.ok(CANONICAL_CITIZEN_USER_STORIES.length >= 16);
+  assert.equal(CANONICAL_CITIZEN_USER_STORIES.length, CANONICAL_USER_STORY_IDS.length);
+  assert.deepEqual(
+    CANONICAL_CITIZEN_USER_STORIES.map((s) => s.storyId),
+    [...CANONICAL_USER_STORY_IDS]
+  );
 
   const expectedRoles: readonly CanonicalUserStoryRole[] = [
     'PUBLIC_VISITOR',
@@ -485,7 +490,7 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
   });
   const token = ariful.accessToken;
 
-  // US-IND-08A: EVIDENCE_REQUESTED (app-ind-2026-002, evd-2026-301)
+  // US-IND-08 (Evidence Request flow): EVIDENCE_REQUESTED (app-ind-2026-002, evd-2026-301)
   const evdApp = await citizenApi.getApplicationDetail(token, 'app-ind-2026-002');
   assert.equal(evdApp.status, 'EVIDENCE_REQUESTED');
   const openEvdReq = evdApp.evidenceRequests.find((r) => r.status === 'OPEN');
@@ -564,7 +569,7 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
     clearSessionAccountContext('tok-v48-evd-remote');
   }
 
-  // US-IND-08B / US-SHR-01: REOPENED_FOR_CORRECTION (app-ind-2026-003) -> fix & lock back to BD_OFFICE_INTAKE
+  // US-IND-08 / US-SHR-01 (Reopened Correction flow): REOPENED_FOR_CORRECTION (app-ind-2026-003) -> fix & lock back to BD_OFFICE_INTAKE
   const reopenedApp = await citizenApi.getApplicationDetail(token, 'app-ind-2026-003');
   assert.equal(reopenedApp.status, 'REOPENED_FOR_CORRECTION');
   const correctedForm = structuredClone(reopenedApp.formData);

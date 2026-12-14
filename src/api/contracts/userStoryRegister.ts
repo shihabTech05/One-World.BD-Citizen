@@ -1,6 +1,42 @@
 import type { CitizenOperationKey } from './operations';
 import { CITIZEN_API_OPERATIONS } from './operations';
 import type { CitDefectId, VisualUiId } from './acceptanceMatrix';
+export {
+  ADMIN_REPO_SOURCE_REF,
+  SHARED_MASTER_OPERATIONS_LEDGER,
+  SHARED_MASTER_TRACEABILITY_SUMMARY,
+  WORKSPACE_FT_FIELD_UNIVERSE,
+  type MasterOperationClassification,
+  type SharedMasterOperationRecord,
+  type WorkspaceFormFieldTrace,
+} from './sharedMasterTraceability';
+
+export const CANONICAL_USER_STORY_IDS = [
+  'US-PUB-01',
+  'US-PUB-02',
+  'US-PUB-03',
+  'US-PUB-04',
+  'US-IND-01',
+  'US-IND-02',
+  'US-IND-03',
+  'US-IND-04',
+  'US-IND-05',
+  'US-IND-06',
+  'US-IND-07',
+  'US-IND-08',
+  'US-IND-09',
+  'US-COMP-01',
+  'US-COMP-02',
+  'US-COMP-03',
+  'US-CA-01',
+  'US-SA-01',
+  'US-SHR-01',
+  'US-SHR-02',
+  'US-SEC-01',
+  'US-SEC-02',
+] as const;
+
+export type CanonicalUserStoryId = (typeof CANONICAL_USER_STORY_IDS)[number];
 
 export type CanonicalUserStoryRole =
   | 'PUBLIC_VISITOR'
@@ -31,7 +67,7 @@ export interface StoryExecutionStatuses {
 
 export interface CanonicalUserStory {
   // 1. Identity & Module
-  readonly storyId: string;
+  readonly storyId: CanonicalUserStoryId;
   readonly module: string;
   // 2-5. Role, Canonical Statement, Objective & Business Value
   readonly actor: CanonicalUserStoryRole;
@@ -69,7 +105,7 @@ export interface ExternalUnrecoveredSourceRef {
 
 /**
  * Explicit non-fabricated record of referenced master artifacts that live outside this Citizen frontend workspace
- * (per FINAL V1.3 R3 / V4.8 mandate: never invent missing endpoints, schemas, catalogs, or ledger docs).
+ * (per FINAL V1.3 R3 / V4.9 mandate: never invent missing endpoints, schemas, catalogs, or ledger docs).
  */
 export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourceRef[] = [
   {
@@ -78,7 +114,7 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
     claimedScopeInBrief: '94 shared backend operations / 84 HTTP operations across Admin + Citizen platforms',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'Only the 36 Citizen-consumer operations in src/api/contracts/operations.ts are applicable here; 27 standalone + 3 composite are reconciled against live FINAL R3/candidate v20/acceptance v3 probes, while 6 unpublished routes remain fail-closed.',
+      'All 36 Citizen-consumer operations in src/api/contracts/operations.ts plus 42 shared/Admin-only operations (including OW13-A10) recovered from shihabTech05/One-World.BD-Admin@df0e421d are mapped in SHARED_MASTER_OPERATIONS_LEDGER; Admin-only operations remain classified as RETAINED_SHARED_MASTER_ADMIN_ONLY (never Citizen defects). 6 Citizen routes remain unpublished remotely and fail closed.',
   },
   {
     refId: 'EXT-SQL-103-MIGRATIONS',
@@ -86,15 +122,15 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
     claimedScopeInBrief: 'Supabase project kxnwyeqyutuedowmrjll with 103 installed SQL migrations & 398 fields',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'SQL migration scripts and database schema dumps are absent from this workspace (and CI forbids *.sql in dist/public). SQL & RLS verification on live owbd-api awaits production backend deployment and schema handoff.',
+      'SQL migration scripts and database schema dumps are absent from both Citizen and Admin workspaces (and CI forbids *.sql in dist/public). SQL & RLS verification on live owbd-api awaits production backend deployment and schema handoff.',
   },
   {
     refId: 'EXT-E2E-49-SCENARIOS',
     category: 'E2E_SCENARIO',
-    claimedScopeInBrief: '24 E2E acceptance journeys + 25 company workflow scenarios + Admin-only verification specs',
+    claimedScopeInBrief: '24 E2E acceptance journeys + 25 company workflow scenarios (`OW13-T01..25` / `E2E01..24`)',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'All applicable Citizen Individual, Company, Company-Assisted, Staff-Assisted Claim, Shared Sync, and Security stories are mapped into this 24-story register and exercised in v48UserStoryAcceptance.test.ts; Admin-only portal flows are explicitly out of Citizen scope.',
+      'All applicable Citizen Individual, Company, Company-Assisted, Staff-Assisted Claim, Shared Sync, and Security stories are mapped into this deduplicated 22-story register (`CANONICAL_USER_STORY_IDS`) and exercised per story in v48UserStoryAcceptance.test.ts and v49StoryAcceptance.test.ts; external scenario IDs live in missing `evidence/rev30-master-acceptance-register.json` and Admin-only portal flows stay out of Citizen scope.',
   },
   {
     refId: 'EXT-FIGMA-UI17',
@@ -107,10 +143,10 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
   {
     refId: 'EXT-REV35-MASTER-LEDGER',
     category: 'MASTER_LEDGER',
-    claimedScopeInBrief: '533 master definitions and external Rev35+ master ledger markdown/bundle',
+    claimedScopeInBrief: '`One_World_BD_R3_Rev30_recovered.bundle`, `evidence/rev30-master-acceptance-register.json` (`147 FT + 251 GT + 86 OT + 24 E2E + 25 OW13 = 533 definitions`), and Rev35+ master ledger',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'All workspace Citizen specifications (C01..C17, CIT-01..06, P01-01..20, P02-C01..15, UI-01..17, CIT-D01..17, 36 API operations) are 100% traced without invented master IDs.',
+      'Verified absent across Citizen and Admin workspaces; all workspace Citizen specifications (C01..C17, CIT-01..06, P01-01..20, P02-C01..15, UI-01..17, CIT-D01..17, 36 API ops, 12 forms / 78 workspace FT fields, and recovered Admin ops) are 100% traced without invented external IDs.',
   },
 ] as const;
 
@@ -319,19 +355,20 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Zero localStorage/sessionStorage auth token persistence in production.',
       'Never default missing app_metadata.account_type to INDIVIDUAL; reject unverified claims fail-closed.',
       'Every protected query key includes actorId, accountType, companyId, and sessionGeneration.',
+      'Company representatives whose A78 companyAccess record is REVOKED, SUSPENDED, or INACTIVE are rejected fail-closed (enforcing downstream OW13-A10 membership revocation).',
     ],
     permissionAndIsolationBoundaries: [
-      'Strict x-owbd-context header matching verified INDIVIDUAL or COMPANY accountContext; blocks BD/RS staff workspaces.',
+      'Strict x-owbd-context header matching verified INDIVIDUAL or COMPANY accountContext; blocks BD/RS staff workspaces and revoked company memberships.',
     ],
     uiStatesAndLocalization: [
       'Password visibility toggle, loading spinner, session expired/revoked modal/banner in EN/BN/SR.',
     ],
     cancellationRecoveryAndRetry: [
-      'Expired session clears memory/React Query caches and preserves intended destination URL for safe re-login.',
+      'Expired or revoked session clears memory/React Query caches and preserves intended destination URL for safe re-login.',
     ],
     acceptanceCriteria: [
       'Logged-out or revoked bearer token is rejected across all protected operations.',
-      'JWT without companyId cannot enter COMPANY routes; JWT with staff role is blocked.',
+      'JWT without companyId or with REVOKED/SUSPENDED companyAccess cannot enter COMPANY routes; JWT with staff role is blocked.',
     ],
     originalRequirementIds: ['C02', 'CIT-03', 'CIT-04', 'P01-05', 'P01-10', 'P01-11', 'P01-12', 'P01-13', 'P01-16', 'UI-07', 'CIT-D02', 'CIT-D03', 'CIT-D04', 'CIT-D13'],
     uiRoutesAndComponents: ['/auth/login', 'LoginPage.tsx, AuthProvider.tsx, sessionRules.ts, queryKeys.ts, managedAuthClient.ts'],
@@ -542,6 +579,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     businessAndValidationRules: [
       '5 mandatory document slots required before finalize: DOC_PASSPORT_BIO, DOC_NID, DOC_PHOTO, DOC_JOB_OFFER, DOC_POLICE_CLEARANCE.',
       'Never render remote public storage URLs directly without A50/A71 grant resolution.',
+      'Retention & referenced document protection: once an application is submitted/locked or past DRAFT, A06 unlink/delete is denied (409 STATE_TRANSITION_DENIED); document updates require EVIDENCE_REQUESTED replacement flow (A04->PUT->A05).',
     ],
     permissionAndIsolationBoundaries: [
       'Grant issuance and binary download reject non-owner Individual or unassociated Company tokens with 403 FORBIDDEN.',
@@ -550,11 +588,12 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Slot card status chip (MISSING/UPLOADED/VERIFIED/REJECTED), binary preview modal, download button, remove dialog in EN/BN/SR.',
     ],
     cancellationRecoveryAndRetry: [
-      'Failed upload leaves slot cleanly retryable without incrementing stale document version.',
+      'Failed upload or lost attach response retains slot retryability without incrementing stale document version; A04/A05 idempotency key prevents duplicate attachment.',
     ],
     acceptanceCriteria: [
       'Real 64-hex SHA-256 digest computed and verified across stage -> bytes -> attach.',
       'Cross-user grant/download rejected; expired/revoked grant rejected; blob: URL cleanup confirmed.',
+      'A06 unlink fails closed (409 STATE_TRANSITION_DENIED) on submitted/locked cases preserving referenced evidence integrity.',
     ],
     originalRequirementIds: ['C07', 'P02-C10', 'P02-C11', 'UI-14', 'CIT-D10', 'CIT-D11', 'CIT-D12'],
     uiRoutesAndComponents: [
@@ -563,7 +602,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     apiDependencies: ['DOC_UPLOAD', 'DOC_REMOVE', 'DOC_GET_AUTHORIZED_PREVIEW'],
     sqlAndStorageDependencies: ['Private object storage bucket + staged uploads, document attachments, and file_grants tables on Supabase'],
-    localImplementationEvidence: 'v15/v16/v44/v46 3-step upload, SHA-256 integrity, grant expiry & revocation tests PASS.',
+    localImplementationEvidence: 'v15/v16/v44/v46 3-step upload, SHA-256 integrity, grant expiry, locked-doc protection & revocation tests PASS.',
     hostedAcceptanceEvidence: 'Blocked pending production owbd-api private storage routes (A04-A06, A50/A71 return 404 on prod).',
     productionVerificationStatus: {
       sourceImplemented: true,
@@ -813,20 +852,22 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     businessAndValidationRules: [
       'Never synthesize reportId as applicationId or fake SR translations for backend notices (set englishFallback: true cleanly).',
-      'A20 preference updates require UUIDv4 requestKey and expectedVersion.',
+      'A20 preference updates require UUIDv4 requestKey and expectedVersion; identity/verified contact fields remain immutable on A20.',
+      'Lost-response recovery: ProfilePage retains pendingIntent (requestKey + before revision + language) across failed responses so retry is idempotent and clears strictly on success or 409 CONFLICT_REVISION.',
+      'Historical report versions (SUPERSEDED v1) remain visibly auditable alongside active RELEASED v2 while blocking active download.',
     ],
     permissionAndIsolationBoundaries: [
-      'Individual users only see reports/notices/preferences owned by their userId.',
+      'Individual and Company actors only see reports, notices, and preferences owned by their verified account context.',
     ],
     uiStatesAndLocalization: [
-      'Filterable reports/findings table, notification all/unread/empty filters, 2-column profile form with SuccessState toast.',
+      'Filterable reports/findings table, notification all/unread/empty filters, 2-column profile form with SuccessState toast and read-only identity/Company Scope cards.',
     ],
     cancellationRecoveryAndRetry: [
-      'Authorized report grant re-acquires cleanly on retry if an ephemeral grant expires.',
+      'Authorized report grant re-acquires cleanly on retry if an ephemeral grant expires; ProfilePage pendingIntent preserves idempotency across lost responses.',
     ],
     acceptanceCriteria: [
-      'RELEASED report downloads authorized text/binary; WITHDRAWN/SUPERSEDED blocked from active download.',
-      'Notice mark-read & mark-all-read persist; A85+A20 preference update + readback confirmation passes.',
+      'RELEASED v2 report downloads authorized text/binary; historical SUPERSEDED v1 & WITHDRAWN blocked from active download.',
+      'Notice mark-read & mark-all-read persist; A85+A20 preference update + readback confirmation + lost-response pendingIntent key reuse passes.',
     ],
     originalRequirementIds: ['C14', 'C15', 'C16', 'P01-18', 'P02-C15', 'UI-11'],
     uiRoutesAndComponents: [
@@ -877,26 +918,27 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     businessAndValidationRules: [
       'COMPANY summary never substitutes undefined roster metrics with 0.',
-      'Only cases matching submittedByCompanyId are accessible.',
+      'Only cases matching submittedByCompanyId are accessible; immutable company identity snapshot (`companyName`, `companyRegNumber`, `submittedByCompanyId`) stays preserved per case and read-only on ProfilePage Company Scope.',
+      'Representative membership recovery/revocation (OW13-A10) is governed in SUPER_ADMIN (`RETAINED_SHARED_MASTER_ADMIN_ONLY`); Citizen client reflects revocation fail-closed via A78 companyAccess.',
     ],
     permissionAndIsolationBoundaries: [
-      'Strict COMPANY context (`x-owbd-context: COMPANY`); requires MANAGE_COMPANY_ROSTER / SUBMIT_ROSTER_APPLICATIONS.',
+      'Strict COMPANY context (`x-owbd-context: COMPANY`); requires active companyAccess and MANAGE_COMPANY_ROSTER / SUBMIT_ROSTER_APPLICATIONS.',
     ],
     uiStatesAndLocalization: [
-      'Isolation notice banner, KPI cards with em-dash fallback, mobile case cards in EN/BN/SR.',
+      'Isolation notice banner, KPI cards with em-dash fallback, read-only Company Scope profile card, mobile case cards in EN/BN/SR.',
     ],
     cancellationRecoveryAndRetry: [
       'Actor/companyId-scoped React Query keys purge automatically on logout or account switch.',
     ],
     acceptanceCriteria: [
       'Dashboard never renders `?? 0` for unavailable roster counts.',
-      'Individual account cannot load Company dashboard or Company applications.',
+      'Individual account cannot load Company dashboard or Company applications; ProfilePage preserves read-only companyName/companyRegNumber.',
     ],
     originalRequirementIds: ['C04', 'CIT-03', 'P01-16', 'P02-C02', 'UI-09'],
-    uiRoutesAndComponents: ['/portal/company', 'CompanyDashboardPage.tsx, AppRouter.tsx, PortalLayout.tsx'],
-    apiDependencies: ['DASHBOARD_GET_SUMMARY', 'APP_LIST'],
-    sqlAndStorageDependencies: ['COMPANY-scoped cases & company_access projections on Supabase'],
-    localImplementationEvidence: 'v45 Batch D em-dash check + v46 Batch H isolation & E2E checks PASS.',
+    uiRoutesAndComponents: ['/portal/company , /portal/profile', 'CompanyDashboardPage.tsx, ProfilePage.tsx, AppRouter.tsx, PortalLayout.tsx'],
+    apiDependencies: ['DASHBOARD_GET_SUMMARY', 'APP_LIST', 'PROFILE_UPDATE'],
+    sqlAndStorageDependencies: ['COMPANY-scoped cases, company_access, and A85/A20 preference projections on Supabase'],
+    localImplementationEvidence: 'v45 Batch D em-dash check + v46 Batch H isolation + V4.9 immutable company scope checks PASS.',
     hostedAcceptanceEvidence: 'Blocked pending production owbd-api & provisioned COMPANY test account.',
     productionVerificationStatus: {
       sourceImplemented: true,
@@ -930,6 +972,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     businessAndValidationRules: [
       'Unique passport and NID uniqueness enforced per roster onboarding.',
       'Mobile roster card renders `{row.passportNumber} · {row.claimCode ?? \'—\'}` without undefined artifacts.',
+      'Referenced roster entries retain activeApplicationCount telemetry and cannot be silently wiped on Citizen portal (no unapproved roster-delete mutation exists in Citizen contract).',
     ],
     permissionAndIsolationBoundaries: [
       'Restricted strictly to COMPANY accounts with MANAGE_COMPANY_ROSTER permission.',
@@ -938,10 +981,10 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Equal-width 2-column desktop dialog, mobile full-width action buttons, EN/BN/SR citizenAddedToast & filter toolbar.',
     ],
     cancellationRecoveryAndRetry: [
-      'Dialog Cancel resets draft state without mutating roster; fail-closed UNAVAILABLE banner guides user cleanly.',
+      'Dialog Cancel resets draft state without mutating roster; UUIDv4 idempotency key ensures retry safety; fail-closed UNAVAILABLE banner guides user cleanly.',
     ],
     acceptanceCriteria: [
-      'Roster add -> duplicate passport 409 rejection -> roster edit -> toast & query invalidation verified.',
+      'Roster add -> duplicate passport/NID 409 rejection -> roster edit -> idempotent replay & query invalidation verified.',
       'Remote unpublished roster mutations throw UNAVAILABLE before fetch dispatch.',
     ],
     originalRequirementIds: ['C04', 'CIT-01', 'P01-04', 'P02-C03', 'UI-09', 'UI-12', 'UI-13', 'UI-15', 'CIT-D15'],
@@ -975,17 +1018,19 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     businessValue: 'Supports full agency-assisted intake lifecycle with clean audit attribution to sponsoring company.',
     preconditions: ['Authenticated COMPANY representative with UNCLAIMED or active sponsored roster citizen.'],
     mainFlow: [
-      'Company creates draft linked to citizenRosterId via OW_CIT_APP_003 (ownerAccountType: COMPANY).',
-      'Completes FM02–FM07, uploads DOC_PASSPORT_BIO..DOC_POLICE_CLEARANCE (A04-A05), and finalizes via OW_CIT_APP_006 (A08).',
-      'Executes simulated BDT 1,100 payment (A09-A14) transitioning case to PAID_PENDING_ACTIVATION / intake.',
-      'Tracks status, responds to evidence if authorized, and views released reports prior to exclusive citizen handoff.',
+      'Company creates draft linked to citizenRosterId via OW_CIT_APP_003 (ownerAccountType: COMPANY), supporting multiple independent applications per roster worker.',
+      'Completes FM02–FM07, uploads/replaces DOC_PASSPORT_BIO..DOC_POLICE_CLEARANCE plus optional DOC_POA/DOC_TRADE_CERT/DOC_SUPPORTING (A04-A05), and finalizes via OW_CIT_APP_006 (A08).',
+      'Executes simulated BDT 1,100 payment per individual case (A09-A14) so failure on one case never blocks independent payment/retry on another.',
+      'Tracks status, responds to evidence/document replacement when EVIDENCE_REQUESTED, and views released reports prior to exclusive citizen handoff.',
     ],
     alternateAndErrorFlows: [
-      'Once citizen claims independent ownership (post-A19) in isolated mode, previous company-only mutation privileges respect claim boundaries.',
+      'Payment failure or cancellation on case A leaves case B independent to create/succeed payment; case A can retry with a fresh order.',
+      'Once citizen claims independent ownership (post-A19) in isolated mode, previous company-only mutation privileges respect claim boundaries; case-only delegation revocation is backend-governed.',
       'Invalid roster ID or another company’s citizenId rejects with 403/404.',
     ],
     businessAndValidationRules: [
-      'All FM02–FM07 validations, SHA-256 document checks, BDT 1,100 fee rules, and A80 report gating apply identically.',
+      'Multiple independent applications may reference the same citizenRosterId with separate applicationId, revision, documents, and payment lifecycle.',
+      'All FM02–FM07 validations, SHA-256 document checks, BDT 1,100 fee rules, immutable submittedByCompanyName attribution, and A80 report gating apply identically per case.',
     ],
     permissionAndIsolationBoundaries: [
       'Company can only act on applications with matching submittedByCompanyId; other companies or private individuals blocked (403).',
@@ -997,7 +1042,8 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Optimistic revision concurrency + UUIDv4 requestKey on draft, submit, and payment steps.',
     ],
     acceptanceCriteria: [
-      'Company createRosterDraft -> upload 5 docs -> submit -> pay BDT 1,100 -> PAID_PENDING_ACTIVATION passes E2E.',
+      'Company createRosterDraft -> upload 5 docs (+ DOC_POA) -> submit -> pay BDT 1,100 -> PAID_PENDING_ACTIVATION passes E2E.',
+      'Multiple independent cases for the same roster worker support independent submission and independent payment fail/retry without cross-case corruption.',
     ],
     originalRequirementIds: ['C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10', 'C12', 'C14', 'P02-C05', 'P02-C10', 'P02-C12', 'P02-C15'],
     uiRoutesAndComponents: [
@@ -1053,7 +1099,8 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     businessAndValidationRules: [
       'A18 wire body sends strictly clientRef + requestKey (+ optional uppercase passportNumber) — never duplicate clientReference alias (CIT-D05).',
-      'A19 enforces activated INDIVIDUAL session projection with real permissions.',
+      'A19 enforces activated INDIVIDUAL session projection with real permissions and binds claim onto existing registered Individual account identity when email already exists (preventing duplicate identity fragmentation).',
+      'Backend-governed case-only delegation revocation transfers exclusive applicant mutation ownership to the claimed Individual owner.',
     ],
     permissionAndIsolationBoundaries: [
       'Anti-hijack: wrong passport cannot bind email to another worker’s claim; already-CLAIMED codes cannot be overwritten.',
@@ -1062,11 +1109,11 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Required #claim-email field, accessible A18 recovery toggle (aria-expanded & aria-controls="claim-recovery-panel"), SuccessState redirect in EN/BN/SR.',
     ],
     cancellationRecoveryAndRetry: [
-      'A18 recovery cooldown prevents rapid enumeration retries while guiding legitimate lost-code applicants.',
+      'A18 recovery cooldown prevents rapid enumeration retries while guiding legitimate lost-code applicants; A18 & A19 carry UUIDv4 idempotency keys.',
     ],
     acceptanceCriteria: [
       'A18 sends exact clientRef + requestKey without clientReference alias.',
-      'Valid A19 claim promotes worker to active INDIVIDUAL session owning claimedApplicationId.',
+      'Valid A19 claim promotes worker (new or pre-registered Individual account) to active INDIVIDUAL session owning claimedApplicationId.',
       'Re-claim replay attempt rejects with 409 CONFLICT / STATE_TRANSITION_DENIED.',
     ],
     originalRequirementIds: ['C11', 'CIT-01', 'CIT-05', 'P01-06', 'P01-15', 'UI-07', 'CIT-D05'],
