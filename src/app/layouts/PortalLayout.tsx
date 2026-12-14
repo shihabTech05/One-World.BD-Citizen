@@ -120,10 +120,10 @@ export function PortalLayout() {
             backgroundColor: DESIGN_TOKENS.colors.canvas,
           }}
         >
-          <Typography variant="subtitle2" noWrap>
+          <Typography variant="subtitle2" noWrap sx={{ fontSize: '0.9375rem', fontWeight: 700 }}>
             {selectDisplayName(language, user.fullNameEn, user.fullNameBn)}
           </Typography>
-          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+          <Typography variant="body2" color="text.secondary" noWrap sx={{ fontSize: '0.875rem' }}>
             {isCompany ? user.companyName : user.email}
           </Typography>
         </Box>
@@ -144,7 +144,8 @@ export function PortalLayout() {
               selected={isSelected}
               onClick={() => setMobileOpen(false)}
               sx={{
-                borderRadius: 1.5,
+                minHeight: 46,
+                borderRadius: `${DESIGN_TOKENS.radius.md}px`,
                 mb: 0.5,
                 '&.Mui-selected': {
                   backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
@@ -166,7 +167,7 @@ export function PortalLayout() {
               </ListItemIcon>
               <ListItemText
                 primary={item.label}
-                slotProps={{ primary: { sx: { fontSize: '0.88rem', fontWeight: isSelected ? 700 : 500 } } }}
+                slotProps={{ primary: { sx: { fontSize: '0.9375rem', fontWeight: isSelected ? 700 : 500 } } }}
               />
             </ListItemButton>
           );
@@ -179,18 +180,21 @@ export function PortalLayout() {
           component={RouterLink}
           to="/wellbeing"
           onClick={() => setMobileOpen(false)}
-          sx={{ borderRadius: 1.5, mb: 0.5 }}
+          sx={{ minHeight: 46, borderRadius: `${DESIGN_TOKENS.radius.md}px`, mb: 0.5 }}
         >
           <ListItemIcon sx={{ minWidth: 36, color: 'text.secondary' }}>
             <VolunteerActivismOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary={dict.nav.wellbeing} slotProps={{ primary: { sx: { fontSize: '0.86rem' } } }} />
+          <ListItemText primary={dict.nav.wellbeing} slotProps={{ primary: { sx: { fontSize: '0.9375rem', fontWeight: 500 } } }} />
         </ListItemButton>
-        <ListItemButton onClick={handleSignOut} sx={{ borderRadius: 1.5, color: 'error.main' }}>
+        <ListItemButton
+          onClick={handleSignOut}
+          sx={{ minHeight: 46, borderRadius: `${DESIGN_TOKENS.radius.md}px`, color: 'error.main' }}
+        >
           <ListItemIcon sx={{ minWidth: 36, color: 'error.main' }}>
             <LogoutOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary={dict.nav.signOut} slotProps={{ primary: { sx: { fontSize: '0.86rem', fontWeight: 600 } } }} />
+          <ListItemText primary={dict.nav.signOut} slotProps={{ primary: { sx: { fontSize: '0.9375rem', fontWeight: 600 } } }} />
         </ListItemButton>
       </Box>
     </Box>
@@ -249,10 +253,9 @@ export function PortalLayout() {
             borderColor: 'divider',
           }}
         >
-          <Toolbar sx={{ minHeight: { xs: 56, md: 64 }, justifyContent: 'space-between', px: { xs: 1, sm: 2, md: 3.5 }, gap: { xs: 0.5, sm: 1 } }}>
-            <Stack direction="row" spacing={{ xs: 0.5, sm: 1.25 }} sx={{ alignItems: 'center', minWidth: 0, overflow: 'hidden' }}>
+          <Toolbar sx={{ minHeight: { xs: 60, md: 68 }, justifyContent: 'space-between', px: { xs: 0.75, sm: 2.5, md: 3.5 }, gap: { xs: 0.5, sm: 1.5 } }}>
+            <Stack direction="row" spacing={{ xs: 0.25, sm: 1.25 }} sx={{ alignItems: 'center', minWidth: 0, overflow: 'hidden' }}>
               <IconButton
-                size="small"
                 onClick={() => setMobileOpen(true)}
                 aria-label={dict.nav.openPortalNavLabel}
                 sx={{ display: { xs: 'inline-flex', lg: 'none' }, flexShrink: 0 }}
@@ -262,26 +265,24 @@ export function PortalLayout() {
               <Box sx={{ display: { xs: 'inline-flex', lg: 'none' }, minWidth: 0, overflow: 'hidden' }}>
                 <BrandIdentity variant="header" to="/" />
               </Box>
-              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, display: { xs: 'none', lg: 'block' } }}>
+              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', display: { xs: 'none', lg: 'block' } }}>
                 {dict.nav.portal}
               </Typography>
             </Stack>
 
-            <Stack direction="row" spacing={{ xs: 0.25, sm: 1 }} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            <Stack direction="row" spacing={{ xs: 0.25, sm: 1.25 }} sx={{ alignItems: 'center', flexShrink: 0 }}>
               <LanguageSelector variant="compact" />
               <IconButton
-                size="small"
                 component={RouterLink}
                 to="/portal/notifications"
                 aria-label={dict.nav.notifications}
               >
                 <Badge badgeContent={unreadCount} color="error">
-                  <NotificationsNoneOutlinedIcon fontSize="small" />
+                  <NotificationsNoneOutlinedIcon />
                 </Badge>
               </IconButton>
               <Button
                 variant="outlined"
-                size="small"
                 onClick={handleSignOut}
                 sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
               >
@@ -291,7 +292,7 @@ export function PortalLayout() {
           </Toolbar>
         </AppBar>
 
-        <Box component="main" sx={{ flexGrow: 1, p: { xs: 2, sm: 3, md: 4 }, maxWidth: 1280, width: '100%', mx: 'auto' }}>
+        <Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, sm: 3, md: 4 }, maxWidth: 1280, width: '100%', mx: 'auto' }}>
           <Outlet />
         </Box>
       </Box>

@@ -114,7 +114,7 @@ export function ReportViewer({
   return (
     <>
       <Card variant="outlined">
-        <CardContent sx={{ p: 3 }}>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
           <Box sx={{ pb: 2, mb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
             <BrandIdentity variant="document" />
           </Box>
@@ -123,10 +123,10 @@ export function ReportViewer({
             spacing={2}
             sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between', mb: 2.5 }}
           >
-            <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-              <VerifiedUserOutlinedIcon color="primary" />
-              <Box>
-                <Typography variant="h6" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+              <VerifiedUserOutlinedIcon color="primary" sx={{ flexShrink: 0 }} />
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="h6" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
                   {report.applicationCode} · {dict.reports.versionLabel}{' '}
                   {toLocaleDigits(report.version, language)}
                 </Typography>
@@ -137,12 +137,11 @@ export function ReportViewer({
                 </Typography>
               </Box>
             </Stack>
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
+            <Stack direction="row" spacing={1.25} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <StatusChip status={report.status} />
               {canDownload && (
                 <Button
                   variant="contained"
-                  size="small"
                   disabled={downloading}
                   startIcon={<DownloadOutlinedIcon />}
                   onClick={handleDownload}
@@ -191,11 +190,11 @@ export function ReportViewer({
           {report.findings.length > 0 && report.status === 'RELEASED' && (
             <>
               <Divider sx={{ mb: 2 }} />
-              <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
+              <Typography variant="subtitle1" sx={{ mb: 1.5, fontWeight: 700 }}>
                 {dict.reports.findingsHeading}
               </Typography>
-              <TableContainer>
-                <Table size="small">
+              <TableContainer sx={{ overflowX: 'auto' }}>
+                <Table>
                   <TableHead>
                     <TableRow>
                       <TableCell>{dict.reports.checkAreaCol}</TableCell>

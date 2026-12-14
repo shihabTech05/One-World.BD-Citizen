@@ -87,16 +87,14 @@ export function NotificationsPage() {
         }
       />
 
-      <Stack direction="row" spacing={1} sx={{ mb: 2.5 }}>
+      <Stack direction="row" spacing={1.25} useFlexGap sx={{ mb: 2.5, flexWrap: 'wrap' }}>
         <Button
-          size="small"
           variant={filter === 'ALL' ? 'contained' : 'outlined'}
           onClick={() => setFilter('ALL')}
         >
           {dict.notifications.filterAll}
         </Button>
         <Button
-          size="small"
           variant={filter === 'UNREAD' ? 'contained' : 'outlined'}
           onClick={() => setFilter('UNREAD')}
         >
@@ -124,17 +122,18 @@ export function NotificationsPage() {
                 <CardContent
                   key={item.notificationId}
                   sx={{
-                    p: 2.5,
+                    p: { xs: 2.5, sm: 3 },
                     backgroundColor: item.read ? 'background.paper' : DESIGN_TOKENS.colors.brandPrimaryLight,
                   }}
                 >
                   <Stack
                     direction={{ xs: 'column', sm: 'row' }}
                     spacing={1.5}
-                   sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between" }}>
+                    sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+                  >
                     <Box sx={{ minWidth: 0 }}>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: item.read ? 600 : 700 }}>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                        <Typography variant="subtitle1" sx={{ fontWeight: item.read ? 600 : 700, fontSize: '1rem' }}>
                           {selectLocalizedText(language, {
                             en: item.titleEn,
                             bn: item.titleBn,
@@ -153,32 +152,32 @@ export function NotificationsPage() {
                         })}
                       </Typography>
                     </Box>
-                  <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                    {!item.read && (
-                      <Button
-                        size="small"
-                        variant="text"
-                        onClick={() => markReadMutation.mutate(item.notificationId)}
-                      >
-                        {dict.notifications.markRead}
-                      </Button>
-                    )}
-                    {item.actionPath && (
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        endIcon={<ArrowForwardIcon />}
-                        onClick={() => {
-                          if (!item.read) markReadMutation.mutate(item.notificationId);
-                          navigate(item.actionPath!);
-                        }}
-                      >
-                        {dict.common.open}
-                      </Button>
-                    )}
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
+                      {!item.read && (
+                        <Button
+                          size="small"
+                          variant="text"
+                          onClick={() => markReadMutation.mutate(item.notificationId)}
+                        >
+                          {dict.notifications.markRead}
+                        </Button>
+                      )}
+                      {item.actionPath && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          endIcon={<ArrowForwardIcon />}
+                          onClick={() => {
+                            if (!item.read) markReadMutation.mutate(item.notificationId);
+                            navigate(item.actionPath!);
+                          }}
+                        >
+                          {dict.common.open}
+                        </Button>
+                      )}
+                    </Stack>
                   </Stack>
-                </Stack>
-              </CardContent>
+                </CardContent>
               ))}
             </Stack>
           </Card>

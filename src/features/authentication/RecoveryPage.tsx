@@ -3,9 +3,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
-  Container,
   Link as MuiLink,
   Stack,
   Typography,
@@ -19,7 +16,7 @@ import {
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import { isValidLoginIdentifier } from '../../app/configuration/sessionRules';
-import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import { SuccessState } from '../../design-system/components/FeedbackStates';
 import {
   CitizenNumericField,
@@ -232,179 +229,177 @@ export function RecoveryPage() {
   };
 
   return (
-    <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
-      <Card variant="outlined">
-        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-          <Box sx={{ mb: 2.5 }}>
-            <BrandIdentity variant="auth" />
-          </Box>
-          <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
-            {dict.auth.recoveryTitle}
+    <AuthLayoutFrame title={dict.auth.recoveryTitle} subtitle={dict.auth.recoveryIdentifierSubtitle}>
+      {apiMisconfigured && (
+        <Alert severity="error" sx={{ mb: 2.5 }}>
+          <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
+          <Typography variant="body2">
+            {appConfig.configurationStatus === 'INVALID_API_URL'
+              ? dict.auth.apiConfigInvalidBody
+              : dict.auth.apiConfigMissingBody}
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            {dict.auth.recoveryIdentifierSubtitle}
-          </Typography>
+        </Alert>
+      )}
 
-          {apiMisconfigured && (
-            <Alert severity="error" sx={{ mb: 2.5 }}>
-              <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
-              <Typography variant="body2">
-                {appConfig.configurationStatus === 'INVALID_API_URL'
-                  ? dict.auth.apiConfigInvalidBody
-                  : dict.auth.apiConfigMissingBody}
-              </Typography>
-            </Alert>
-          )}
+      {step === 'COMPLETED' ? (
+        <Stack spacing={2.5}>
+          <SuccessState
+            title={dict.auth.recoveryCompletedTitle}
+            description={dict.auth.recoveryCompletedBody}
+          />
+          <Button component={RouterLink} to="/auth/login" variant="contained" size="large" fullWidth>
+            {dict.nav.signIn}
+          </Button>
+        </Stack>
+      ) : step === 'CONFIRM' ? (
+        <Box component="form" onSubmit={handleConfirmSubmit} noValidate>
+          <Stack spacing={2.5}>
+            {isChallengeExpired ? (
+              <Alert severity="warning">{dict.auth.recoveryExpiredWarning}</Alert>
+            ) : (
+              <Alert severity="info">
+                <Typography variant="body2">{dict.auth.recoveryNeutralNotice}</Typography>
+                <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 600 }}>
+                  {dict.auth.recoveryExpiresIn}: {formatCountdown(secondsLeft)}
+                </Typography>
+              </Alert>
+            )}
 
-          {step === 'COMPLETED' ? (
-            <Stack spacing={2.5}>
-              <SuccessState
-                title={dict.auth.recoveryCompletedTitle}
-                description={dict.auth.recoveryCompletedBody}
+            {appConfig.useDevSandbox && devOtpHint && !isChallengeExpired && (
+              <Alert severity="info">
+                Dev Sandbox Recovery Code: <strong>{devOtpHint}</strong>
+              </Alert>
+            )}
+
+            {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
+
+            {!identifier && (
+              <CitizenTextField
+                id="recovery-confirm-identifier"
+                label={dict.auth.loginIdentifierLabel}
+                required
+                value={identifier}
+                onValueChange={(val) => {
+                  setIdentifier(val);
+                  confirmIdempotencyRef.current = null;
+                }}
               />
-              <Button component={RouterLink} to="/auth/login" variant="contained" size="large">
-                {dict.nav.signIn}
-              </Button>
-            </Stack>
-          ) : step === 'CONFIRM' ? (
-            <Box component="form" onSubmit={handleConfirmSubmit} noValidate>
-              <Stack spacing={2.25}>
-                {isChallengeExpired ? (
-                  <Alert severity="warning">{dict.auth.recoveryExpiredWarning}</Alert>
-                ) : (
-                  <Alert severity="info">
-                    <Typography variant="body2">{dict.auth.recoveryNeutralNotice}</Typography>
-                    <Typography variant="caption" sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}>
-                      {dict.auth.recoveryExpiresIn}: {formatCountdown(secondsLeft)}
-                    </Typography>
-                  </Alert>
-                )}
+            )}
 
-                {appConfig.useDevSandbox && devOtpHint && !isChallengeExpired && (
-                  <Alert severity="info">
-                    Dev Sandbox Recovery Code: <strong>{devOtpHint}</strong>
-                  </Alert>
-                )}
+            <CitizenNumericField
+              id="recovery-code"
+              label={dict.auth.recoveryCodeLabel}
+              required
+              digitsOnly
+              maxLength={6}
+              value={recoveryCode}
+              onValueChange={(val) => {
+                setRecoveryCode(val);
+                confirmIdempotencyRef.current = null;
+              }}
+            />
+            <CitizenPasswordField
+              id="recovery-new-password"
+              label={dict.auth.newPasswordLabel}
+              autoComplete="new-password"
+              required
+              value={newPassword}
+              showPasswordLabel={dict.auth.showPassword}
+              hidePasswordLabel={dict.auth.hidePassword}
+              onValueChange={(val) => {
+                setNewPassword(val);
+                confirmIdempotencyRef.current = null;
+              }}
+            />
+            <CitizenPasswordField
+              id="recovery-confirm-password"
+              label={dict.auth.confirmPasswordLabel}
+              autoComplete="new-password"
+              required
+              value={confirmPassword}
+              showPasswordLabel={dict.auth.showPassword}
+              hidePasswordLabel={dict.auth.hidePassword}
+              onValueChange={(val) => {
+                setConfirmPassword(val);
+                confirmIdempotencyRef.current = null;
+              }}
+            />
 
-                {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={submitting || apiMisconfigured || isChallengeExpired}
+            >
+              {submitting ? dict.common.loading : dict.auth.recoveryConfirmBtn}
+            </Button>
 
-                {!identifier && (
-                  <CitizenTextField
-                    id="recovery-confirm-identifier"
-                    label={dict.auth.loginIdentifierLabel}
-                    required
-                    value={identifier}
-                    onValueChange={(val) => {
-                      setIdentifier(val);
-                      confirmIdempotencyRef.current = null;
-                    }}
-                  />
-                )}
+            <Button
+              type="button"
+              variant="outlined"
+              fullWidth
+              disabled={submitting || (resendCooldown > 0 && !isChallengeExpired) || apiMisconfigured}
+              onClick={handleResendChallenge}
+            >
+              {resendCooldown > 0 && !isChallengeExpired
+                ? `${dict.auth.resendOtpWait} ${resendCooldown}s`
+                : dict.auth.recoveryResendBtn}
+            </Button>
 
-                <CitizenNumericField
-                  id="recovery-code"
-                  label={dict.auth.recoveryCodeLabel}
-                  required
-                  digitsOnly
-                  maxLength={6}
-                  value={recoveryCode}
-                  onValueChange={(val) => {
-                    setRecoveryCode(val);
-                    confirmIdempotencyRef.current = null;
-                  }}
-                />
-                <CitizenPasswordField
-                  id="recovery-new-password"
-                  label={dict.auth.newPasswordLabel}
-                  autoComplete="new-password"
-                  required
-                  value={newPassword}
-                  showPasswordLabel={dict.auth.showPassword}
-                  hidePasswordLabel={dict.auth.hidePassword}
-                  onValueChange={(val) => {
-                    setNewPassword(val);
-                    confirmIdempotencyRef.current = null;
-                  }}
-                />
-                <CitizenPasswordField
-                  id="recovery-confirm-password"
-                  label={dict.auth.confirmPasswordLabel}
-                  autoComplete="new-password"
-                  required
-                  value={confirmPassword}
-                  showPasswordLabel={dict.auth.showPassword}
-                  hidePasswordLabel={dict.auth.hidePassword}
-                  onValueChange={(val) => {
-                    setConfirmPassword(val);
-                    confirmIdempotencyRef.current = null;
-                  }}
-                />
-
-                <Button
-                  type="submit"
-                  variant="contained"
-                  size="large"
-                  disabled={submitting || apiMisconfigured || isChallengeExpired}
-                >
-                  {submitting ? dict.common.loading : dict.auth.recoveryConfirmBtn}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outlined"
-                  disabled={submitting || (resendCooldown > 0 && !isChallengeExpired) || apiMisconfigured}
-                  onClick={handleResendChallenge}
-                >
-                  {resendCooldown > 0 && !isChallengeExpired
-                    ? `${dict.auth.resendOtpWait} ${resendCooldown}s`
-                    : dict.auth.recoveryResendBtn}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="text"
-                  onClick={() => {
-                    setStep('REQUEST');
-                    setErrorMessage(null);
-                    setRecoveryCode('');
-                    confirmIdempotencyRef.current = null;
-                  }}
-                >
-                  {dict.common.back}
-                </Button>
-              </Stack>
+            <Button
+              type="button"
+              variant="text"
+              fullWidth
+              onClick={() => {
+                setStep('REQUEST');
+                setErrorMessage(null);
+                setRecoveryCode('');
+                confirmIdempotencyRef.current = null;
+              }}
+            >
+              {dict.common.back}
+            </Button>
+          </Stack>
+        </Box>
+      ) : (
+        <Box component="form" onSubmit={handleRequestSubmit} noValidate>
+          <Stack spacing={2.5}>
+            {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
+            <CitizenTextField
+              id="recovery-email"
+              label={dict.auth.loginIdentifierLabel}
+              helperText={dict.auth.loginIdentifierHelper}
+              type="text"
+              autoComplete="username"
+              required
+              value={identifier}
+              onValueChange={setIdentifier}
+            />
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={submitting || apiMisconfigured}
+            >
+              {submitting ? dict.common.loading : dict.auth.recoveryBtn}
+            </Button>
+            <Box>
+              <MuiLink
+                component={RouterLink}
+                to="/auth/login"
+                variant="body2"
+                underline="hover"
+                sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+              >
+                {dict.common.back} · {dict.nav.signIn}
+              </MuiLink>
             </Box>
-          ) : (
-            <Box component="form" onSubmit={handleRequestSubmit} noValidate>
-              <Stack spacing={2.25}>
-                {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
-                <CitizenTextField
-                  id="recovery-email"
-                  label={dict.auth.loginIdentifierLabel}
-                  helperText={dict.auth.loginIdentifierHelper}
-                  type="text"
-                  autoComplete="username"
-                  required
-                  value={identifier}
-                  onValueChange={setIdentifier}
-                />
-                <Button
-                  type="submit"
-                  variant="contained"
-                  size="large"
-                  disabled={submitting || apiMisconfigured}
-                >
-                  {submitting ? dict.common.loading : dict.auth.recoveryBtn}
-                </Button>
-                <MuiLink component={RouterLink} to="/auth/login" variant="body2" underline="hover">
-                  {dict.common.back} · {dict.nav.signIn}
-                </MuiLink>
-              </Stack>
-            </Box>
-          )}
-        </CardContent>
-      </Card>
-    </Container>
+          </Stack>
+        </Box>
+      )}
+    </AuthLayoutFrame>
   );
 }
 

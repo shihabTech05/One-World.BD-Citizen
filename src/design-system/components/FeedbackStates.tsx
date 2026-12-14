@@ -39,7 +39,7 @@ export function PageHeader({
   return (
     <Box sx={{ mb: 3.5 }}>
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1.25, fontSize: '0.82rem' }}>
+        <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1.25, fontSize: '0.875rem' }}>
           {breadcrumbs.map((crumb, idx) =>
             crumb.to && idx < breadcrumbs.length - 1 ? (
               <MuiLink
@@ -48,12 +48,12 @@ export function PageHeader({
                 to={crumb.to}
                 underline="hover"
                 color="text.secondary"
-                sx={{ fontWeight: 500 }}
+                sx={{ fontWeight: 500, fontSize: '0.875rem' }}
               >
                 {crumb.label}
               </MuiLink>
             ) : (
-              <Typography key={crumb.label} color="text.primary" sx={{ fontSize: '0.82rem', fontWeight: 600 }}>
+              <Typography key={crumb.label} color="text.primary" sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
                 {crumb.label}
               </Typography>
             )
@@ -63,9 +63,14 @@ export function PageHeader({
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={2}
-       sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, justifyContent: "space-between" }}>
+        sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, justifyContent: 'space-between' }}
+      >
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h4" component="h1" sx={{ fontSize: { xs: '1.5rem', md: '1.85rem' }, textWrap: 'balance' }}>
+          <Typography
+            variant="h2"
+            component="h1"
+            sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
+          >
             {title}
           </Typography>
           {subtitle && (
@@ -75,7 +80,7 @@ export function PageHeader({
           )}
         </Box>
         {actions && (
-          <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: "wrap",  shrink: 0 }}>
+          <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap', flexShrink: 0 }}>
             {actions}
           </Stack>
         )}
@@ -88,27 +93,55 @@ export function SectionHeader({
   title,
   subtitle,
   action,
+  stepNumber,
 }: {
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
+  stepNumber?: string;
 }) {
   return (
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
-      spacing={1}
-      sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between",  mb: 2 }}
+      spacing={1.5}
+      sx={{
+        alignItems: { xs: 'flex-start', sm: 'center' },
+        justifyContent: 'space-between',
+        mb: 2.5,
+        pb: 1.5,
+        borderBottom: '1px solid',
+        borderColor: 'divider',
+      }}
     >
-      <Box>
-        <Typography variant="h6" component="h2" sx={{ fontSize: '1.05rem' }}>
-          {title}
-        </Typography>
-        {subtitle && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {subtitle}
-          </Typography>
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+        {stepNumber && (
+          <Box
+            aria-hidden="true"
+            sx={{
+              px: 1.25,
+              py: 0.5,
+              borderRadius: 1.5,
+              backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
+              color: DESIGN_TOKENS.colors.brandPrimary,
+              fontWeight: 700,
+              fontSize: '0.875rem',
+              flexShrink: 0,
+            }}
+          >
+            {stepNumber}
+          </Box>
         )}
-      </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="h6" component="h2" sx={{ fontSize: '1.125rem', fontWeight: 700 }}>
+            {title}
+          </Typography>
+          {subtitle && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
+              {subtitle}
+            </Typography>
+          )}
+        </Box>
+      </Stack>
       {action}
     </Stack>
   );
@@ -137,8 +170,8 @@ export function MetricCard({
 
   return (
     <Card variant="outlined" sx={{ height: '100%' }}>
-      <CardContent sx={{ p: 2.5, '&:last-child': { pb: 2.5 } }}>
-        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+      <CardContent sx={{ p: { xs: 2, sm: 3 }, '&:last-child': { pb: { xs: 2, sm: 3 } } }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
           {label}
         </Typography>
         <Typography
@@ -148,14 +181,14 @@ export function MetricCard({
             mt: 1,
             fontFamily: DESIGN_TOKENS.typography.monoFont,
             fontWeight: 700,
-            fontSize: '1.75rem',
+            fontSize: '1.875rem',
             color: valueColor,
           }}
         >
           {typeof value === 'number' ? toLocaleDigits(value, language) : value}
         </Typography>
         {helper && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
             {helper}
           </Typography>
         )}

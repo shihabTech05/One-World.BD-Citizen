@@ -136,19 +136,22 @@ export function WellbeingPage() {
       )}
 
       <Box sx={{ maxWidth: 880 }}>
-        <Typography variant="h4" sx={{ fontSize: '1.45rem', mb: 2.5 }}>
+        <Typography
+          variant="h2"
+          sx={{ fontSize: { xs: '1.5rem', md: '1.85rem' }, fontWeight: 700, mb: 2.5 }}
+        >
           {dict.wellbeing.faqTitle}
         </Typography>
         <Stack spacing={1.5}>
           {faqs.map((faq) => (
-            <Accordion key={faq.q} variant="outlined" disableGutters>
-              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                <Typography variant="subtitle1" sx={{ fontSize: '0.98rem' }}>
+            <Accordion key={faq.q} variant="outlined" disableGutters sx={{ borderRadius: `${DESIGN_TOKENS.radius.lg}px !important`, overflow: 'hidden', '&::before': { display: 'none' } }}>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: 56, px: 2.5 }}>
+                <Typography variant="subtitle1" sx={{ fontSize: '1rem', fontWeight: 600 }}>
                   {faq.q}
                 </Typography>
               </AccordionSummary>
-              <AccordionDetails>
-                <Typography variant="body2" color="text.secondary">
+              <AccordionDetails sx={{ px: 2.5, pb: 2.5 }}>
+                <Typography variant="body1" color="text.secondary">
                   {faq.a}
                 </Typography>
               </AccordionDetails>

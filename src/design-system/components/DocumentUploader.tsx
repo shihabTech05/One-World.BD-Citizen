@@ -312,30 +312,35 @@ export function DocumentUploader({
                 borderColor:
                   slotError || doc?.status === 'REJECTED_RESUBMIT_REQUIRED'
                     ? 'error.main'
-                    : 'divider',
+                    : doc
+                      ? DESIGN_TOKENS.colors.borderStrong
+                      : 'divider',
+                backgroundColor: doc
+                  ? DESIGN_TOKENS.colors.surface
+                  : DESIGN_TOKENS.colors.canvas,
               }}
             >
-              <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
+              <CardContent sx={{ p: { xs: 2.25, sm: 2.5 }, '&:last-child': { pb: { xs: 2.25, sm: 2.5 } } }}>
                 <Stack
-                  direction={{ xs: 'column', sm: 'row' }}
+                  direction={{ xs: 'column', md: 'row' }}
                   spacing={2}
-                  sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+                  sx={{ alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between' }}
                 >
                   <Box sx={{ minWidth: 0 }}>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Typography variant="subtitle1" sx={{ fontSize: '0.96rem' }}>
+                      <Typography variant="subtitle1" sx={{ fontSize: '1rem', fontWeight: 700 }}>
                         {slotTitle}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
+                      <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
                         · {slot.required ? dict.common.required : dict.common.optional}
                       </Typography>
                     </Stack>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
                       {dict.wizard.fm06.maxSizeHint} {toLocaleDigits(slot.maxSizeMb, language)} MB
                     </Typography>
 
                     {doc && (
-                      <Typography variant="body2" sx={{ mt: 1, fontWeight: 500 }}>
+                      <Typography variant="body2" sx={{ mt: 1, fontWeight: 600, color: 'text.primary' }}>
                         {doc.fileName}{' '}
                         <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>
                           · {formatFileSize(doc.fileSizeBytes, language)} · v{toLocaleDigits(doc.version, language)}
@@ -344,13 +349,13 @@ export function DocumentUploader({
                     )}
 
                     {doc?.rejectionReason && (
-                      <Alert severity="error" sx={{ mt: 1.25, py: 0.25 }}>
+                      <Alert severity="error" sx={{ mt: 1.25, py: 0.5 }}>
                         {doc.rejectionReason}
                       </Alert>
                     )}
 
                     {slotError && (
-                      <Typography variant="caption" color="error.main" sx={{ display: 'block', mt: 0.75 }}>
+                      <Typography variant="body2" color="error.main" sx={{ display: 'block', mt: 0.75, fontWeight: 500 }}>
                         {slotError}
                       </Typography>
                     )}
@@ -358,7 +363,7 @@ export function DocumentUploader({
 
                   <Stack
                     direction="row"
-                    spacing={1}
+                    spacing={1.25}
                     useFlexGap
                     sx={{ alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}
                   >
@@ -366,7 +371,6 @@ export function DocumentUploader({
 
                     {doc && (
                       <Button
-                        size="small"
                         variant="outlined"
                         startIcon={<VisibilityOutlinedIcon />}
                         onClick={() => handleOpenPreview(doc)}
@@ -378,7 +382,6 @@ export function DocumentUploader({
                     {!readOnly && onUpload && (
                       <Button
                         component="label"
-                        size="small"
                         variant={doc ? 'outlined' : 'contained'}
                         startIcon={<UploadFileIcon />}
                         disabled={isAnyUploading}
@@ -396,7 +399,6 @@ export function DocumentUploader({
 
                     {!readOnly && allowRemove && doc && onRemove && (
                       <Button
-                        size="small"
                         color="error"
                         variant="text"
                         startIcon={<DeleteOutlineIcon />}

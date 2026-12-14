@@ -992,3 +992,208 @@ export const CIT_D_DEFECT_REGISTER: readonly CitDefectRow[] = [
  */
 export const CIT_D_DELIVERABLE_MATRIX = CIT_D_DEFECT_REGISTER;
 
+export type VisualUiId =
+  | 'UI-01'
+  | 'UI-02'
+  | 'UI-03'
+  | 'UI-04'
+  | 'UI-05'
+  | 'UI-06'
+  | 'UI-07'
+  | 'UI-08'
+  | 'UI-09'
+  | 'UI-10'
+  | 'UI-11'
+  | 'UI-12'
+  | 'UI-13'
+  | 'UI-14'
+  | 'UI-15'
+  | 'UI-16'
+  | 'UI-17';
+
+export interface V22VisualAcceptanceRow {
+  readonly uiId: VisualUiId;
+  readonly deliverable: string;
+  readonly implementationFiles: readonly string[];
+  readonly implementationStatus: 'IMPLEMENTED';
+  readonly renderedBrowserVerification: 'PASS' | 'PARTIAL';
+  readonly figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES';
+  readonly notes: string;
+}
+
+export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
+  {
+    uiId: 'UI-01',
+    deliverable: 'Central design tokens and MUI theme',
+    implementationFiles: ['src/design-system/tokens/tokens.ts', 'src/design-system/theme/theme.ts'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Approved #0D3F77/#092D56/#E7EEF6/#F5F7FA/#FFFFFF/#DCE2E9 palette, Poppins/Noto fonts, 4px spacing, 16px body1, >=14px supporting text, >=44px touch targets, and 48-56px inputs enforced centrally.',
+  },
+  {
+    uiId: 'UI-02',
+    deliverable: 'Public header and navigation',
+    implementationFiles: ['src/app/layouts/PublicLayout.tsx', 'src/design-system/components/LanguageSelector.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Institutional dark-blue utility bar, sticky main header, >=44px link/button hit targets, responsive mobile drawer, and unified institutional multi-column footer.',
+  },
+  {
+    uiId: 'UI-03',
+    deliverable: 'Figma-inspired homepage',
+    implementationFiles: ['src/features/public/PublicHomePage.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Rounded soft-blue hero container, 48-60px desktop / 28-36px mobile hero heading, corridor photography, and integrated trust highlights preserving One World.BD routes.',
+  },
+  {
+    uiId: 'UI-04',
+    deliverable: 'Public process and information sections',
+    implementationFiles: ['src/features/public/PublicHomePage.tsx', 'src/features/wellbeing/WellbeingPage.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Connected 4-stage One World.BD process cards, Individual vs Company pathway cards, BD-Serbia coordination panel, and Wellbeing MUI Accordion FAQ.',
+  },
+  {
+    uiId: 'UI-05',
+    deliverable: 'Application layout and vertical stepper',
+    implementationFiles: ['src/features/applications/ApplicationWizardPage.tsx', 'src/design-system/components/WizardStepRail.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Replaced 560px horizontal stepper with sticky 264px vertical connected desktop rail and compact mobile progress header with collapsible overview.',
+  },
+  {
+    uiId: 'UI-06',
+    deliverable: 'All six wizard stages',
+    implementationFiles: [
+      'src/features/applications/wizard/FM02PersonalStep.tsx',
+      'src/features/applications/wizard/FM03PassportStep.tsx',
+      'src/features/applications/wizard/FM04ContactAddressStep.tsx',
+      'src/features/applications/wizard/FM05EmploymentStep.tsx',
+      'src/design-system/components/AddressSelector.tsx',
+      'src/features/applications/wizard/FM07ReviewSubmitStep.tsx',
+    ],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Numbered SectionHeader field groups, equal-width 2-column desktop Grid rows, 1-column mobile layout, and preserved FM02-FM07 validation/field IDs.',
+  },
+  {
+    uiId: 'UI-07',
+    deliverable: 'Authentication screens',
+    implementationFiles: [
+      'src/design-system/components/AuthLayoutFrame.tsx',
+      'src/features/authentication/LoginPage.tsx',
+      'src/features/authentication/RegisterPage.tsx',
+      'src/features/authentication/RecoveryPage.tsx',
+      'src/features/authentication/ActivateClaimPage.tsx',
+    ],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Unified institutional AuthLayoutFrame across login, registration/OTP, recovery, and claim activation while preserving dev-sandbox isolation.',
+  },
+  {
+    uiId: 'UI-08',
+    deliverable: 'Individual dashboard',
+    implementationFiles: ['src/features/individual/IndividualDashboardPage.tsx', 'src/app/layouts/PortalLayout.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Responsive portal sidebar (>=14px labels, >=46px targets), KPI metric cards, SectionHeader table grouping, and mobile card wrapping.',
+  },
+  {
+    uiId: 'UI-09',
+    deliverable: 'Company dashboard and roster',
+    implementationFiles: ['src/features/company/CompanyDashboardPage.tsx', 'src/features/company/CompanyRosterPage.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Company metrics, wrapping mobile roster cards, and equal-width 2-column desktop roster dialog form.',
+  },
+  {
+    uiId: 'UI-10',
+    deliverable: 'Application list and details',
+    implementationFiles: ['src/features/applications/ApplicationsListPage.tsx', 'src/features/tracking/ApplicationDetailPage.tsx', 'src/features/tracking/EvidenceResponsePage.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: '16px snapshot detail values, clean wrapping mobile cards, lifecycle timeline, and evidence upload workflow.',
+  },
+  {
+    uiId: 'UI-11',
+    deliverable: 'Payment, reports and notifications',
+    implementationFiles: [
+      'src/features/payments/PaymentPage.tsx',
+      'src/design-system/components/PaymentReceiptComponents.tsx',
+      'src/features/reports/ReportsPage.tsx',
+      'src/design-system/components/ReportViewer.tsx',
+      'src/features/notifications/NotificationsPage.tsx',
+      'src/features/profile/ProfilePage.tsx',
+    ],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Wrapping payment/receipt metadata, readable findings table, notification card polish, and 2-column ProfilePage settings.',
+  },
+  {
+    uiId: 'UI-12',
+    deliverable: 'Shared inputs and buttons',
+    implementationFiles: ['src/design-system/components/FormControls.tsx', 'src/design-system/components/StatusChip.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Standardized MUI FormControls with 48-56px single-line inputs, >=44px button/touch targets, >=14px StatusChip text, and zero raw TextField in features.',
+  },
+  {
+    uiId: 'UI-13',
+    deliverable: 'Tables, filters and pagination',
+    implementationFiles: ['src/design-system/components/DataTable.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: '14px table headers, 16px body rows, zero vertical borders, readable toolbar filters, and responsive mobile card rendering.',
+  },
+  {
+    uiId: 'UI-14',
+    deliverable: 'Dialogs and document uploader',
+    implementationFiles: ['src/design-system/components/ConfirmDialog.tsx', 'src/design-system/components/DocumentUploader.tsx'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Full-width stacked mobile dialog actions, unified upload slot cards with >=44px buttons, and authorized blob preview modal.',
+  },
+  {
+    uiId: 'UI-15',
+    deliverable: 'Three-language verification',
+    implementationFiles: ['src/localization/en.ts', 'src/localization/bn.ts', 'src/localization/sr.ts'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: '100% EN/BN/SR dictionary key parity and rendered verification across English, বাংলা, and Српски.',
+  },
+  {
+    uiId: 'UI-16',
+    deliverable: 'Mobile and desktop verification',
+    implementationFiles: ['src/design-system/theme/theme.ts'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PASS',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: '0px horizontal overflow verified in headless Chromium across 320, 360, 390, 768, 1024, 1280, 1440, and 1920px viewports.',
+  },
+  {
+    uiId: 'UI-17',
+    deliverable: 'Figma comparison and regression',
+    implementationFiles: ['src/tests/v22VisualAcceptance.test.ts', 'src/api/contracts/acceptanceMatrix.ts'],
+    implementationStatus: 'IMPLEMENTED',
+    renderedBrowserVerification: 'PARTIAL',
+    figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    notes: 'Automated visual/theme regression suite and browser screenshot inspection complete; literal pixel comparison against Figma frames 67:142 / 2002:669 / 0:1 is blocked because exported PNGs/Figma credentials were not supplied in workspace.',
+  },
+] as const;
+

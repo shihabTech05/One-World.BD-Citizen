@@ -170,8 +170,8 @@ export function ApplicationsListPage() {
           emptyDescription={dict.dashboard.emptyAppsDesc}
           renderMobileCard={(row) => (
             <Stack spacing={1.25}>
-              <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-                <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
                   {row.applicationCode}
                 </Typography>
                 <StatusChip status={row.status} />
@@ -183,7 +183,8 @@ export function ApplicationsListPage() {
                   row.formData.fm02.fm02_full_name_bn
                 )}
               </Typography>
-              <Box>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <StatusChip status={row.paymentStatus} />
                 <Button
                   size="small"
                   variant="outlined"
@@ -191,7 +192,7 @@ export function ApplicationsListPage() {
                 >
                   {dict.common.view}
                 </Button>
-              </Box>
+              </Stack>
             </Stack>
           )}
         />

@@ -71,21 +71,21 @@ const TONE_STYLES: Record<StatusTone, { color: string; bg: string; border: strin
 };
 
 function getToneIcon(statusKey: string, tone: StatusTone) {
-  if (statusKey === 'DRAFT') return <EditNoteIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+  if (statusKey === 'DRAFT') return <EditNoteIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
   if (statusKey === 'CANCELLED' || statusKey === 'REVOKED' || statusKey === 'WITHDRAWN') {
-    return <BlockIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+    return <BlockIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
   }
   switch (tone) {
     case 'success':
-      return <CheckCircleOutlineIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+      return <CheckCircleOutlineIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
     case 'warning':
-      return <ScheduleIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+      return <ScheduleIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
     case 'error':
-      return <ErrorOutlineIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+      return <ErrorOutlineIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
     case 'info':
-      return <InfoOutlinedIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+      return <InfoOutlinedIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
     default:
-      return <InfoOutlinedIcon sx={{ fontSize: 15 }} aria-hidden="true" />;
+      return <InfoOutlinedIcon sx={{ fontSize: 16 }} aria-hidden="true" />;
   }
 }
 
@@ -101,10 +101,10 @@ export function StatusChip({ status }: { status: string }) {
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 0.65,
-        px: 1.15,
-        py: 0.35,
-        borderRadius: '6px',
+        gap: 0.75,
+        px: 1.35,
+        py: 0.45,
+        borderRadius: `${DESIGN_TOKENS.radius.sm}px`,
         backgroundColor: style.bg,
         border: `1px solid ${style.border}`,
         color: style.color,
@@ -117,9 +117,9 @@ export function StatusChip({ status }: { status: string }) {
       <Typography
         component="span"
         sx={{
-          fontSize: '0.78rem',
+          fontSize: '0.875rem',
           fontWeight: 600,
-          lineHeight: 1.2,
+          lineHeight: 1.25,
           color: 'inherit',
         }}
       >

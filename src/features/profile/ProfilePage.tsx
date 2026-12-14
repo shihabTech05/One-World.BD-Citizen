@@ -113,16 +113,16 @@ export function ProfilePage() {
         <Grid size={{ xs: 12, md: 5 }}>
           <Stack spacing={3}>
             <Card variant="outlined">
-              <CardContent sx={{ p: 3 }}>
+              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
                 <Typography variant="h6" sx={{ mb: 2 }}>
                   {dict.profile.accountInfoHeading}
                 </Typography>
-                <Stack spacing={1.5}>
+                <Stack spacing={1.75}>
                   <Box>
                     <Typography variant="caption" color="text.secondary">
                       {dict.auth.accountTypeLabel}
                     </Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    <Typography variant="body1" sx={{ fontWeight: 600 }}>
                       {user.accountType === 'COMPANY'
                         ? dict.common.accountTypeCompany
                         : dict.common.accountTypeIndividual}
@@ -132,7 +132,7 @@ export function ProfilePage() {
                     <Typography variant="caption" color="text.secondary">
                       {dict.auth.emailLabel}
                     </Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    <Typography variant="body1" sx={{ fontWeight: 600, wordBreak: 'break-word' }}>
                       {user.email}
                     </Typography>
                   </Box>
@@ -142,16 +142,16 @@ export function ProfilePage() {
 
             {user.accountType === 'COMPANY' && (
               <Card variant="outlined">
-                <CardContent sx={{ p: 3 }}>
+                <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
                   <Typography variant="h6" sx={{ mb: 2 }}>
                     {dict.profile.companyScopeHeading}
                   </Typography>
-                  <Stack spacing={1.5}>
+                  <Stack spacing={1.75}>
                     <Box>
                       <Typography variant="caption" color="text.secondary">
                         {dict.auth.companyNameLabel}
                       </Typography>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      <Typography variant="body1" sx={{ fontWeight: 600 }}>
                         {user.companyName}
                       </Typography>
                     </Box>
@@ -159,7 +159,7 @@ export function ProfilePage() {
                       <Typography variant="caption" color="text.secondary">
                         {dict.auth.companyRegLabel}
                       </Typography>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      <Typography variant="body1" sx={{ fontWeight: 600 }}>
                         {user.companyRegNumber}
                       </Typography>
                     </Box>
@@ -172,7 +172,7 @@ export function ProfilePage() {
 
         <Grid size={{ xs: 12, md: 7 }}>
           <Card variant="outlined">
-            <CardContent sx={{ p: 3 }}>
+            <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
               <Typography variant="h6" sx={{ mb: 2.5 }}>
                 {dict.profile.editableHeading}
               </Typography>
@@ -193,57 +193,69 @@ export function ProfilePage() {
               )}
 
               <Box component="form" onSubmit={handleSubmit} noValidate>
-                <Stack spacing={2.25}>
-                  <CitizenTextField
-                    id="profile-name-en"
-                    label={dict.auth.fullNameEnLabel}
-                    required
-                    value={fullNameEn}
-                    errorText={fieldErrors.fullNameEn}
-                    onValueChange={(val) => {
-                      setFullNameEn(val);
-                      setFieldErrors((prev) => ({ ...prev, fullNameEn: '' }));
-                    }}
-                  />
-                  <CitizenTextField
-                    id="profile-name-bn"
-                    label={dict.auth.fullNameBnLabel}
-                    value={fullNameBn}
-                    onValueChange={setFullNameBn}
-                  />
-                  <CitizenPhoneField
-                    id="profile-phone"
-                    label={dict.auth.phoneLabel}
-                    required
-                    value={phone}
-                    errorText={fieldErrors.phone}
-                    onValueChange={(val) => {
-                      setPhone(val);
-                      setFieldErrors((prev) => ({ ...prev, phone: '' }));
-                    }}
-                  />
-                  {user.accountType === 'COMPANY' && (
-                    <CitizenTextField
-                      id="profile-rep-title"
-                      label={dict.auth.repTitleLabel}
-                      value={representativeTitle}
-                      onValueChange={setRepresentativeTitle}
-                    />
-                  )}
-                  <CitizenSelectField<LanguageCode>
-                    id="profile-language"
-                    label={dict.profile.preferredLanguage}
-                    value={preferredLanguage}
-                    options={[
-                      { value: 'en', label: 'English' },
-                      { value: 'bn', label: 'বাংলা' },
-                      { value: 'sr', label: 'Српски' },
-                    ]}
-                    onValueChange={setPreferredLanguage}
-                  />
+                <Stack spacing={2.5}>
+                  <Grid container spacing={2.5}>
+                    <Grid size={{ xs: 12, md: 6 }}>
+                      <CitizenTextField
+                        id="profile-name-en"
+                        label={dict.auth.fullNameEnLabel}
+                        required
+                        value={fullNameEn}
+                        errorText={fieldErrors.fullNameEn}
+                        onValueChange={(val) => {
+                          setFullNameEn(val);
+                          setFieldErrors((prev) => ({ ...prev, fullNameEn: '' }));
+                        }}
+                      />
+                    </Grid>
+                    <Grid size={{ xs: 12, md: 6 }}>
+                      <CitizenTextField
+                        id="profile-name-bn"
+                        label={dict.auth.fullNameBnLabel}
+                        value={fullNameBn}
+                        onValueChange={setFullNameBn}
+                      />
+                    </Grid>
+                    <Grid size={{ xs: 12, md: 6 }}>
+                      <CitizenPhoneField
+                        id="profile-phone"
+                        label={dict.auth.phoneLabel}
+                        required
+                        value={phone}
+                        errorText={fieldErrors.phone}
+                        onValueChange={(val) => {
+                          setPhone(val);
+                          setFieldErrors((prev) => ({ ...prev, phone: '' }));
+                        }}
+                      />
+                    </Grid>
+                    <Grid size={{ xs: 12, md: 6 }}>
+                      <CitizenSelectField<LanguageCode>
+                        id="profile-language"
+                        label={dict.profile.preferredLanguage}
+                        value={preferredLanguage}
+                        options={[
+                          { value: 'en', label: 'English' },
+                          { value: 'bn', label: 'বাংলা' },
+                          { value: 'sr', label: 'Српски' },
+                        ]}
+                        onValueChange={setPreferredLanguage}
+                      />
+                    </Grid>
+                    {user.accountType === 'COMPANY' && (
+                      <Grid size={{ xs: 12 }}>
+                        <CitizenTextField
+                          id="profile-rep-title"
+                          label={dict.auth.repTitleLabel}
+                          value={representativeTitle}
+                          onValueChange={setRepresentativeTitle}
+                        />
+                      </Grid>
+                    )}
+                  </Grid>
 
                   <Box>
-                    <Button type="submit" variant="contained" disabled={updateMutation.isPending}>
+                    <Button type="submit" variant="contained" size="large" disabled={updateMutation.isPending}>
                       {dict.profile.saveBtn}
                     </Button>
                   </Box>

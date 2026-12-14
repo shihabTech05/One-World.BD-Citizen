@@ -93,13 +93,12 @@ export function DataTable<T>({
   }
 
   return (
-    <Card variant="outlined">
+    <Card variant="outlined" sx={{ overflow: 'hidden', minWidth: 0 }}>
       {hasToolbar && (
-        <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}>
             {searchAccessor && (
               <TextField
-                size="small"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -107,7 +106,7 @@ export function DataTable<T>({
                 }}
                 placeholder={searchPlaceholder ?? dict.common.search}
                 aria-label={searchPlaceholder ?? dict.common.search}
-                sx={{ maxWidth: { sm: 320 } }}
+                sx={{ maxWidth: { sm: 340 } }}
                 slotProps={{
                   input: {
                     startAdornment: (
@@ -122,14 +121,13 @@ export function DataTable<T>({
             {filterOptions && filterOptions.length > 0 && (
               <TextField
                 select
-                size="small"
                 label={filterLabel ?? dict.common.filter}
                 value={filterValue}
                 onChange={(e) => {
                   setFilterValue(e.target.value);
                   setPage(0);
                 }}
-                sx={{ minWidth: { sm: 210 }, maxWidth: { sm: 260 } }}
+                sx={{ minWidth: { sm: 220 }, maxWidth: { sm: 280 } }}
               >
                 <MenuItem value="ALL">{dict.common.all}</MenuItem>
                 {filterOptions.map((opt) => (
@@ -141,7 +139,6 @@ export function DataTable<T>({
             )}
             {(search || filterValue !== 'ALL') && (
               <Button
-                size="small"
                 variant="text"
                 onClick={() => {
                   setSearch('');
@@ -165,18 +162,18 @@ export function DataTable<T>({
       ) : isMobile && renderMobileCard ? (
         <Stack divider={<Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }} />}>
           {pagedRows.map((row) => (
-            <Box key={rowKey(row)} sx={{ p: 2 }}>
+            <Box key={rowKey(row)} sx={{ p: 2.5 }}>
               {renderMobileCard(row)}
             </Box>
           ))}
         </Stack>
       ) : (
-        <TableContainer>
-          <Table size="small">
+        <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
+          <Table>
             <TableHead>
               <TableRow>
                 {columns.map((col) => (
-                  <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.25, py: 1.25 }}>
+                  <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.5, py: 1.5 }}>
                     {col.label}
                   </TableCell>
                 ))}
@@ -186,7 +183,7 @@ export function DataTable<T>({
               {pagedRows.map((row) => (
                 <TableRow key={rowKey(row)} hover>
                   {columns.map((col) => (
-                    <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.25, py: 1.25 }}>
+                    <TableCell key={col.id} align={col.align ?? 'left'} sx={{ px: 1.5, py: 1.75 }}>
                       {col.render(row)}
                     </TableCell>
                   ))}

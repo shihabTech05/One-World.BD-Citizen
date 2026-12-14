@@ -185,6 +185,13 @@ export const bn: TranslationDictionary = {
     wellbeingTeaserDesc:
       'পাসপোর্ট সংরক্ষণ অধিকার, লিখিত চুক্তির স্পষ্টতা, সার্বিয়ায় কর্মক্ষেত্রের সুরক্ষা এবং জরুরি যোগাযোগ নম্বর সম্পর্কে সহজ ভাষায় নির্দেশিকা পড়ুন।',
     wellbeingTeaserCta: 'কল্যাণ নির্দেশিকা পড়ুন',
+    claimActionLabel: 'ক্লেইম কোড সক্রিয় করুন',
+    eligibilityChecklistLabel: 'আবেদন-পূর্ব নথিপত্রের তালিকা',
+    faqTitle: 'সাধারণ জিজ্ঞাসিত প্রশ্ন',
+    faqSubtitle: 'ভূমিকা, খসড়া, সিমুলেটেড পেমেন্ট এবং নথিপত্রের পরিধি সম্পর্কে স্পষ্ট উত্তর।',
+    footerPortalGroup: 'সিটিজেন প্ল্যাটফর্ম',
+    footerAccessGroup: 'অ্যাকাউন্ট অ্যাক্সেস',
+    footerNoticeGroup: 'পরিধি ও নীতিমালা',
   },
   auth: {
     loginTitle: 'ওয়ান ওয়ার্ল্ড.বিডি-তে সাইন ইন করুন',
@@ -336,6 +343,8 @@ export const bn: TranslationDictionary = {
     stepFM05: 'FM05 কর্মসংস্থান',
     stepFM06: 'FM06 নথিপত্র',
     stepFM07: 'FM07 পর্যালোচনা',
+    stepsOverviewLabel: 'আবেদনের ধাপসমূহ',
+    progressBarLabel: 'আবেদন পূরণের অগ্রগতি',
     draftSavedToast: 'সার্ভার রিভিশনসহ খসড়া সংরক্ষিত হয়েছে।',
     cancelDraftBtn: 'খসড়া বাতিল করুন',
     cancelDraftConfirmTitle: 'এই খসড়া আবেদনটি বাতিল করবেন?',
@@ -378,6 +387,8 @@ export const bn: TranslationDictionary = {
       nationality: 'জাতীয়তা',
       nidNumber: 'জাতীয় পরিচয়পত্র (এনআইডি) নম্বর',
       birthReg: 'জন্ম নিবন্ধন নম্বর (ঐচ্ছিক)',
+      identitySection: 'পরিচয় ও পারিবারিক তথ্য',
+      civilSection: 'নাগরিক নিবন্ধন ও জাতীয় পরিচয়',
     },
     fm03: {
       heading: 'FM03 — পাসপোর্ট ও ভ্রমণ ইতিহাস',
@@ -407,6 +418,7 @@ export const bn: TranslationDictionary = {
       upazila: 'উপজেলা / থানা',
       addressLine: 'বাসা / সড়ক / গ্রাম',
       postalCode: 'পোস্ট কোড (৪ সংখ্যা)',
+      contactSection: 'প্রাথমিক যোগাযোগ ও জরুরি ব্যক্তি',
     },
     fm05: {
       heading: 'FM05 — শিক্ষা, পেশা ও সার্বিয়ার নিয়োগকর্তা',
@@ -425,6 +437,8 @@ export const bn: TranslationDictionary = {
       jobTitleSerbia: 'সার্বিয়ায় প্রস্তাবিত পদবি',
       contractRef: 'চাকরির অফার / চুক্তি রেফারেন্স নম্বর',
       salaryEur: 'প্রত্যাশিত মাসিক বেতন (ইউরো)',
+      backgroundSection: 'শিক্ষা ও পেশাগত অভিজ্ঞতা',
+      employerSection: 'সার্বিয়ার নিয়োগকর্তা ও চাকরির বিবরণ',
     },
     fm06: {
       heading: 'FM06 — প্রয়োজনীয় নথিপত্র আপলোড',

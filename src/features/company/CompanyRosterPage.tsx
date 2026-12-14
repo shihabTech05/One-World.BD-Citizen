@@ -7,6 +7,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Grid,
   Snackbar,
   Stack,
   Typography,
@@ -356,16 +357,16 @@ export function CompanyRosterPage() {
           }
           renderMobileCard={(row) => (
             <Stack spacing={1.25}>
-              <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
                   {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
                 </Typography>
                 <StatusChip status={row.claimStatus} />
               </Stack>
-              <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
                 {row.passportNumber} · {row.claimCode}
               </Typography>
-              <Stack direction="row" spacing={1}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                 <Button
                   size="small"
                   variant="outlined"
@@ -387,105 +388,129 @@ export function CompanyRosterPage() {
         />
       )}
 
-      <Dialog open={dialogOpen} onClose={resetDialogState} maxWidth="sm" fullWidth>
+      <Dialog open={dialogOpen} onClose={resetDialogState} maxWidth="md" fullWidth>
         <DialogTitle>
           {editingCitizenId ? dict.company.editCitizenDialogTitle : dict.company.addCitizenDialogTitle}
         </DialogTitle>
         <Box component="form" onSubmit={handleDialogSubmit} noValidate>
-          <DialogContent dividers>
-            <Stack spacing={2}>
+          <DialogContent dividers sx={{ p: { xs: 2.5, sm: 3 } }}>
+            <Stack spacing={2.5}>
               {formError && <Alert severity="error">{formError}</Alert>}
-              <CitizenTextField
-                id="roster-full-name-en"
-                label={dict.auth.fullNameEnLabel}
-                required
-                value={fullNameEn}
-                errorText={fieldErrors.fullNameEn}
-                onValueChange={(val) => {
-                  setFullNameEn(val);
-                  clearFieldError('fullNameEn');
-                }}
-              />
-              <CitizenTextField
-                id="roster-full-name-bn"
-                label={dict.auth.fullNameBnLabel}
-                value={fullNameBn}
-                onValueChange={setFullNameBn}
-              />
-              <CitizenTextField
-                id="roster-passport"
-                label={dict.wizard.fm03.passportNumber}
-                required
-                uppercase
-                value={passportNumber}
-                errorText={fieldErrors.passportNumber}
-                onValueChange={(val) => {
-                  setPassportNumber(val);
-                  clearFieldError('passportNumber');
-                }}
-              />
-              <CitizenNumericField
-                id="roster-nid"
-                label={dict.wizard.fm02.nidNumber}
-                required
-                digitsOnly
-                maxLength={17}
-                value={nidNumber}
-                errorText={fieldErrors.nidNumber}
-                onValueChange={(val) => {
-                  setNidNumber(val);
-                  clearFieldError('nidNumber');
-                }}
-              />
-              <CitizenPhoneField
-                id="roster-phone"
-                label={dict.auth.phoneLabel}
-                required
-                value={phone}
-                errorText={fieldErrors.phone}
-                onValueChange={(val) => {
-                  setPhone(val);
-                  clearFieldError('phone');
-                }}
-              />
-              <CitizenTextField
-                id="roster-email"
-                label={dict.auth.emailLabel}
-                type="email"
-                required
-                value={email}
-                errorText={fieldErrors.email}
-                onValueChange={(val) => {
-                  setEmail(val);
-                  clearFieldError('email');
-                }}
-              />
-              <CitizenAutocompleteField
-                id="roster-trade"
-                label={dict.company.tradeCol}
-                placeholder={dict.reference.searchPlaceholder}
-                required
-                loading={refQuery.isLoading}
-                isUnavailable={Boolean(refQuery.error) || (!refQuery.isLoading && tradeOptions.length === 0)}
-                loadingText={dict.reference.loadingOptions}
-                noOptionsText={dict.reference.emptyOptions}
-                unavailableText={dict.reference.unavailableOptions}
-                invalidSavedValueText={dict.reference.invalidSavedValue}
-                value={tradeCategory}
-                options={tradeOptions}
-                errorText={fieldErrors.tradeCategory}
-                onValueChange={(val) => {
-                  setTradeCategory(val);
-                  clearFieldError('tradeCategory');
-                }}
-              />
+              <Grid container spacing={2.5}>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <CitizenTextField
+                    id="roster-full-name-en"
+                    label={dict.auth.fullNameEnLabel}
+                    required
+                    value={fullNameEn}
+                    errorText={fieldErrors.fullNameEn}
+                    onValueChange={(val) => {
+                      setFullNameEn(val);
+                      clearFieldError('fullNameEn');
+                    }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <CitizenTextField
+                    id="roster-full-name-bn"
+                    label={dict.auth.fullNameBnLabel}
+                    value={fullNameBn}
+                    onValueChange={setFullNameBn}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <CitizenTextField
+                    id="roster-passport"
+                    label={dict.wizard.fm03.passportNumber}
+                    required
+                    uppercase
+                    value={passportNumber}
+                    errorText={fieldErrors.passportNumber}
+                    onValueChange={(val) => {
+                      setPassportNumber(val);
+                      clearFieldError('passportNumber');
+                    }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <CitizenNumericField
+                    id="roster-nid"
+                    label={dict.wizard.fm02.nidNumber}
+                    required
+                    digitsOnly
+                    maxLength={17}
+                    value={nidNumber}
+                    errorText={fieldErrors.nidNumber}
+                    onValueChange={(val) => {
+                      setNidNumber(val);
+                      clearFieldError('nidNumber');
+                    }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <CitizenPhoneField
+                    id="roster-phone"
+                    label={dict.auth.phoneLabel}
+                    required
+                    value={phone}
+                    errorText={fieldErrors.phone}
+                    onValueChange={(val) => {
+                      setPhone(val);
+                      clearFieldError('phone');
+                    }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <CitizenTextField
+                    id="roster-email"
+                    label={dict.auth.emailLabel}
+                    type="email"
+                    required
+                    value={email}
+                    errorText={fieldErrors.email}
+                    onValueChange={(val) => {
+                      setEmail(val);
+                      clearFieldError('email');
+                    }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12 }}>
+                  <CitizenAutocompleteField
+                    id="roster-trade"
+                    label={dict.company.tradeCol}
+                    placeholder={dict.reference.searchPlaceholder}
+                    required
+                    loading={refQuery.isLoading}
+                    isUnavailable={Boolean(refQuery.error) || (!refQuery.isLoading && tradeOptions.length === 0)}
+                    loadingText={dict.reference.loadingOptions}
+                    noOptionsText={dict.reference.emptyOptions}
+                    unavailableText={dict.reference.unavailableOptions}
+                    invalidSavedValueText={dict.reference.invalidSavedValue}
+                    value={tradeCategory}
+                    options={tradeOptions}
+                    errorText={fieldErrors.tradeCategory}
+                    onValueChange={(val) => {
+                      setTradeCategory(val);
+                      clearFieldError('tradeCategory');
+                    }}
+                  />
+                </Grid>
+              </Grid>
             </Stack>
           </DialogContent>
-          <DialogActions sx={{ px: 3, py: 2 }}>
-            <Button variant="outlined" onClick={resetDialogState}>
+          <DialogActions
+            sx={{
+              px: 3,
+              py: 2,
+              flexDirection: { xs: 'column-reverse', sm: 'row' },
+              gap: 1,
+              '& > :not(style) ~ :not(style)': { ml: { xs: 0, sm: 1 } },
+            }}
+          >
+            <Button variant="outlined" onClick={resetDialogState} sx={{ width: { xs: '100%', sm: 'auto' } }}>
               {dict.common.cancel}
             </Button>
-            <Button type="submit" variant="contained" disabled={isSaving}>
+            <Button type="submit" variant="contained" disabled={isSaving} sx={{ width: { xs: '100%', sm: 'auto' } }}>
               {editingCitizenId ? dict.company.saveCitizenBtn : dict.company.addCitizenBtn}
             </Button>
           </DialogActions>

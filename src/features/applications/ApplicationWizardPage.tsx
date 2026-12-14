@@ -7,9 +7,6 @@ import {
   CardContent,
   Snackbar,
   Stack,
-  Step,
-  StepButton,
-  Stepper,
   Typography,
 } from '@mui/material';
 import { SaveOutlined as SaveOutlinedIcon } from '@mui/icons-material';
@@ -44,11 +41,12 @@ import {
 } from '../../utilities/validation';
 import { createIdempotencyKey, toLocaleDigits } from '../../utilities/format';
 import { selectDisplayName, selectLocalizedText } from '../../utilities/localizeRecord';
-import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
+import { ErrorState, LoadingSkeleton, PageHeader, SectionHeader } from '../../design-system/components/FeedbackStates';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
 import { CitizenTextField } from '../../design-system/components/FormControls';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import { WizardStepRail } from '../../design-system/components/WizardStepRail';
 import { FM02PersonalStep } from './wizard/FM02PersonalStep';
 import { FM03PassportStep } from './wizard/FM03PassportStep';
 import { FM04ContactAddressStep } from './wizard/FM04ContactAddressStep';
@@ -529,85 +527,87 @@ export function ApplicationWizardPage() {
         </Alert>
       )}
 
-      {/* Stepper */}
-      <Card variant="outlined" sx={{ mb: 3 }}>
-        <CardContent sx={{ py: 2.25, overflowX: 'auto' }}>
-          <Stepper activeStep={activeStep} alternativeLabel sx={{ minWidth: 560 }}>
-            {steps.map((label, idx) => (
-              <Step key={label} completed={idx < activeStep}>
-                <StepButton
-                  disabled={idx > activeStep}
-                  onClick={() => {
-                    if (idx <= activeStep) {
-                      setActiveStep(idx);
-                      setStepErrors({});
-                    }
-                  }}
-                >
-                  {label}
-                </StepButton>
-              </Step>
-            ))}
-          </Stepper>
-        </CardContent>
-      </Card>
+      {/* Two-Column Figma-Aligned Wizard Shell: Sticky Vertical Stepper + White Form Surface */}
+      <Stack
+        direction={{ xs: 'column', lg: 'row' }}
+        spacing={{ xs: 2.5, lg: 3.5 }}
+        sx={{ alignItems: 'stretch' }}
+      >
+        <WizardStepRail
+          activeStep={activeStep}
+          steps={steps.map((label, idx) => ({
+            id: `wizard-step-${idx}`,
+            label,
+            completed: idx < activeStep,
+            active: idx === activeStep,
+            disabled: idx > activeStep,
+            hasError: idx === activeStep && Object.keys(stepErrors).length > 0,
+          }))}
+          onSelectStep={(idx) => {
+            if (idx <= activeStep) {
+              setActiveStep(idx);
+              setStepErrors({});
+            }
+          }}
+        />
 
-      {/* Active Step Body */}
-      <Card variant="outlined">
-        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-          {activeStep === 0 && (
-            <FM02PersonalStep
-              value={formData.fm02}
-              nationalities={refQuery.data.nationalities}
-              referenceLoading={refQuery.isFetching}
-              referenceUnavailable={Boolean(refQuery.error)}
-              errors={stepErrors}
-              disabled={isReadOnly}
-              onChange={(fm02) => setFormData((prev) => ({ ...prev, fm02 }))}
-            />
-          )}
+        {/* Active Step Body */}
+        <Card variant="outlined" sx={{ flexGrow: 1, minWidth: 0 }}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 4 }, '&:last-child': { pb: { xs: 2.5, sm: 4 } } }}>
+            {activeStep === 0 && (
+              <FM02PersonalStep
+                value={formData.fm02}
+                nationalities={refQuery.data.nationalities}
+                referenceLoading={refQuery.isFetching}
+                referenceUnavailable={Boolean(refQuery.error)}
+                errors={stepErrors}
+                disabled={isReadOnly}
+                onChange={(fm02) => setFormData((prev) => ({ ...prev, fm02 }))}
+              />
+            )}
 
-          {activeStep === 1 && (
-            <FM03PassportStep
-              value={formData.fm03}
-              errors={stepErrors}
-              disabled={isReadOnly}
-              onChange={(fm03) => setFormData((prev) => ({ ...prev, fm03 }))}
-            />
-          )}
+            {activeStep === 1 && (
+              <FM03PassportStep
+                value={formData.fm03}
+                errors={stepErrors}
+                disabled={isReadOnly}
+                onChange={(fm03) => setFormData((prev) => ({ ...prev, fm03 }))}
+              />
+            )}
 
-          {activeStep === 2 && (
-            <FM04ContactAddressStep
-              value={formData.fm04}
-              dataset={refQuery.data}
-              referenceLoading={refQuery.isFetching}
-              referenceUnavailable={Boolean(refQuery.error)}
-              errors={stepErrors}
-              disabled={isReadOnly}
-              onChange={(fm04) => setFormData((prev) => ({ ...prev, fm04 }))}
-            />
-          )}
+            {activeStep === 2 && (
+              <FM04ContactAddressStep
+                value={formData.fm04}
+                dataset={refQuery.data}
+                referenceLoading={refQuery.isFetching}
+                referenceUnavailable={Boolean(refQuery.error)}
+                errors={stepErrors}
+                disabled={isReadOnly}
+                onChange={(fm04) => setFormData((prev) => ({ ...prev, fm04 }))}
+              />
+            )}
 
-          {activeStep === 3 && (
-            <FM05EmploymentStep
-              value={formData.fm05}
-              dataset={refQuery.data}
-              referenceLoading={refQuery.isFetching}
-              referenceUnavailable={Boolean(refQuery.error)}
-              errors={stepErrors}
-              disabled={isReadOnly}
-              onChange={(fm05) => setFormData((prev) => ({ ...prev, fm05 }))}
-            />
-          )}
+            {activeStep === 3 && (
+              <FM05EmploymentStep
+                value={formData.fm05}
+                dataset={refQuery.data}
+                referenceLoading={refQuery.isFetching}
+                referenceUnavailable={Boolean(refQuery.error)}
+                errors={stepErrors}
+                disabled={isReadOnly}
+                onChange={(fm05) => setFormData((prev) => ({ ...prev, fm05 }))}
+              />
+            )}
 
-          {activeStep === 4 && (
-            <Box>
-              <Typography variant="h6">{dict.wizard.fm06.heading}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2.5 }}>
-                {dict.wizard.fm06.subtitle}
-              </Typography>
-              <DocumentUploader
-                slots={refQuery.data.documentSlots}
+            {activeStep === 4 && (
+              <Box>
+                <SectionHeader
+                  stepNumber="05"
+                  title={dict.wizard.fm06.heading}
+                  subtitle={dict.wizard.fm06.subtitle}
+                />
+                <DocumentUploader
+                  slots={refQuery.data.documentSlots}
                 documents={draftApp?.documents ?? []}
                 readOnly={isReadOnly}
                 fieldErrors={stepErrors}
@@ -656,59 +656,67 @@ export function ApplicationWizardPage() {
             </Stack>
           )}
 
-          {/* Step Footer Controls */}
-          <Stack
-            direction={{ xs: 'column-reverse', sm: 'row' }}
-            spacing={1.5}
-            sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: "space-between",  mt: 4, pt: 3, borderTop: '1px solid', borderColor: 'divider' }}
-          >
-            <Button
-              variant="outlined"
-              startIcon={<ArrowBackIcon />}
-              disabled={activeStep === 0}
-              onClick={() => {
-                setStepErrors({});
-                setActiveStep((prev) => Math.max(0, prev - 1));
+            {/* Step Footer Controls */}
+            <Stack
+              direction={{ xs: 'column-reverse', sm: 'row' }}
+              spacing={1.5}
+              sx={{
+                alignItems: { xs: 'stretch', sm: 'center' },
+                justifyContent: 'space-between',
+                mt: 4,
+                pt: 3,
+                borderTop: '1px solid',
+                borderColor: 'divider',
               }}
             >
-              {dict.common.back}
-            </Button>
+              <Button
+                variant="outlined"
+                startIcon={<ArrowBackIcon />}
+                disabled={activeStep === 0}
+                onClick={() => {
+                  setStepErrors({});
+                  setActiveStep((prev) => Math.max(0, prev - 1));
+                }}
+              >
+                {dict.common.back}
+              </Button>
 
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
-              {!isReadOnly && (
-                <Button
-                  variant="outlined"
-                  startIcon={<SaveOutlinedIcon />}
-                  disabled={saveDraftMutation.isPending}
-                  onClick={() => saveDraftMutation.mutate()}
-                >
-                  {dict.common.saveDraft}
-                </Button>
-              )}
-
-              {activeStep < steps.length - 1 ? (
-                <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={handleNext}>
-                  {dict.common.next}
-                </Button>
-              ) : (
-                !isReadOnly && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+                {!isReadOnly && (
                   <Button
-                    variant="contained"
-                    color={isReopenedCorrection ? 'warning' : 'primary'}
-                    endIcon={<SendOutlinedIcon />}
-                    disabled={submitMutation.isPending}
-                    onClick={handleRequestSubmit}
+                    variant="outlined"
+                    startIcon={<SaveOutlinedIcon />}
+                    disabled={saveDraftMutation.isPending}
+                    onClick={() => saveDraftMutation.mutate()}
                   >
-                    {isReopenedCorrection
-                      ? dict.wizard.resubmitCorrectionBtn
-                      : dict.common.submit}
+                    {dict.common.saveDraft}
                   </Button>
-                )
-              )}
+                )}
+
+                {activeStep < steps.length - 1 ? (
+                  <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={handleNext}>
+                    {dict.common.next}
+                  </Button>
+                ) : (
+                  !isReadOnly && (
+                    <Button
+                      variant="contained"
+                      color={isReopenedCorrection ? 'warning' : 'primary'}
+                      endIcon={<SendOutlinedIcon />}
+                      disabled={submitMutation.isPending}
+                      onClick={handleRequestSubmit}
+                    >
+                      {isReopenedCorrection
+                        ? dict.wizard.resubmitCorrectionBtn
+                        : dict.common.submit}
+                    </Button>
+                  )
+                )}
+              </Stack>
             </Stack>
-          </Stack>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </Stack>
 
       <ConfirmDialog
         open={confirmSubmitOpen}

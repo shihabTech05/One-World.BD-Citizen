@@ -76,8 +76,8 @@ export function AddressSelector({
     referenceUnavailable || (!referenceLoading && divisionOptions.length === 0);
 
   return (
-    <Grid container spacing={2}>
-      <Grid size={{ xs: 12, sm: 6 }}>
+    <Grid container spacing={2.5}>
+      <Grid size={{ xs: 12, md: 6 }}>
         <CitizenAutocompleteField
           id={`${prefix}_division`}
           label={dict.wizard.fm04.division}
@@ -104,7 +104,7 @@ export function AddressSelector({
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 6 }}>
+      <Grid size={{ xs: 12, md: 6 }}>
         <CitizenAutocompleteField
           id={`${prefix}_district`}
           label={dict.wizard.fm04.district}
@@ -136,7 +136,7 @@ export function AddressSelector({
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 8 }}>
+      <Grid size={{ xs: 12, md: 6 }}>
         <CitizenTextField
           id={`${prefix}_address_line`}
           label={dict.wizard.fm04.addressLine}
@@ -153,7 +153,7 @@ export function AddressSelector({
         />
       </Grid>
 
-      <Grid size={{ xs: 12, sm: 4 }}>
+      <Grid size={{ xs: 12, md: 6 }}>
         <CitizenNumericField
           id={`${prefix}_postal_code`}
           label={dict.wizard.fm04.postalCode}

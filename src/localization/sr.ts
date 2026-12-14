@@ -189,6 +189,13 @@ export const sr: TranslationDictionary = {
     wellbeingTeaserDesc:
       'Прочитајте јасне контролне листе о праву чувања пасоша, јасноћи писаног уговора, условима рада у Србији и бројевима за хитне случајеве.',
     wellbeingTeaserCta: 'Прочитај упутства о добробити',
+    claimActionLabel: 'Активирај код за преузимање',
+    eligibilityChecklistLabel: 'Контролна листа документације',
+    faqTitle: 'Често постављана питања',
+    faqSubtitle: 'Јасни одговори о улогама, нацртима, симулираном плаћању и опсегу документације.',
+    footerPortalGroup: 'Платформа за грађане',
+    footerAccessGroup: 'Приступ налогу',
+    footerNoticeGroup: 'Опсег и одговорност',
   },
   auth: {
     loginTitle: 'Пријава на One World.BD',
@@ -340,6 +347,8 @@ export const sr: TranslationDictionary = {
     stepFM05: 'FM05 Запослење',
     stepFM06: 'FM06 Документа',
     stepFM07: 'FM07 Преглед и слање',
+    stepsOverviewLabel: 'Кораци пријаве',
+    progressBarLabel: 'Напредак попуњавања пријаве',
     draftSavedToast: 'Нацрт је сачуван са серверском ревизијом.',
     cancelDraftBtn: 'Откажи нацрт',
     cancelDraftConfirmTitle: 'Отказати овај нацрт пријаве?',
@@ -382,6 +391,8 @@ export const sr: TranslationDictionary = {
       nationality: 'Држављанство',
       nidNumber: 'Број националне личне карте (NID)',
       birthReg: 'Број извода из матичне књиге рођених (опционо)',
+      identitySection: 'Идентитет и породични подаци',
+      civilSection: 'Држављанство и лична карта',
     },
     fm03: {
       heading: 'FM03 — Пасош и историја путовања',
@@ -411,6 +422,7 @@ export const sr: TranslationDictionary = {
       upazila: 'Општина (Upazila / Thana)',
       addressLine: 'Кућа / Улица / Село',
       postalCode: 'Поштански број (4 цифре)',
+      contactSection: 'Примарни контакт и хитни случајеви',
     },
     fm05: {
       heading: 'FM05 — Образовање, занимање и послодавац у Србији',
@@ -429,6 +441,8 @@ export const sr: TranslationDictionary = {
       jobTitleSerbia: 'Понуђено радно место у Србији',
       contractRef: 'Референца понуде за посао / уговора',
       salaryEur: 'Очекивана месечна зарада (EUR)',
+      backgroundSection: 'Образовање и радно искуство',
+      employerSection: 'Послодавац у Србији и понуда',
     },
     fm06: {
       heading: 'FM06 — Отпремање пратеће документације',

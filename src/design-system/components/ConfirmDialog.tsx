@@ -38,12 +38,36 @@ export function ConfirmDialog({
 }) {
   const { dict } = useLocalization();
   return (
-    <Dialog open={open} onClose={loading ? undefined : onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{title}</DialogTitle>
+    <Dialog
+      open={open}
+      onClose={loading ? undefined : onClose}
+      maxWidth="xs"
+      fullWidth
+      slotProps={{
+        paper: {
+          sx: {
+            mx: { xs: 2, sm: 3 },
+            p: 0.5,
+          },
+        },
+      }}
+    >
+      <DialogTitle sx={{ fontWeight: 700 }}>{title}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{description}</DialogContentText>
+        <DialogContentText sx={{ color: 'text.secondary', fontSize: '1rem', lineHeight: 1.6 }}>
+          {description}
+        </DialogContentText>
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+      <DialogActions
+        sx={{
+          px: 3,
+          pb: 2.5,
+          pt: 1,
+          gap: 1,
+          flexDirection: { xs: 'column-reverse', sm: 'row' },
+          '& > button': { width: { xs: '100%', sm: 'auto' }, ml: '0 !important' },
+        }}
+      >
         <Button variant="outlined" onClick={onClose} disabled={loading}>
           {cancelLabel ?? dict.common.cancel}
         </Button>

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
-import { Grid, Typography } from '@mui/material';
+import { Box, Grid } from '@mui/material';
 import type { FM03PassportInfo } from '../../../api/contracts/types';
+import { SectionHeader } from '../../../design-system/components/FeedbackStates';
 import {
   CitizenDateField,
   CitizenRadioGroup,
@@ -46,11 +47,12 @@ export function FM03PassportStep({
   };
 
   return (
-    <>
-      <Typography variant="h6" sx={{ mb: 2.5 }}>
-        {dict.wizard.fm03.heading}
-      </Typography>
-      <Grid container spacing={2.25}>
+    <Box>
+      <SectionHeader
+        stepNumber="02"
+        title={dict.wizard.fm03.heading}
+      />
+      <Grid container spacing={2.5}>
         <Grid size={{ xs: 12, md: 6 }}>
           <CitizenTextField
             id="fm03_passport_number"
@@ -75,7 +77,7 @@ export function FM03PassportStep({
             onValueChange={(v) => update('fm03_passport_type', v)}
           />
         </Grid>
-        <Grid size={{ xs: 12, sm: 6 }}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <CitizenDateField
             id="fm03_issue_date"
             label={dict.wizard.fm03.issueDate}
@@ -86,7 +88,7 @@ export function FM03PassportStep({
             onValueChange={(v) => update('fm03_issue_date', v)}
           />
         </Grid>
-        <Grid size={{ xs: 12, sm: 6 }}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <CitizenDateField
             id="fm03_expiry_date"
             label={dict.wizard.fm03.expiryDate}
@@ -138,7 +140,7 @@ export function FM03PassportStep({
               id="fm03_prior_travel_details"
               label={dict.wizard.fm03.priorTravelDetails}
               multiline
-              minRows={2}
+              minRows={3}
               required
               disabled={disabled}
               value={value.fm03_prior_travel_details}
@@ -150,6 +152,6 @@ export function FM03PassportStep({
           </Grid>
         )}
       </Grid>
-    </>
+    </Box>
   );
 }

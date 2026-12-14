@@ -197,11 +197,22 @@ export function IndividualDashboardPage() {
             return (
               <Alert
                 severity="warning"
+                sx={{
+                  flexDirection: { xs: 'column', md: 'row' },
+                  alignItems: { xs: 'flex-start', md: 'center' },
+                  '& .MuiAlert-action': {
+                    pl: { xs: 0, md: 2 },
+                    pt: { xs: 1, md: 0 },
+                    ml: { xs: 0, md: 'auto' },
+                    mr: 0,
+                  },
+                }}
                 action={
                   target && (
                     <Button
                       size="small"
                       color="inherit"
+                      sx={{ whiteSpace: 'normal', textAlign: 'left' }}
                       endIcon={<ArrowForwardIcon />}
                       onClick={() =>
                         navigate(
@@ -278,8 +289,8 @@ export function IndividualDashboardPage() {
               }
               renderMobileCard={(row) => (
                 <Stack spacing={1.25}>
-                  <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-                    <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
                       {row.applicationCode}
                     </Typography>
                     <StatusChip status={row.status} />
@@ -287,7 +298,7 @@ export function IndividualDashboardPage() {
                   <Typography variant="body2">
                     {row.formData.fm05.fm05_serbia_employer_name || '—'}
                   </Typography>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "space-between" }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                     <StatusChip status={row.paymentStatus} />
                     <Button
                       size="small"

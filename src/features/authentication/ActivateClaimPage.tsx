@@ -3,10 +3,7 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Collapse,
-  Container,
   Divider,
   Link as MuiLink,
   Stack,
@@ -22,7 +19,7 @@ import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
-import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import {
   CitizenNumericField,
   CitizenTextField,
@@ -207,204 +204,194 @@ export function ActivateClaimPage() {
   };
 
   return (
-    <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
-      <Card variant="outlined">
-        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-          <Box sx={{ mb: 2.5 }}>
-            <BrandIdentity variant="auth" />
-          </Box>
-          <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
-            {dict.auth.activateTitle}
+    <AuthLayoutFrame title={dict.auth.activateTitle} subtitle={dict.auth.activateSubtitle}>
+      {apiMisconfigured && (
+        <Alert severity="error" sx={{ mb: 2.5 }}>
+          <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
+          <Typography variant="body2">
+            {appConfig.configurationStatus === 'INVALID_API_URL'
+              ? dict.auth.apiConfigInvalidBody
+              : dict.auth.apiConfigMissingBody}
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            {dict.auth.activateSubtitle}
-          </Typography>
+        </Alert>
+      )}
 
-          {apiMisconfigured && (
-            <Alert severity="error" sx={{ mb: 2.5 }}>
-              <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
-              <Typography variant="body2">
-                {appConfig.configurationStatus === 'INVALID_API_URL'
-                  ? dict.auth.apiConfigInvalidBody
-                  : dict.auth.apiConfigMissingBody}
-              </Typography>
-            </Alert>
-          )}
+      {appConfig.useDevSandbox && (
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          {dict.auth.devClaimHint}
+        </Alert>
+      )}
 
-          {appConfig.useDevSandbox && (
-            <Alert severity="info" sx={{ mb: 2.5 }}>
-              {dict.auth.devClaimHint}
-            </Alert>
-          )}
+      {errorMessage && (
+        <Alert severity={urlExpired ? 'warning' : 'error'} sx={{ mb: 2.5 }}>
+          {errorMessage}
+        </Alert>
+      )}
 
-          {errorMessage && (
-            <Alert severity={urlExpired ? 'warning' : 'error'} sx={{ mb: 2.5 }}>
-              {errorMessage}
-            </Alert>
-          )}
+      <Box component="form" onSubmit={handleSubmit} noValidate>
+        <Stack spacing={2.5}>
+          <CitizenTextField
+            id="claim-code"
+            label={dict.auth.claimCodeLabel}
+            placeholder="CLM-YYYY-XXXX"
+            required
+            uppercase
+            value={claimCode}
+            errorText={fieldErrors.claimCode}
+            onValueChange={(val) => {
+              setClaimCode(val);
+              setFieldErrors((prev) => ({ ...prev, claimCode: '' }));
+              claimIdempotencyRef.current = null;
+            }}
+          />
+          <CitizenTextField
+            id="claim-passport"
+            label={dict.auth.passportLabel}
+            placeholder="A00000000"
+            required
+            uppercase
+            value={passportNumber}
+            errorText={fieldErrors.passportNumber}
+            onValueChange={(val) => {
+              setPassportNumber(val);
+              setFieldErrors((prev) => ({ ...prev, passportNumber: '' }));
+              claimIdempotencyRef.current = null;
+            }}
+          />
+          <CitizenTextField
+            id="claim-email"
+            label={dict.auth.emailLabel}
+            type="email"
+            placeholder="name@example.com"
+            value={email}
+            errorText={fieldErrors.email}
+            onValueChange={(val) => {
+              setEmail(val);
+              setFieldErrors((prev) => ({ ...prev, email: '' }));
+              claimIdempotencyRef.current = null;
+            }}
+          />
+          <CitizenNumericField
+            id="claim-otp"
+            label={dict.auth.otpLabel}
+            required
+            digitsOnly
+            maxLength={6}
+            value={otpCode}
+            errorText={fieldErrors.otpCode}
+            onValueChange={(val) => {
+              setOtpCode(val);
+              setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
+              claimIdempotencyRef.current = null;
+            }}
+          />
+          <Button
+            type="submit"
+            variant="contained"
+            size="large"
+            fullWidth
+            disabled={submitting || apiMisconfigured}
+          >
+            {submitting ? dict.common.loading : dict.auth.activateBtn}
+          </Button>
+        </Stack>
+      </Box>
 
-          <Box component="form" onSubmit={handleSubmit} noValidate>
-            <Stack spacing={2.25}>
+      <Divider sx={{ my: 2.5 }} />
+
+      <Box>
+        <Button
+          type="button"
+          variant="text"
+          onClick={() => setRecoveryOpen((prev) => !prev)}
+          sx={{ px: 1, fontWeight: 600 }}
+        >
+          {dict.auth.claimRecoveryToggle}
+        </Button>
+
+        <Collapse in={recoveryOpen}>
+          <Box
+            component="form"
+            onSubmit={handleClaimRecovery}
+            noValidate
+            sx={{
+              mt: 2,
+              p: 2.5,
+              borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
+              border: '1px solid',
+              borderColor: 'divider',
+              backgroundColor: DESIGN_TOKENS.colors.canvas,
+            }}
+          >
+            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+              {dict.auth.claimRecoveryHeading}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {dict.auth.claimRecoverySubtitle}
+            </Typography>
+
+            {recoveryMessage && (
+              <Alert severity="success" sx={{ mb: 2 }}>
+                {recoveryMessage}
+              </Alert>
+            )}
+            {recoveryError && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {recoveryError}
+              </Alert>
+            )}
+
+            <Stack spacing={2}>
               <CitizenTextField
-                id="claim-code"
-                label={dict.auth.claimCodeLabel}
+                id="claim-recovery-ref"
+                label={dict.auth.claimRecoveryRefLabel}
                 placeholder="CLM-YYYY-XXXX"
                 required
                 uppercase
-                value={claimCode}
-                errorText={fieldErrors.claimCode}
+                value={recoveryClientRef}
                 onValueChange={(val) => {
-                  setClaimCode(val);
-                  setFieldErrors((prev) => ({ ...prev, claimCode: '' }));
-                  claimIdempotencyRef.current = null;
+                  setRecoveryClientRef(val);
+                  claimRecoveryIdempotencyRef.current = null;
                 }}
               />
               <CitizenTextField
-                id="claim-passport"
-                label={dict.auth.passportLabel}
+                id="claim-recovery-passport"
+                label={`${dict.auth.passportLabel} (${dict.common.optional})`}
                 placeholder="A00000000"
-                required
                 uppercase
-                value={passportNumber}
-                errorText={fieldErrors.passportNumber}
+                value={recoveryPassport}
                 onValueChange={(val) => {
-                  setPassportNumber(val);
-                  setFieldErrors((prev) => ({ ...prev, passportNumber: '' }));
-                  claimIdempotencyRef.current = null;
-                }}
-              />
-              <CitizenTextField
-                id="claim-email"
-                label={dict.auth.emailLabel}
-                type="email"
-                placeholder="name@example.com"
-                value={email}
-                errorText={fieldErrors.email}
-                onValueChange={(val) => {
-                  setEmail(val);
-                  setFieldErrors((prev) => ({ ...prev, email: '' }));
-                  claimIdempotencyRef.current = null;
-                }}
-              />
-              <CitizenNumericField
-                id="claim-otp"
-                label={dict.auth.otpLabel}
-                required
-                digitsOnly
-                maxLength={6}
-                value={otpCode}
-                errorText={fieldErrors.otpCode}
-                onValueChange={(val) => {
-                  setOtpCode(val);
-                  setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
-                  claimIdempotencyRef.current = null;
+                  setRecoveryPassport(val);
+                  claimRecoveryIdempotencyRef.current = null;
                 }}
               />
               <Button
                 type="submit"
-                variant="contained"
-                size="large"
-                disabled={submitting || apiMisconfigured}
+                variant="outlined"
+                fullWidth
+                disabled={recoverySubmitting || recoveryCooldown > 0 || apiMisconfigured}
               >
-                {submitting ? dict.common.loading : dict.auth.activateBtn}
+                {recoveryCooldown > 0
+                  ? `${dict.auth.resendOtpWait} ${recoveryCooldown}s`
+                  : dict.auth.claimRecoveryBtn}
               </Button>
             </Stack>
           </Box>
+        </Collapse>
+      </Box>
 
-          <Divider sx={{ my: 3 }} />
-
-          <Box>
-            <Button
-              type="button"
-              variant="text"
-              size="small"
-              onClick={() => setRecoveryOpen((prev) => !prev)}
-              sx={{ px: 0, fontWeight: 600 }}
-            >
-              {dict.auth.claimRecoveryToggle}
-            </Button>
-
-            <Collapse in={recoveryOpen}>
-              <Box
-                component="form"
-                onSubmit={handleClaimRecovery}
-                noValidate
-                sx={{
-                  mt: 2,
-                  p: 2.25,
-                  borderRadius: 2,
-                  border: '1px solid',
-                  borderColor: 'divider',
-                  backgroundColor: DESIGN_TOKENS.colors.canvas,
-                }}
-              >
-                <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-                  {dict.auth.claimRecoveryHeading}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-                  {dict.auth.claimRecoverySubtitle}
-                </Typography>
-
-                {recoveryMessage && (
-                  <Alert severity="success" sx={{ mb: 2 }}>
-                    {recoveryMessage}
-                  </Alert>
-                )}
-                {recoveryError && (
-                  <Alert severity="error" sx={{ mb: 2 }}>
-                    {recoveryError}
-                  </Alert>
-                )}
-
-                <Stack spacing={1.75}>
-                  <CitizenTextField
-                    id="claim-recovery-ref"
-                    label={dict.auth.claimRecoveryRefLabel}
-                    placeholder="CLM-YYYY-XXXX"
-                    size="small"
-                    required
-                    uppercase
-                    value={recoveryClientRef}
-                    onValueChange={(val) => {
-                      setRecoveryClientRef(val);
-                      claimRecoveryIdempotencyRef.current = null;
-                    }}
-                  />
-                  <CitizenTextField
-                    id="claim-recovery-passport"
-                    label={`${dict.auth.passportLabel} (${dict.common.optional})`}
-                    placeholder="A00000000"
-                    size="small"
-                    uppercase
-                    value={recoveryPassport}
-                    onValueChange={(val) => {
-                      setRecoveryPassport(val);
-                      claimRecoveryIdempotencyRef.current = null;
-                    }}
-                  />
-                  <Button
-                    type="submit"
-                    variant="outlined"
-                    size="small"
-                    disabled={recoverySubmitting || recoveryCooldown > 0 || apiMisconfigured}
-                  >
-                    {recoveryCooldown > 0
-                      ? `${dict.auth.resendOtpWait} ${recoveryCooldown}s`
-                      : dict.auth.claimRecoveryBtn}
-                  </Button>
-                </Stack>
-              </Box>
-            </Collapse>
-          </Box>
-
-          <Box sx={{ mt: 2.5 }}>
-            <MuiLink component={RouterLink} to="/auth/login" variant="body2" underline="hover">
-              {dict.common.back} · {dict.nav.signIn}
-            </MuiLink>
-          </Box>
-        </CardContent>
-      </Card>
-    </Container>
+      <Box sx={{ mt: 1.5 }}>
+        <MuiLink
+          component={RouterLink}
+          to="/auth/login"
+          variant="body2"
+          underline="hover"
+          sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+        >
+          {dict.common.back} · {dict.nav.signIn}
+        </MuiLink>
+      </Box>
+    </AuthLayoutFrame>
   );
 }
 

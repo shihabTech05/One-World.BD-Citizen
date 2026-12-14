@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Box,
   Button,
   ListItemIcon,
   ListItemText,
@@ -44,7 +45,7 @@ export function LanguageSelector({ variant = 'compact', onSelected }: LanguageSe
   if (variant === 'drawer') {
     return (
       <Stack spacing={1}>
-        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
           {dict.language.selectorLabel}
         </Typography>
         <Stack direction="row" spacing={1}>
@@ -60,9 +61,10 @@ export function LanguageSelector({ variant = 'compact', onSelected }: LanguageSe
                 aria-pressed={isSelected}
                 onClick={() => handleSelect(item.code)}
                 sx={{
+                  minHeight: DESIGN_TOKENS.controls.buttonMinHeight,
                   px: 1,
                   minWidth: 0,
-                  fontSize: '0.82rem',
+                  fontSize: '0.875rem',
                   fontWeight: isSelected ? 700 : 500,
                 }}
               >
@@ -90,20 +92,28 @@ export function LanguageSelector({ variant = 'compact', onSelected }: LanguageSe
         endIcon={<KeyboardArrowDownIcon fontSize="small" />}
         onClick={(e) => setAnchorEl(e.currentTarget)}
         sx={{
-          minHeight: 36,
-          px: 1.5,
-          borderColor: DESIGN_TOKENS.colors.border,
+          minHeight: DESIGN_TOKENS.controls.buttonMinHeight,
+          minWidth: 0,
+          px: { xs: 1, sm: 1.75 },
+          borderColor: DESIGN_TOKENS.colors.borderStrong,
           color: DESIGN_TOKENS.colors.brandPrimary,
           backgroundColor: DESIGN_TOKENS.colors.surface,
           fontWeight: 600,
-          fontSize: '0.85rem',
+          fontSize: '0.875rem',
+          '& .MuiButton-startIcon': { mr: { xs: 0.5, sm: 1 } },
+          '& .MuiButton-endIcon': { ml: { xs: 0.25, sm: 0.5 } },
           '&:hover': {
             borderColor: DESIGN_TOKENS.colors.brandPrimary,
             backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
           },
         }}
       >
-        {activeMeta.nativeLabel}
+        <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+          {activeMeta.nativeLabel}
+        </Box>
+        <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+          {activeMeta.shortCode}
+        </Box>
       </Button>
       <Menu
         id="owbd-language-selector-menu"

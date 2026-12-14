@@ -189,14 +189,14 @@ export function EvidenceResponsePage() {
 
       <Stack spacing={3}>
         <Card variant="outlined">
-          <CardContent sx={{ p: 3 }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: "space-between",  mb: 1.5 }}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: 'space-between', mb: 1.5 }}>
               <Typography variant="h6">{dict.evidence.officePrompt}</Typography>
-              <Typography variant="caption" color="error.main" sx={{ fontWeight: 700 }}>
+              <Typography variant="body2" color="error.main" sx={{ fontWeight: 700 }}>
                 {dict.evidence.dueBy}: {formatDateTime(openRequest.dueDate, language)}
               </Typography>
             </Stack>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
               {dict.tracking.officeLabels[openRequest.office]} · {formatDateTime(openRequest.createdAt, language)}
             </Typography>
             {isSerbianMissingBackendTranslation(language, openRequest.reasonSr) && (
@@ -215,7 +215,7 @@ export function EvidenceResponsePage() {
         </Card>
 
         <Card variant="outlined">
-          <CardContent sx={{ p: 3 }}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
             <Typography variant="h6" sx={{ mb: 2 }}>
               {dict.evidence.requiredSlotsHeading}
             </Typography>
@@ -233,8 +233,8 @@ export function EvidenceResponsePage() {
         </Card>
 
         <Card variant="outlined">
-          <CardContent sx={{ p: 3 }}>
-            <Stack spacing={2.25}>
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+            <Stack spacing={2.5}>
               <CitizenTextField
                 id="evidence-response-note"
                 label={dict.evidence.responseNoteLabel}
@@ -249,7 +249,7 @@ export function EvidenceResponsePage() {
                   if (noteError) setNoteError(undefined);
                 }}
               />
-              <Stack direction="row" spacing={1.5} sx={{ justifyContent: "flex-end" }}>
+              <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1.5} sx={{ justifyContent: 'flex-end' }}>
                 <Button
                   variant="outlined"
                   onClick={() => navigate(`/portal/applications/${app.applicationId}`)}

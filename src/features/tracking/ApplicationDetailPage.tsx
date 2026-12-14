@@ -32,10 +32,10 @@ import { selectLocalizedText } from '../../utilities/localizeRecord';
 function DetailField({ label, value }: { label: string; value: string }) {
   return (
     <Grid size={{ xs: 12, sm: 6 }}>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>
         {label}
       </Typography>
-      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+      <Typography variant="body1" sx={{ fontWeight: 600, wordBreak: 'break-word' }}>
         {value || '—'}
       </Typography>
     </Grid>
@@ -212,8 +212,8 @@ export function ApplicationDetailPage() {
         <Grid size={{ xs: 12, lg: 7 }}>
           <Stack spacing={3}>
             <Card variant="outlined">
-              <CardContent sx={{ p: 3 }}>
-                <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between",  mb: 2 }}>
+              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 2 }}>
                   <Typography variant="h6">{dict.tracking.lockedSnapshot}</Typography>
                   <StatusChip status={app.paymentStatus} />
                 </Stack>
@@ -280,7 +280,7 @@ export function ApplicationDetailPage() {
             </Card>
 
             <Card variant="outlined">
-              <CardContent sx={{ p: 3 }}>
+              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
                 <Typography variant="h6" sx={{ mb: 2 }}>
                   {dict.tracking.documentsHeading}
                 </Typography>
@@ -299,7 +299,7 @@ export function ApplicationDetailPage() {
 
         <Grid size={{ xs: 12, lg: 5 }}>
           <Card variant="outlined">
-            <CardContent sx={{ p: 3 }}>
+            <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
               <Typography variant="h6" sx={{ mb: 2.5 }}>
                 {dict.tracking.timelineHeading}
               </Typography>

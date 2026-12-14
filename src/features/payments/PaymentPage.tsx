@@ -178,7 +178,7 @@ export function PaymentPage() {
             </Stack>
           ) : (
             <Card variant="outlined">
-              <CardContent sx={{ p: 3 }}>
+              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
                 <Typography variant="h6" sx={{ mb: 1.5 }}>
                   {dict.payment.simulateHeading}
                 </Typography>
@@ -215,7 +215,7 @@ export function PaymentPage() {
                     >
                       {dict.payment.simulateSucceed}
                     </Button>
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap' }}>
                       <Button
                         variant="outlined"
                         color="error"

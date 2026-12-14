@@ -33,22 +33,22 @@ export function PaymentSummaryCard({
 
   return (
     <Card variant="outlined">
-      <CardContent sx={{ p: 3 }}>
-        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between",  mb: 2 }}>
+      <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 2 }}>
           <Typography variant="h6">{dict.payment.summaryHeading}</Typography>
           <StatusChip status={order?.status ?? application.paymentStatus} />
         </Stack>
 
         <Stack spacing={1.5}>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.common.applicationId}
             </Typography>
-            <Typography variant="body2" sx={{ fontWeight: 600,  fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
               {application.applicationCode}
             </Typography>
           </Stack>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.common.applicant}
             </Typography>
@@ -63,7 +63,7 @@ export function PaymentSummaryCard({
 
           <Divider />
 
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.payment.serviceFee}
             </Typography>
@@ -71,7 +71,7 @@ export function PaymentSummaryCard({
               {formatCurrencyBdt(serviceFee, language)}
             </Typography>
           </Stack>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.payment.verificationFee}
             </Typography>
@@ -82,7 +82,7 @@ export function PaymentSummaryCard({
 
           <Divider />
 
-          <Stack direction="row" sx={{ alignItems: "baseline", justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="subtitle1">{dict.payment.totalAmount}</Typography>
             <Typography
               variant="h5"
@@ -99,7 +99,7 @@ export function PaymentSummaryCard({
 
           {order && (
             <Box sx={{ pt: 1 }}>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>
                 {dict.payment.orderRef}: {order.orderReference}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
@@ -128,7 +128,7 @@ export function ReceiptViewer({
 
   return (
     <Card variant="outlined">
-      <CardContent sx={{ p: 3 }}>
+      <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
         <Box sx={{ pb: 2, mb: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
           <BrandIdentity variant="document" />
         </Box>
@@ -137,16 +137,16 @@ export function ReceiptViewer({
           spacing={1.5}
           sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between', mb: 2.5 }}
         >
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
-            <ReceiptLongOutlinedIcon color="primary" />
-            <Box>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+            <ReceiptLongOutlinedIcon color="primary" sx={{ flexShrink: 0 }} />
+            <Box sx={{ minWidth: 0 }}>
               <Typography variant="h6">{dict.payment.receiptHeading}</Typography>
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-word' }}>
                 {dict.brand.name} · {payment.receiptNumber}
               </Typography>
             </Box>
           </Stack>
-          <Button variant="outlined" size="small" startIcon={<PrintOutlinedIcon />} onClick={handlePrint}>
+          <Button variant="outlined" startIcon={<PrintOutlinedIcon />} onClick={handlePrint}>
             {dict.common.print}
           </Button>
         </Stack>
@@ -156,31 +156,31 @@ export function ReceiptViewer({
         </Alert>
 
         <Stack spacing={1.25}>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.payment.receiptNumber}
             </Typography>
-            <Typography variant="body2" sx={{ fontWeight: 700,  fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
               {payment.receiptNumber}
             </Typography>
           </Stack>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.payment.orderRef}
             </Typography>
-            <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+            <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
               {payment.orderReference}
             </Typography>
           </Stack>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.common.applicationId}
             </Typography>
-            <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+            <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
               {application.applicationCode}
             </Typography>
           </Stack>
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.payment.paidAt}
             </Typography>
@@ -189,7 +189,7 @@ export function ReceiptViewer({
             </Typography>
           </Stack>
           <Divider />
-          <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="subtitle1">{dict.payment.totalAmount}</Typography>
             <Typography
               variant="h6"

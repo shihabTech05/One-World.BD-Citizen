@@ -3,9 +3,7 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
-  Container,
+  Grid,
   Link as MuiLink,
   Stack,
   Typography,
@@ -21,7 +19,7 @@ import type { AccountType } from '../../api/contracts/types';
 import { appConfig } from '../../app/configuration/env';
 import { getDefaultPortalHome } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
-import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import {
   CitizenNumericField,
   CitizenPasswordField,
@@ -233,55 +231,49 @@ export function RegisterPage() {
     }
   };
 
+  const pageTitle = step === 'FORM' ? dict.auth.registerTitle : dict.auth.verifyTitle;
+  const pageSubtitle =
+    step === 'FORM' ? dict.auth.registerSubtitle : `${dict.auth.verifySubtitle} (${email})`;
+
   return (
-    <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
-      <Card variant="outlined">
-        <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-          <Box sx={{ mb: 2.5 }}>
-            <BrandIdentity variant="auth" />
-          </Box>
-          {apiMisconfigured && (
+    <AuthLayoutFrame title={pageTitle} subtitle={pageSubtitle} wide={step === 'FORM'}>
+      {apiMisconfigured && (
+        <Alert severity="error" sx={{ mb: 2.5 }}>
+          <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
+          <Typography variant="body2">
+            {appConfig.configurationStatus === 'INVALID_API_URL'
+              ? dict.auth.apiConfigInvalidBody
+              : dict.auth.apiConfigMissingBody}
+          </Typography>
+        </Alert>
+      )}
+
+      {step === 'FORM' ? (
+        <>
+          {errorMessage && (
             <Alert severity="error" sx={{ mb: 2.5 }}>
-              <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
-              <Typography variant="body2">
-                {appConfig.configurationStatus === 'INVALID_API_URL'
-                  ? dict.auth.apiConfigInvalidBody
-                  : dict.auth.apiConfigMissingBody}
-              </Typography>
+              {errorMessage}
             </Alert>
           )}
 
-          {step === 'FORM' ? (
-            <>
-              <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
-                {dict.auth.registerTitle}
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                {dict.auth.registerSubtitle}
-              </Typography>
+          <Box component="form" onSubmit={handleRegister} noValidate>
+            <Stack spacing={2.5}>
+              <CitizenRadioGroup<AccountType>
+                id="account-type"
+                label={dict.auth.accountTypeLabel}
+                value={accountType}
+                options={[
+                  { value: 'INDIVIDUAL', label: dict.common.accountTypeIndividual },
+                  { value: 'COMPANY', label: dict.common.accountTypeCompany },
+                ]}
+                onValueChange={(nextType) => {
+                  setAccountType(nextType);
+                  resetRegisterIdempotency();
+                }}
+              />
 
-              {errorMessage && (
-                <Alert severity="error" sx={{ mb: 2.5 }}>
-                  {errorMessage}
-                </Alert>
-              )}
-
-              <Box component="form" onSubmit={handleRegister} noValidate>
-                <Stack spacing={2.25}>
-                  <CitizenRadioGroup<AccountType>
-                    id="account-type"
-                    label={dict.auth.accountTypeLabel}
-                    value={accountType}
-                    options={[
-                      { value: 'INDIVIDUAL', label: dict.common.accountTypeIndividual },
-                      { value: 'COMPANY', label: dict.common.accountTypeCompany },
-                    ]}
-                    onValueChange={(nextType) => {
-                      setAccountType(nextType);
-                      resetRegisterIdempotency();
-                    }}
-                  />
-
+              <Grid container spacing={2.5}>
+                <Grid size={{ xs: 12, md: 6 }}>
                   <CitizenTextField
                     id="reg-name-en"
                     label={dict.auth.fullNameEnLabel}
@@ -294,6 +286,8 @@ export function RegisterPage() {
                       resetRegisterIdempotency();
                     }}
                   />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
                   <CitizenTextField
                     id="reg-name-bn"
                     label={dict.auth.fullNameBnLabel}
@@ -303,6 +297,8 @@ export function RegisterPage() {
                       resetRegisterIdempotency();
                     }}
                   />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
                   <CitizenTextField
                     id="reg-email"
                     label={dict.auth.emailLabel}
@@ -317,6 +313,8 @@ export function RegisterPage() {
                       resetRegisterIdempotency();
                     }}
                   />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
                   <CitizenPhoneField
                     id="reg-phone"
                     label={dict.auth.phoneLabel}
@@ -329,6 +327,8 @@ export function RegisterPage() {
                       resetRegisterIdempotency();
                     }}
                   />
+                </Grid>
+                <Grid size={{ xs: 12 }}>
                   <CitizenPasswordField
                     id="reg-password"
                     label={dict.auth.passwordLabel}
@@ -344,9 +344,11 @@ export function RegisterPage() {
                       resetRegisterIdempotency();
                     }}
                   />
+                </Grid>
 
-                  {accountType === 'COMPANY' && (
-                    <>
+                {accountType === 'COMPANY' && (
+                  <>
+                    <Grid size={{ xs: 12, md: 6 }}>
                       <CitizenTextField
                         id="reg-company-name"
                         label={dict.auth.companyNameLabel}
@@ -359,6 +361,8 @@ export function RegisterPage() {
                           resetRegisterIdempotency();
                         }}
                       />
+                    </Grid>
+                    <Grid size={{ xs: 12, md: 6 }}>
                       <CitizenTextField
                         id="reg-company-reg"
                         label={dict.auth.companyRegLabel}
@@ -371,6 +375,8 @@ export function RegisterPage() {
                           resetRegisterIdempotency();
                         }}
                       />
+                    </Grid>
+                    <Grid size={{ xs: 12 }}>
                       <CitizenTextField
                         id="reg-rep-title"
                         label={dict.auth.repTitleLabel}
@@ -380,99 +386,97 @@ export function RegisterPage() {
                           resetRegisterIdempotency();
                         }}
                       />
-                    </>
-                  )}
+                    </Grid>
+                  </>
+                )}
+              </Grid>
 
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    size="large"
-                    fullWidth
-                    disabled={submitting || apiMisconfigured}
-                  >
-                    {dict.auth.registerBtn}
-                  </Button>
-                </Stack>
-              </Box>
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={submitting || apiMisconfigured}
+              >
+                {dict.auth.registerBtn}
+              </Button>
+            </Stack>
+          </Box>
 
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 3, textAlign: 'center' }}>
-                <MuiLink component={RouterLink} to="/auth/login" underline="hover" sx={{ fontWeight: 600 }}>
-                  {dict.nav.signIn}
-                </MuiLink>
-              </Typography>
-            </>
-          ) : (
-            <>
-              <Typography variant="h4" component="h1" sx={{ fontSize: '1.65rem', mb: 1 }}>
-                {dict.auth.verifyTitle}
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                {dict.auth.verifySubtitle} ({email})
-              </Typography>
-
-              {appConfig.useDevSandbox && devOtpHint && (
-                <Alert severity="info" sx={{ mb: 2.5 }}>
-                  Dev Sandbox OTP Code: <strong>{devOtpHint}</strong>
-                </Alert>
-              )}
-
-              {resentNotice && (
-                <Alert severity="success" sx={{ mb: 2.5 }}>
-                  {dict.auth.otpResentSuccess}
-                </Alert>
-              )}
-
-              {errorMessage && (
-                <Alert severity="error" sx={{ mb: 2.5 }}>
-                  {errorMessage}
-                </Alert>
-              )}
-
-              <Box component="form" onSubmit={handleVerifyOtp} noValidate>
-                <Stack spacing={2.25}>
-                  <CitizenNumericField
-                    id="verify-otp"
-                    label={dict.auth.otpLabel}
-                    required
-                    digitsOnly
-                    maxLength={6}
-                    value={otpCode}
-                    errorText={fieldErrors.otpCode}
-                    onValueChange={(val) => {
-                      setOtpCode(val);
-                      setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
-                    }}
-                  />
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    size="large"
-                    fullWidth
-                    disabled={submitting || apiMisconfigured}
-                  >
-                    {dict.auth.verifyBtn}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outlined"
-                    fullWidth
-                    disabled={submitting || resendCooldown > 0 || apiMisconfigured}
-                    onClick={handleResendOtp}
-                  >
-                    {resendCooldown > 0
-                      ? `${dict.auth.resendOtpWait} ${resendCooldown}s`
-                      : dict.auth.resendOtpBtn}
-                  </Button>
-                  <Button variant="text" onClick={() => setStep('FORM')}>
-                    {dict.common.back}
-                  </Button>
-                </Stack>
-              </Box>
-            </>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2.5, textAlign: 'center' }}>
+            <MuiLink
+              component={RouterLink}
+              to="/auth/login"
+              underline="hover"
+              sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44, px: 1 }}
+            >
+              {dict.nav.signIn}
+            </MuiLink>
+          </Typography>
+        </>
+      ) : (
+        <>
+          {appConfig.useDevSandbox && devOtpHint && (
+            <Alert severity="info" sx={{ mb: 2.5 }}>
+              Dev Sandbox OTP Code: <strong>{devOtpHint}</strong>
+            </Alert>
           )}
-        </CardContent>
-      </Card>
-    </Container>
+
+          {resentNotice && (
+            <Alert severity="success" sx={{ mb: 2.5 }}>
+              {dict.auth.otpResentSuccess}
+            </Alert>
+          )}
+
+          {errorMessage && (
+            <Alert severity="error" sx={{ mb: 2.5 }}>
+              {errorMessage}
+            </Alert>
+          )}
+
+          <Box component="form" onSubmit={handleVerifyOtp} noValidate>
+            <Stack spacing={2.25}>
+              <CitizenNumericField
+                id="verify-otp"
+                label={dict.auth.otpLabel}
+                required
+                digitsOnly
+                maxLength={6}
+                value={otpCode}
+                errorText={fieldErrors.otpCode}
+                onValueChange={(val) => {
+                  setOtpCode(val);
+                  setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
+                }}
+              />
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={submitting || apiMisconfigured}
+              >
+                {dict.auth.verifyBtn}
+              </Button>
+              <Button
+                type="button"
+                variant="outlined"
+                fullWidth
+                disabled={submitting || resendCooldown > 0 || apiMisconfigured}
+                onClick={handleResendOtp}
+              >
+                {resendCooldown > 0
+                  ? `${dict.auth.resendOtpWait} ${resendCooldown}s`
+                  : dict.auth.resendOtpBtn}
+              </Button>
+              <Button variant="text" fullWidth onClick={() => setStep('FORM')}>
+                {dict.common.back}
+              </Button>
+            </Stack>
+          </Box>
+        </>
+      )}
+    </AuthLayoutFrame>
   );
 }
 

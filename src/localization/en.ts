@@ -183,6 +183,13 @@ export const en = {
     wellbeingTeaserDesc:
       'Read plain-language checklists covering passport custody rights, written contract clarity, workplace orientation in Serbia, and emergency contact numbers.',
     wellbeingTeaserCta: 'Read Wellbeing Guides',
+    claimActionLabel: 'Activate Claim Code',
+    eligibilityChecklistLabel: 'Pre-Application Document Checklist',
+    faqTitle: 'Frequently Asked Questions',
+    faqSubtitle: 'Clear answers on roles, drafts, simulated payments, and documentation scope.',
+    footerPortalGroup: 'Citizen Platform',
+    footerAccessGroup: 'Account Access',
+    footerNoticeGroup: 'Scope & Governance',
   },
   auth: {
     loginTitle: 'Sign In to One World.BD',
@@ -334,6 +341,8 @@ export const en = {
     stepFM05: 'FM05 Employment',
     stepFM06: 'FM06 Documents',
     stepFM07: 'FM07 Review & Submit',
+    stepsOverviewLabel: 'Application Steps',
+    progressBarLabel: 'Application completion progress',
     draftSavedToast: 'Draft saved with server revision.',
     cancelDraftBtn: 'Cancel Draft',
     cancelDraftConfirmTitle: 'Cancel this draft application?',
@@ -376,6 +385,8 @@ export const en = {
       nationality: 'Nationality',
       nidNumber: 'National ID (NID) Number',
       birthReg: 'Birth Registration Number (Optional)',
+      identitySection: 'Identity & Family Details',
+      civilSection: 'Civil Registration & National ID',
     },
     fm03: {
       heading: 'FM03 — Passport & Travel History',
@@ -405,6 +416,7 @@ export const en = {
       upazila: 'Upazila / Thana',
       addressLine: 'House / Road / Village',
       postalCode: 'Postal Code (4 digits)',
+      contactSection: 'Primary Contact & Emergency',
     },
     fm05: {
       heading: 'FM05 — Education, Trade & Serbia Employer',
@@ -423,6 +435,8 @@ export const en = {
       jobTitleSerbia: 'Offered Job Title in Serbia',
       contractRef: 'Employment Offer / Contract Reference',
       salaryEur: 'Expected Monthly Salary (EUR)',
+      backgroundSection: 'Education & Trade Background',
+      employerSection: 'Serbia Employer & Offer Details',
     },
     fm06: {
       heading: 'FM06 — Supporting Document Uploads',
