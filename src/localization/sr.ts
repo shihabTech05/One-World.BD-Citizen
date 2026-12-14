@@ -326,6 +326,7 @@ export const sr: TranslationDictionary = {
     editCitizenBtn: 'Измени',
     editCitizenDialogTitle: 'Измена података грађанина у регистру',
     saveCitizenBtn: 'Сачувај измене',
+    citizenAddedToast: 'Грађанин је додат у овлашћени регистар.',
     citizenUpdatedToast: 'Подаци грађанина у регистру су ажурирани.',
     claimCodeCol: 'Код за преузимање',
     claimStatusCol: 'Статус преузимања',

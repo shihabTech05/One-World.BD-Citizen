@@ -661,6 +661,14 @@ class DevelopmentSandboxServer {
     }
 
     const rosterCitizen = this.roster[rosterMatchIndex];
+    if (rosterCitizen.claimStatus === 'CLAIMED') {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'This Citizen claim code has already been activated. Sign in with your registered email or client reference.',
+        operationId: 'OW_CIT_CLAIM_001',
+        statusCode: 409,
+      });
+    }
     this.roster[rosterMatchIndex] = {
       ...rosterCitizen,
       claimStatus: 'CLAIMED',

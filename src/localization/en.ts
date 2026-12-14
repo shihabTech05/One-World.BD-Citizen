@@ -320,6 +320,7 @@ export const en = {
     editCitizenBtn: 'Edit',
     editCitizenDialogTitle: 'Edit Roster Citizen Details',
     saveCitizenBtn: 'Save Changes',
+    citizenAddedToast: 'Citizen added to authorized roster.',
     citizenUpdatedToast: 'Roster citizen record updated.',
     claimCodeCol: 'Claim Code',
     claimStatusCol: 'Claim Status',
