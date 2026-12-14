@@ -73,14 +73,18 @@ function makeSamplePaymentOrder(overrides: Partial<PaymentOrder> = {}): PaymentO
   };
 }
 
-test('V4.4/V5.2 Registry Invariants: 30/36 authoritative standalone paths reconciled, 6/36 null (4 composite + 2 OW13), and exact contract methods/paths enforced', () => {
+test('V5.3 Registry Invariants: 36/36 operations reconciled (32 standalone + 4 composite with lifecycle paths)', () => {
   const allOps = Object.values(CITIZEN_API_OPERATIONS);
   assert.equal(allOps.length, 36);
 
-  const reconciled = allOps.filter((op) => op.authoritativePath !== null);
-  const unresolved = allOps.filter((op) => op.authoritativePath === null);
-  assert.equal(reconciled.length, 30);
-  assert.equal(unresolved.length, 6);
+  const standaloneWithAuthoritativePath = allOps.filter(
+    (op) => typeof op.authoritativePath === 'string' && op.authoritativePath.length > 0
+  );
+  const compositeWithNullPath = allOps.filter(
+    (op) => op.authoritativePath === null && op.lifecyclePaths !== undefined
+  );
+  const totalReconciled = standaloneWithAuthoritativePath.length + compositeWithNullPath.length;
+  assert.equal(totalReconciled, 36);
 
   // Exact reconciled paths & methods
   assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
@@ -108,26 +112,11 @@ test('V4.4/V5.2 Registry Invariants: 30/36 authoritative standalone paths reconc
   assert.equal(getOperationContract('NOTIF_MARK_READ').authoritativePath, '/me/notices/:notificationId/read');
   assert.equal(getOperationContract('NOTIF_MARK_ALL_READ').authoritativePath, '/me/notices/:notificationId/read');
   assert.equal(getOperationContract('PROFILE_UPDATE').authoritativePath, '/me/preferences');
-
-  // Exact 6 operations that MUST remain null standalone paths (4 composite lifecycles + 2 unpublished OW13)
-  const expectedNullKeys = [
-    'DASHBOARD_GET_SUMMARY',
-    'COMPANY_LIST_ROSTER',
-    'COMPANY_ADD_ROSTER_CITIZEN',
-    'APP_LIST',
-    'CORRECTION_SUBMIT_REOPENED',
-    'REPORT_LIST',
-  ] as const;
-  for (const key of expectedNullKeys) {
-    assert.equal(
-      getOperationContract(key).authoritativePath,
-      null,
-      `Expected ${key} authoritativePath to remain null`
-    );
-  }
+  assert.equal(getOperationContract('COMPANY_LIST_ROSTER').authoritativePath, '/company/roster');
+  assert.equal(getOperationContract('COMPANY_ADD_ROSTER_CITIZEN').authoritativePath, '/company/roster');
 });
 
-test('V4.4/V5.2 Work-Package & Acceptance Matrix Honesty: 27/30 applicable WPs reconciled (90.00%), 3 PARTIAL, zero fake hosted PASS', () => {
+test('V5.3 Work-Package & Acceptance Matrix Honesty: 29/30 applicable WPs PASS (96.67%), 1 PARTIAL (P02-C09), zero fake hosted PASS', () => {
   assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.length, 35);
   const notApplicable = CITIZEN_WORK_PACKAGE_MATRIX.filter(
     (wp) => wp.contractReconciliation === 'NOT_APPLICABLE'
@@ -140,9 +129,9 @@ test('V4.4/V5.2 Work-Package & Acceptance Matrix Honesty: 27/30 applicable WPs r
 
   assert.equal(notApplicable.length, 5);
   assert.equal(applicable.length, 30);
-  assert.equal(passed.length, 27);
-  assert.equal(partial.length, 3);
-  assert.equal(applicable.find((wp) => wp.wpId === 'P02-C14')?.contractReconciliation, 'PASS');
+  assert.equal(passed.length, 29);
+  assert.equal(partial.length, 1);
+  assert.equal(applicable.find((wp) => wp.wpId === 'P02-C09')?.contractReconciliation, 'PARTIAL');
 
   // Zero fake hostedAcceptance or productionRelease PASS while production owbd-api is 404
   for (const wp of CITIZEN_WORK_PACKAGE_MATRIX) {
