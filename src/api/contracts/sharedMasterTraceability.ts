@@ -38,13 +38,10 @@ export interface SharedMasterOperationRecord {
 }
 
 export interface ProvisionalCitizenGatewayAlias {
-  readonly provisionalAliasId:
-    | 'OW13-CIT-ROSTER-LIST'
-    | 'OW13-CIT-ROSTER-ADD'
-    | 'OW13-CIT-REOPENED-RESUBMIT';
+  readonly provisionalAliasId: 'OW13-CIT-ROSTER-LIST' | 'OW13-CIT-ROSTER-ADD';
   readonly citizenOperationKey: CitizenOperationKey;
   readonly citizenOperationId: string;
-  readonly authoritativeMasterRefs: readonly ('A16' | 'A78' | 'A56' | 'A57')[];
+  readonly authoritativeMasterRefs: readonly ('OW13-A04' | 'OW13-A05' | 'OW13-A06')[];
   readonly method: 'GET' | 'POST';
   readonly provisionalGatewayRoute: string;
   readonly linkedStoryIds: readonly string[];
@@ -72,12 +69,12 @@ export const ADMIN_REPO_SOURCE_REF =
   'https://github.com/shihabTech05/One-World.BD-Admin@df0e421dc535d143115e6904e8f7dfa31a02c202:src/api/contracts/operationsRegistry.ts';
 
 /**
- * Exhaustive catalog of authoritative shared/Admin/Citizen A-series & OW13 backend operations
- * (`A01..A86` + `OW13-A10`) from verified sources:
+ * Exhaustive catalog of all 94 authoritative shared/Admin/Citizen A-series & OW13 backend operations
+ * (`A01..A86` + `OW13-A01..OW13-A10`) from verified sources:
  * 1) Citizen consumer operations (`src/api/contracts/operations.ts`)
  * 2) Shared & Admin-only operations recovered from `shihabTech05/One-World.BD-Admin`
  * 3) Internal worker operations explicitly excluded from interactive portals (`A13, A43, A55, A81, A82`)
- * 4) Explicit unrecovered A-series gaps (`A49`, `A72`) absent from both workspaces (never fabricated)
+ * 4) Explicit unrecovered backend-only gaps (`A49`, `A72`, `OW13-A01..OW13-A07`) absent from both workspaces (never fabricated)
  */
 const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
   SharedMasterOperationRecord,
@@ -100,8 +97,8 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     method: 'PATCH',
     route: '/cases/{caseId}/draft',
     classification: 'SHARED_CITIZEN_ADMIN',
-    linkedCitizenOps: ['APP_SAVE_DRAFT'],
-    linkedStoryIds: ['US-IND-02', 'US-IND-03', 'US-COMP-03'],
+    linkedCitizenOps: ['APP_SAVE_DRAFT', 'CORRECTION_SUBMIT_REOPENED'],
+    linkedStoryIds: ['US-IND-02', 'US-IND-03', 'US-IND-08', 'US-COMP-03', 'US-SHR-01'],
     authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Save typed FM02-FM05 draft fields with optimistic expectedVersion concurrency check.',
@@ -155,8 +152,8 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     method: 'GET',
     route: '/cases/{caseId}/preview',
     classification: 'SHARED_CITIZEN_ADMIN',
-    linkedCitizenOps: ['APP_SUBMIT', 'APP_GET_DETAIL'],
-    linkedStoryIds: ['US-IND-05', 'US-IND-07'],
+    linkedCitizenOps: ['APP_SUBMIT', 'APP_GET_DETAIL', 'CORRECTION_SUBMIT_REOPENED'],
+    linkedStoryIds: ['US-IND-05', 'US-IND-07', 'US-IND-08', 'US-SHR-01'],
     authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Read canonical pre-lock application snapshot preview before finalize.',
@@ -166,8 +163,8 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     method: 'POST',
     route: '/cases/{caseId}/finalize',
     classification: 'SHARED_CITIZEN_ADMIN',
-    linkedCitizenOps: ['APP_SUBMIT'],
-    linkedStoryIds: ['US-IND-05', 'US-COMP-03'],
+    linkedCitizenOps: ['APP_SUBMIT', 'CORRECTION_SUBMIT_REOPENED'],
+    linkedStoryIds: ['US-IND-05', 'US-IND-08', 'US-COMP-03', 'US-SHR-01'],
     authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Finalize and lock intake application transitioning to SUBMITTED_PENDING_PAYMENT.',
@@ -243,8 +240,8 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     method: 'GET',
     route: '/cases',
     classification: 'CITIZEN_CONSUMER',
-    linkedCitizenOps: ['APP_LIST', 'DASHBOARD_GET_SUMMARY', 'COMPANY_LIST_ROSTER'],
-    linkedStoryIds: ['US-IND-01', 'US-COMP-01', 'US-COMP-02'],
+    linkedCitizenOps: ['APP_LIST', 'DASHBOARD_GET_SUMMARY'],
+    linkedStoryIds: ['US-IND-01', 'US-COMP-01'],
     authoritativeSourceRef: 'src/api/contracts/operations.ts',
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Cursor-paginated scoped applications collection with total/cycle integrity checks.',
@@ -263,24 +260,24 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
   {
     masterOpId: 'A18',
     method: 'POST',
-    route: '/activation/recovery',
+    route: '/account/activation/recover',
     classification: 'CITIZEN_CONSUMER',
     linkedCitizenOps: ['AUTH_CLAIM_RECOVER'],
     linkedStoryIds: ['US-CA-01', 'US-SA-01'],
     authoritativeSourceRef: 'src/api/contracts/operations.ts',
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Public claim recovery with exact clientRef + requestKey wire body (unpublished on prod owbd-api).',
+    summary: 'Public claim recovery with exact clientRef + requestKey wire body (reconciled frontend contract; awaits production owbd-api).',
   },
   {
     masterOpId: 'A19',
     method: 'POST',
-    route: '/activation/claim',
+    route: '/account/activation/claim',
     classification: 'CITIZEN_CONSUMER',
     linkedCitizenOps: ['AUTH_CLAIM_AND_ACTIVATE'],
     linkedStoryIds: ['US-CA-01', 'US-SA-01'],
     authoritativeSourceRef: 'src/api/contracts/operations.ts',
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Claim & activate PRE_ENROLLMENT or sponsored case into independent INDIVIDUAL ownership (unpublished on prod).',
+    summary: 'Claim & activate PRE_ENROLLMENT or sponsored case into independent INDIVIDUAL ownership (reconciled frontend contract; awaits production owbd-api).',
   },
   {
     masterOpId: 'A20',
@@ -363,13 +360,13 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
   {
     masterOpId: 'A27',
     method: 'POST',
-    route: '/cases/{applicationId}/evidence-requests/{requestId}/respond',
+    route: '/me/requests/{requestId}/response',
     classification: 'CITIZEN_CONSUMER',
     linkedCitizenOps: ['EVIDENCE_SUBMIT_RESPONSE'],
     linkedStoryIds: ['US-IND-08', 'US-SHR-01'],
     authoritativeSourceRef: 'src/api/contracts/operations.ts',
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Applicant evidence request response mutation (unpublished on prod owbd-api; guarded fail-closed).',
+    summary: 'Applicant evidence request response mutation (reconciled frontend contract; awaits production owbd-api).',
   },
   {
     masterOpId: 'A28',
@@ -663,23 +660,23 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     masterOpId: 'A56',
     method: 'POST',
     route: '/admin/corrections/{recordId}/preview',
-    classification: 'SHARED_CITIZEN_ADMIN',
-    linkedCitizenOps: ['CORRECTION_SUBMIT_REOPENED'],
-    linkedStoryIds: ['US-IND-08', 'US-SHR-01'],
-    authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
+    classification: 'RETAINED_SHARED_MASTER_ADMIN_ONLY',
+    linkedCitizenOps: [],
+    linkedStoryIds: ['US-SHR-01'],
+    authoritativeSourceRef: ADMIN_REPO_SOURCE_REF,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Admin locked-record correction preview paired conceptually with Citizen REOPENED_FOR_CORRECTION lifecycle.',
+    summary: 'Admin-only locked-record correction preview (never exposed to Citizen; Citizen reopened resubmission uses A02 -> A07 -> A08).',
   },
   {
     masterOpId: 'A57',
     method: 'POST',
     route: '/admin/corrections/{recordId}/revise',
-    classification: 'SHARED_CITIZEN_ADMIN',
-    linkedCitizenOps: ['CORRECTION_SUBMIT_REOPENED'],
-    linkedStoryIds: ['US-IND-08', 'US-SHR-01'],
-    authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
+    classification: 'RETAINED_SHARED_MASTER_ADMIN_ONLY',
+    linkedCitizenOps: [],
+    linkedStoryIds: ['US-SHR-01'],
+    authoritativeSourceRef: ADMIN_REPO_SOURCE_REF,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
-    summary: 'Admin locked-record correction commit (Citizen reopened resubmission route unpublished remotely; fail-closed).',
+    summary: 'Admin-only locked-record correction commit (never exposed to Citizen; Citizen reopened resubmission uses A02 -> A07 -> A08).',
   },
   {
     masterOpId: 'A58',
@@ -908,8 +905,8 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     method: 'GET',
     route: '/session/access',
     classification: 'SHARED_CITIZEN_ADMIN',
-    linkedCitizenOps: ['AUTH_LOGIN', 'AUTH_GET_SESSION', 'AUTH_REFRESH_SESSION', 'COMPANY_ADD_ROSTER_CITIZEN'],
-    linkedStoryIds: ['US-PUB-02', 'US-PUB-04', 'US-COMP-01', 'US-COMP-02', 'US-SA-01'],
+    linkedCitizenOps: ['AUTH_LOGIN', 'AUTH_GET_SESSION', 'AUTH_REFRESH_SESSION'],
+    linkedStoryIds: ['US-PUB-02', 'US-PUB-04', 'US-COMP-01', 'US-SA-01'],
     authoritativeSourceRef: `src/api/contracts/operations.ts & ${ADMIN_REPO_SOURCE_REF}`,
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Authoritative workspace/role/companyAccess/PRE_ENROLLMENT vs ACTIVATED session projection.',
@@ -980,7 +977,91 @@ const RAW_SHARED_MASTER_OPERATIONS_LEDGER: readonly Omit<
     sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
     summary: 'Admin-only report release explanation preview context.',
   },
-  // OW13 Recoverable Contracts
+  // OW13 Contracts (`OW13-A01..OW13-A07` explicit unrecovered backend gaps + `OW13-A10` recovered)
+  {
+    masterOpId: 'OW13-A01',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: [],
+    linkedStoryIds: [],
+    authoritativeSourceRef:
+      'UNRECOVERED (absent from Citizen operations.ts & Admin operationsRegistry.ts; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company operation gap OW13-A01; method, path, and DTO absent locally (never fabricated).',
+  },
+  {
+    masterOpId: 'OW13-A02',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: [],
+    linkedStoryIds: [],
+    authoritativeSourceRef:
+      'UNRECOVERED (absent from Citizen operations.ts & Admin operationsRegistry.ts; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company operation gap OW13-A02; method, path, and DTO absent locally (never fabricated).',
+  },
+  {
+    masterOpId: 'OW13-A03',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: [],
+    linkedStoryIds: [],
+    authoritativeSourceRef:
+      'UNRECOVERED (absent from Citizen operations.ts & Admin operationsRegistry.ts; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company operation gap OW13-A03; method, path, and DTO absent locally (never fabricated).',
+  },
+  {
+    masterOpId: 'OW13-A04',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: ['COMPANY_ADD_ROSTER_CITIZEN'],
+    linkedStoryIds: ['US-COMP-02'],
+    authoritativeSourceRef:
+      'UNRECOVERED (paired with provisional Citizen alias OW_CIT_COMP_002; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company roster write contract OW13-A04 (Citizen COMPANY_ADD_ROSTER_CITIZEN fails closed remotely until published).',
+  },
+  {
+    masterOpId: 'OW13-A05',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: ['COMPANY_LIST_ROSTER'],
+    linkedStoryIds: ['US-COMP-01', 'US-COMP-02'],
+    authoritativeSourceRef:
+      'UNRECOVERED (paired with provisional Citizen alias OW_CIT_COMP_001; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company roster read contract OW13-A05 (Citizen COMPANY_LIST_ROSTER fails closed remotely until published).',
+  },
+  {
+    masterOpId: 'OW13-A06',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: ['COMPANY_LIST_ROSTER'],
+    linkedStoryIds: ['US-COMP-01', 'US-COMP-02'],
+    authoritativeSourceRef:
+      'UNRECOVERED (paired with provisional Citizen alias OW_CIT_COMP_001; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company roster read/lookup contract OW13-A06 (Citizen COMPANY_LIST_ROSTER fails closed remotely until published).',
+  },
+  {
+    masterOpId: 'OW13-A07',
+    method: 'INTERNAL',
+    route: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    classification: 'UNRECOVERED_BACKEND_ONLY_GAP',
+    linkedCitizenOps: [],
+    linkedStoryIds: [],
+    authoritativeSourceRef:
+      'UNRECOVERED (absent from Citizen operations.ts & Admin operationsRegistry.ts; awaits integration/company-operation-contracts.json or shared/operation-register.json)',
+    sqlDependencyStatus: 'UNRESOLVED_BACKEND_SOURCE_UNAVAILABLE',
+    summary: 'Explicit unrecovered OW13 company operation gap OW13-A07; method, path, and DTO absent locally (never fabricated).',
+  },
   {
     masterOpId: 'OW13-A10',
     method: 'POST',
@@ -1062,42 +1143,31 @@ export const SHARED_MASTER_OPERATIONS_LEDGER: readonly SharedMasterOperationReco
 /**
  * Provisional / unpublished Citizen consumer gateway aliases (`src/api/contracts/operations.ts`).
  * Explicitly separated from `SHARED_MASTER_OPERATIONS_LEDGER` and anchored to their backing
- * authoritative backend refs (`A16`, `A78`, `A56/A57`) so frontend aliases never inflate
- * authoritative backend operation counts.
+ * unrecovered OW13 master refs (`OW13-A04`, `OW13-A05`, `OW13-A06`) so unpublished aliases never
+ * inflate recovered backend operation counts.
  */
 export const PROVISIONAL_CITIZEN_GATEWAY_ALIASES: readonly ProvisionalCitizenGatewayAlias[] = [
   {
     provisionalAliasId: 'OW13-CIT-ROSTER-LIST',
     citizenOperationKey: 'COMPANY_LIST_ROSTER',
     citizenOperationId: 'OW_CIT_COMP_001',
-    authoritativeMasterRefs: ['A16'],
+    authoritativeMasterRefs: ['OW13-A05', 'OW13-A06'],
     method: 'GET',
     provisionalGatewayRoute: '/company/roster',
     linkedStoryIds: ['US-COMP-01', 'US-COMP-02'],
     publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS',
-    note: 'Frontend consumer alias mapped to ledgerOperationId A16 in operations.ts (unpublished standalone route; fails closed remotely).',
+    note: 'Frontend consumer alias mapped to ledgerOperationId OW13-A05/OW13-A06 in operations.ts (unpublished standalone route; fails closed remotely).',
   },
   {
     provisionalAliasId: 'OW13-CIT-ROSTER-ADD',
     citizenOperationKey: 'COMPANY_ADD_ROSTER_CITIZEN',
     citizenOperationId: 'OW_CIT_COMP_002',
-    authoritativeMasterRefs: ['A78'],
+    authoritativeMasterRefs: ['OW13-A04'],
     method: 'POST',
     provisionalGatewayRoute: '/company/roster',
     linkedStoryIds: ['US-COMP-02'],
     publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS',
-    note: 'Frontend consumer alias mapped to ledgerOperationId A78 in operations.ts (unpublished standalone route; fails closed remotely).',
-  },
-  {
-    provisionalAliasId: 'OW13-CIT-REOPENED-RESUBMIT',
-    citizenOperationKey: 'CORRECTION_SUBMIT_REOPENED',
-    citizenOperationId: 'OW_CIT_EVD_002',
-    authoritativeMasterRefs: ['A56', 'A57'],
-    method: 'POST',
-    provisionalGatewayRoute: '/cases/{applicationId}/corrections/resubmit',
-    linkedStoryIds: ['US-IND-08', 'US-SHR-01'],
-    publicationStatus: 'UNPUBLISHED_FAIL_CLOSED_CITIZEN_ALIAS',
-    note: 'Frontend consumer alias paired with A56/A57 reopened-correction lifecycle in operations.ts (unpublished remotely; fails closed).',
+    note: 'Frontend consumer alias mapped to ledgerOperationId OW13-A04 in operations.ts (unpublished standalone route; fails closed remotely).',
   },
 ] as const;
 

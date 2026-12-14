@@ -524,12 +524,28 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
   );
   assert.equal(afterEvdRespond.status, 'BD_OFFICE_INTAKE');
 
-  // Remote unpublished A27 & Reopened Correction MUST fail closed with 0 network dispatch
+  // Reconciled remote A27 (POST /me/requests/:requestId/response) and Citizen A02->A07->A08 reopened correction flow
+  const reopenedBase = await citizenApi.getApplicationDetail(token, 'app-ind-2026-003');
   const origFetch = globalThis.fetch;
-  let remoteCalls = 0;
-  globalThis.fetch = (async () => {
-    remoteCalls += 1;
-    return makeJsonEnvelope({});
+  const remoteDispatches: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    remoteDispatches.push({ url, method, body });
+    if (url.endsWith('/cases/app-ind-2026-003/draft')) {
+      return makeJsonEnvelope({ ...reopenedBase, revision: 2 });
+    }
+    if (url.endsWith('/cases/app-ind-2026-003/preview')) {
+      return makeJsonEnvelope({ ...reopenedBase, revision: 2 });
+    }
+    const baseApp = url.includes('app-ind-2026-003') ? reopenedBase : evdApp;
+    return makeJsonEnvelope({
+      ...baseApp,
+      revision: 3,
+      status: 'BD_OFFICE_INTAKE',
+      isLocked: true,
+    });
   }) as typeof fetch;
   registerSessionAccountContext({
     accessToken: 'tok-v48-evd-remote',
@@ -537,33 +553,35 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
     user: { accountType: 'INDIVIDUAL' } as never,
   });
   try {
-    await assert.rejects(
-      () =>
-        citizenApi.respondToEvidenceRequest(
-          'tok-v48-evd-remote',
-          evdApp.applicationId,
-          openEvdReq.requestId,
-          'Valid note length >=3',
-          1,
-          TEST_UUID_KEY,
-          { baseUrlOverride: PROD_API_URL }
-        ),
-      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNAVAILABLE'
+    const evdRemote = await citizenApi.respondToEvidenceRequest(
+      'tok-v48-evd-remote',
+      evdApp.applicationId,
+      openEvdReq.requestId,
+      'Valid note length >=3',
+      1,
+      TEST_UUID_KEY,
+      { baseUrlOverride: PROD_API_URL }
     );
-    await assert.rejects(
-      () =>
-        citizenApi.resubmitReopenedCorrection(
-          'tok-v48-evd-remote',
-          'app-ind-2026-003',
-          evdApp.formData,
-          1,
-          'Corrected note',
-          TEST_UUID_KEY,
-          { baseUrlOverride: PROD_API_URL }
-        ),
-      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNAVAILABLE'
+    assert.equal(evdRemote.status, 'BD_OFFICE_INTAKE');
+    assert.equal(remoteDispatches[0].method, 'POST');
+    assert.ok(remoteDispatches[0].url.endsWith(`/me/requests/${openEvdReq.requestId}/response`));
+
+    const corrRemote = await citizenApi.resubmitReopenedCorrection(
+      'tok-v48-evd-remote',
+      'app-ind-2026-003',
+      evdApp.formData,
+      1,
+      'Corrected note',
+      TEST_UUID_KEY,
+      { baseUrlOverride: PROD_API_URL }
     );
-    assert.equal(remoteCalls, 0);
+    assert.equal(corrRemote.status, 'BD_OFFICE_INTAKE');
+    assert.equal(remoteDispatches.length, 4);
+    assert.deepEqual(
+      remoteDispatches.slice(1).map((c) => c.method),
+      ['PATCH', 'GET', 'POST']
+    );
+    assert.equal(remoteDispatches.some((c) => c.url.includes('/admin/corrections/')), false);
   } finally {
     globalThis.fetch = origFetch;
     clearSessionAccountContext('tok-v48-evd-remote');
@@ -708,22 +726,19 @@ test('V4.8 US-SEC-01 & US-SEC-02 (Origin Allowlist, Secret Rejection, Error Sani
   assert.equal(formatted.includes('INTERNAL_SQL_STACKTRACE'), false);
   assert.equal(formatted.includes('pg_hba_conf_rejected'), false);
 
-  // Verify unresolved 6 backend gaps + 4 PARTIAL work packages + UI-17 partial status remain accurate
-  const unpublished = Object.values(CITIZEN_API_OPERATIONS).filter((o) => o.authoritativePath === null);
-  assert.equal(unpublished.length, 9);
-  for (const key of [
-    'AUTH_CLAIM_AND_ACTIVATE',
-    'AUTH_CLAIM_RECOVER',
-    'COMPANY_LIST_ROSTER',
-    'COMPANY_ADD_ROSTER_CITIZEN',
-    'EVIDENCE_SUBMIT_RESPONSE',
-    'CORRECTION_SUBMIT_REOPENED',
-  ] as const) {
+  // Verify 6 null paths (4 composite + 2 OW13 unpublished) & 3 PARTIAL work packages + UI-17 partial status remain accurate
+  const nullPathOps = Object.values(CITIZEN_API_OPERATIONS).filter((o) => o.authoritativePath === null);
+  assert.equal(nullPathOps.length, 6);
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
+  assert.equal(getOperationContract('EVIDENCE_SUBMIT_RESPONSE').authoritativePath, '/me/requests/:requestId/response');
+  assert.equal(getOperationContract('CORRECTION_SUBMIT_REOPENED').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
+  for (const key of ['COMPANY_LIST_ROSTER', 'COMPANY_ADD_ROSTER_CITIZEN'] as const) {
     assert.equal(getOperationContract(key).authoritativePath, null);
   }
   assert.equal(
     CITIZEN_WORK_PACKAGE_MATRIX.filter((wp) => wp.contractReconciliation === 'PARTIAL').length,
-    4
+    3
   );
 
   // Release gate refuses certification whenever hosted checks are BLOCKED

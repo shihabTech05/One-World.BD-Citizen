@@ -872,17 +872,6 @@ export const citizenApi = {
       await persistSandboxHttpOnlyCookie(result.session);
       return result;
     }
-    if (
-      CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE.authoritativePath === null &&
-      !options?.baseUrlOverride
-    ) {
-      throw new ApiClientError({
-        code: 'UNAVAILABLE',
-        message: 'Citizen claim activation endpoint (A19) is awaiting production backend publication.',
-        operationId,
-        statusCode: 503,
-      });
-    }
     const result = await executeRemoteHttpRequest({
       contract: CITIZEN_API_OPERATIONS.AUTH_CLAIM_AND_ACTIVATE,
       baseUrlOverride: options?.baseUrlOverride,
@@ -925,17 +914,6 @@ export const citizenApi = {
         CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER,
         () => devSandboxServer.recoverClaimActivation(payload, idempotencyKey)
       );
-    }
-    if (
-      CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER.authoritativePath === null &&
-      !options?.baseUrlOverride
-    ) {
-      throw new ApiClientError({
-        code: 'UNAVAILABLE',
-        message: 'Citizen claim recovery endpoint (A18) is awaiting production backend publication.',
-        operationId: CITIZEN_API_OPERATIONS.AUTH_CLAIM_RECOVER.operationId,
-        statusCode: 503,
-      });
     }
     // Reconciled A18 public contract: exact `clientRef` (+ optional `passportNumber`), with `requestKey`
     // injected strictly once by buildWireTransportPayload (no duplicate clientReference alias).
@@ -2017,22 +1995,13 @@ export const citizenApi = {
           )
       );
     }
-    // Fail closed before issuing unsupported remote mutations while applicant A27 route remains unpublished.
-    if (CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE.authoritativePath === null) {
-      throw new ApiClientError({
-        code: 'UNAVAILABLE',
-        message: 'Applicant evidence response endpoint (A27) is not yet published on production owbd-api.',
-        operationId,
-        statusCode: 503,
-      });
-    }
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { applicationId, requestId },
-      body: { responseNote },
+      pathParams: { requestId },
+      body: { applicationId, responseNote },
       expectedRevision,
       idempotencyKey,
       responseValidator: validateCitizenApplication,
@@ -2048,7 +2017,6 @@ export const citizenApi = {
     idempotencyKey: string,
     options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    const operationId = CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED.operationId;
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
@@ -2063,26 +2031,25 @@ export const citizenApi = {
           )
       );
     }
-    // Fail closed before issuing unsupported remote mutations while citizen reopened-correction route remains unpublished.
-    if (CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED.authoritativePath === null) {
-      throw new ApiClientError({
-        code: 'UNAVAILABLE',
-        message: 'Reopened correction resubmission endpoint is not yet published on production owbd-api.',
-        operationId,
-        statusCode: 503,
-      });
-    }
-    return executeRemoteHttpRequest<CitizenApplication>({
-      contract: CITIZEN_API_OPERATIONS.CORRECTION_SUBMIT_REOPENED,
-      baseUrlOverride: options?.baseUrlOverride,
+    // Citizen reopened-correction resubmission executes strictly through shared Citizen endpoints:
+    // A02 PATCH /cases/:applicationId/draft -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
+    // (never invoking Admin-only A56/A57 routes).
+    const savedDraft = await citizenApi.saveDraft(
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { applicationId },
-      body: { formData, correctionNote },
+      applicationId,
+      formData,
       expectedRevision,
+      options
+    );
+    await citizenApi.getApplicationPreview(accessToken, applicationId, undefined, options);
+    return citizenApi.submitApplication(
+      accessToken,
+      applicationId,
+      formData,
+      savedDraft.revision,
       idempotencyKey,
-      responseValidator: validateCitizenApplication,
-    });
+      options
+    );
   },
 
   /** A80: Retrieve released verification report projection for a case (GET /cases/:applicationId/released-report). */

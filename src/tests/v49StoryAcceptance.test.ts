@@ -74,7 +74,7 @@ function makeJsonEnvelope(data: unknown, status = 200): Response {
 // 1. MASTER TRACEABILITY, LEDGER RECONCILIATION & FORM FT UNIVERSE VERIFICATION
 // ===========================================================================
 
-test('V4.9 Master Ledger: Reconciles 22 canonical stories, 85 recovered authoritative ops (A49/A72 explicit gaps, 3 provisional Citizen aliases separated), and 12 FT form schemas / 94 workspace fields without fabrication', () => {
+test('V4.9/V5.2 Master Ledger: Reconciles 22 canonical stories, 94/94 shared backend ops (85 recovered + 9 unrecovered A49/A72/OW13-A01..A07, 2 OW13 provisional aliases separated, A56/A57 Admin-only), and 12 FT form schemas / 94 workspace fields without fabrication', () => {
   assert.equal(CANONICAL_USER_STORY_IDS.length, 22);
   assert.equal(CANONICAL_CITIZEN_USER_STORIES.length, 22);
   assert.deepEqual(
@@ -105,27 +105,47 @@ test('V4.9 Master Ledger: Reconciles 22 canonical stories, 85 recovered authorit
     );
   }
 
-  // A49 and A72 must be explicitly accounted for as unrecovered gaps without fabricated HTTP paths
-  for (const gapId of ['A49', 'A72'] as const) {
+  // All 9 unrecovered backend-only gaps (A49, A72, OW13-A01..OW13-A07) explicitly tracked without fabricated paths
+  const expectedGapIds = [
+    'A49',
+    'A72',
+    'OW13-A01',
+    'OW13-A02',
+    'OW13-A03',
+    'OW13-A04',
+    'OW13-A05',
+    'OW13-A06',
+    'OW13-A07',
+  ] as const;
+  for (const gapId of expectedGapIds) {
     const gapOp = SHARED_MASTER_OPERATIONS_LEDGER.find((r) => r.masterOpId === gapId);
     assert.ok(gapOp, `Missing explicit gap accounting for ${gapId}`);
     assert.equal(gapOp.entryKind, 'UNRECOVERED_A_SERIES_GAP');
     assert.equal(gapOp.classification, 'UNRECOVERED_BACKEND_ONLY_GAP');
     assert.equal(gapOp.route, 'UNRECOVERED_BACKEND_ONLY_GAP');
     assert.equal(gapOp.method, 'INTERNAL');
-    assert.deepEqual(gapOp.linkedCitizenOps, []);
+    if (gapId === 'OW13-A04') {
+      assert.deepEqual(gapOp.linkedCitizenOps, ['COMPANY_ADD_ROSTER_CITIZEN']);
+    } else if (gapId === 'OW13-A05' || gapId === 'OW13-A06') {
+      assert.deepEqual(gapOp.linkedCitizenOps, ['COMPANY_LIST_ROSTER']);
+    } else {
+      assert.deepEqual(gapOp.linkedCitizenOps, []);
+    }
   }
 
-  // OW13-A10 & Admin-only ops must stay classified cleanly as RETAINED_SHARED_MASTER_ADMIN_ONLY (never Citizen defects)
-  const ow13A10 = SHARED_MASTER_OPERATIONS_LEDGER.find((r) => r.masterOpId === 'OW13-A10');
-  assert.equal(ow13A10?.classification, 'RETAINED_SHARED_MASTER_ADMIN_ONLY');
+  // A56/A57 & OW13-A10 stay strictly Admin-only (RETAINED_SHARED_MASTER_ADMIN_ONLY, never Citizen defects)
+  for (const adminId of ['A56', 'A57', 'OW13-A10'] as const) {
+    const adminOp = SHARED_MASTER_OPERATIONS_LEDGER.find((r) => r.masterOpId === adminId);
+    assert.equal(adminOp?.classification, 'RETAINED_SHARED_MASTER_ADMIN_ONLY');
+    assert.deepEqual(adminOp?.linkedCitizenOps, []);
+  }
   for (const workerId of ['A13', 'A43', 'A55', 'A81', 'A82']) {
     const workerOp = SHARED_MASTER_OPERATIONS_LEDGER.find((r) => r.masterOpId === workerId);
     assert.equal(workerOp?.classification, 'INTERNAL_WORKER_EXCLUDED');
   }
 
-  // Provisional Citizen gateway aliases remain separated and reconciled to backing A16/A78/A56/A57 contracts
-  assert.equal(PROVISIONAL_CITIZEN_GATEWAY_ALIASES.length, 3);
+  // Provisional Citizen gateway aliases remain separated (only the 2 unpublished OW13 roster ops)
+  assert.equal(PROVISIONAL_CITIZEN_GATEWAY_ALIASES.length, 2);
   for (const alias of PROVISIONAL_CITIZEN_GATEWAY_ALIASES) {
     assert.ok(alias.citizenOperationKey in CITIZEN_API_OPERATIONS);
     for (const ref of alias.authoritativeMasterRefs) {
@@ -136,13 +156,13 @@ test('V4.9 Master Ledger: Reconciles 22 canonical stories, 85 recovered authorit
     }
   }
 
-  // Exact reconciled summary accounting (no stale 66 or 78 figures anywhere)
+  // Exact reconciled summary accounting (94/94 tracked, 0 uncatalogued)
   assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.citizenConsumerOperationsCount, 36);
-  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.provisionalCitizenGatewayAliasesCount, 3);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.provisionalCitizenGatewayAliasesCount, 2);
   assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.recoveredMasterOperationsCount, 85);
-  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.explicitUnrecoveredASeriesGapsCount, 2);
-  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.trackedBackendLedgerEntriesCount, 87);
-  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.remainingUnrecoveredExternalBackendOpsCount, 7);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.explicitUnrecoveredASeriesGapsCount, 9);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.trackedBackendLedgerEntriesCount, 94);
+  assert.equal(SHARED_MASTER_TRACEABILITY_SUMMARY.remainingUnrecoveredExternalBackendOpsCount, 0);
   assert.equal(
     SHARED_MASTER_TRACEABILITY_SUMMARY.citizenConsumerMasterOpsCount +
       SHARED_MASTER_TRACEABILITY_SUMMARY.sharedCrossPlatformOpsCount +
@@ -634,7 +654,7 @@ test('V4.9 US-IND-07: Case detail snapshot, timeline attribution, and A80 report
   assert.equal(proj?.status, 'RELEASED');
 });
 
-test('V4.9 US-IND-08: Evidence replacement + submission and Reopened Correction edit + concurrent revision 409 + remote UNAVAILABLE', async () => {
+test('V4.9/V5.2 US-IND-08: Evidence replacement + A27 submission and Reopened Correction A02->A07->A08 + concurrent revision 409', async () => {
   devSandboxServer.reset();
   const { accessToken } = await citizenApi.login({
     identifier: 'ariful.islam@example.test',
@@ -702,6 +722,59 @@ test('V4.9 US-IND-08: Evidence replacement + submission and Reopened Correction 
   );
   assert.equal(corrResub.status, 'BD_OFFICE_INTAKE');
   assert.equal(corrResub.isLocked, true);
+
+  // Remote A27 & A02->A07->A08 wire verification
+  const origFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.endsWith(`/cases/${reopened.applicationId}/draft`)) {
+      return makeJsonEnvelope({ ...reopened, revision: reopened.revision + 1 });
+    }
+    if (url.endsWith(`/cases/${reopened.applicationId}/preview`)) {
+      return makeJsonEnvelope({ ...reopened, revision: reopened.revision + 1 });
+    }
+    return makeJsonEnvelope({
+      ...(url.includes(reopened.applicationId) ? reopened : evdApp),
+      revision: reopened.revision + 2,
+      status: 'BD_OFFICE_INTAKE',
+      isLocked: true,
+    });
+  }) as typeof fetch;
+  registerSessionAccountContext({
+    accessToken: 'tok-v49-ind08-remote',
+    accountContext: 'INDIVIDUAL',
+    user: { accountType: 'INDIVIDUAL' } as never,
+  });
+  try {
+    await citizenApi.respondToEvidenceRequest(
+      'tok-v49-ind08-remote',
+      evdApp.applicationId,
+      openReq.requestId,
+      'Remote evidence note >=3',
+      evdApp.revision,
+      TEST_UUID_KEY,
+      { baseUrlOverride: PROD_API_URL }
+    );
+    await citizenApi.resubmitReopenedCorrection(
+      'tok-v49-ind08-remote',
+      reopened.applicationId,
+      updatedForm,
+      reopened.revision,
+      'Remote correction',
+      TEST_UUID_KEY_2,
+      { baseUrlOverride: PROD_API_URL }
+    );
+    assert.ok(urls[0].endsWith(`/me/requests/${openReq.requestId}/response`));
+    assert.ok(urls[1].endsWith(`/cases/${reopened.applicationId}/draft`));
+    assert.ok(urls[2].endsWith(`/cases/${reopened.applicationId}/preview`));
+    assert.ok(urls[3].endsWith(`/cases/${reopened.applicationId}/finalize`));
+    assert.equal(urls.some((u) => u.includes('/admin/corrections/')), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearSessionAccountContext('tok-v49-ind08-remote');
+  }
 });
 
 test('V4.9 US-IND-09: Historical v1 vs active v2 reports, notifications sync, and A85/A20 lost-response preference recovery', async () => {
@@ -979,10 +1052,12 @@ test('V4.9 US-CA-01: Existing Individual identity preserved during A18/A19 compa
     'v49-ca-draft'
   );
 
-  // Worker executes A18 recovery (exact clientRef + requestKey on remote wire) then A19 claim preserving existing userId
+  // Worker executes A18 recovery (exact clientRef + requestKey on /account/activation/recover) then A19 claim preserving existing userId
   const origFetch = globalThis.fetch;
   let a18Payload: Record<string, unknown> | undefined;
-  globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+  let a18Url = '';
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    a18Url = String(input);
     a18Payload = JSON.parse(String(init?.body ?? '{}'));
     return makeJsonEnvelope({ accepted: true, cooldownSeconds: 30 });
   }) as typeof fetch;
@@ -993,6 +1068,7 @@ test('V4.9 US-CA-01: Existing Individual identity preserved during A18/A19 compa
       { baseUrlOverride: PROD_API_URL }
     );
     assert.equal(remoteRec.accepted, true);
+    assert.ok(a18Url.endsWith('/account/activation/recover'));
     assert.equal(a18Payload?.clientRef, rosterEntry.claimCode);
     assert.equal(a18Payload?.requestKey, TEST_UUID_KEY);
     assert.equal('clientReference' in (a18Payload ?? {}), false);
@@ -1153,14 +1229,16 @@ test('V4.9 US-SEC-01: Origin allowlist, non-production slug rejection, sanitized
   assert.equal(msg.includes('postgresql://'), false);
   assert.equal(msg.includes('FATAL'), false);
 
-  // Admin-only routes such as OW13-A10 must never appear in Citizen runtime endpoint paths
+  // Admin-only routes such as OW13-A10 & A56/A57 must never appear in Citizen runtime endpoint paths
   const citizenPaths = Object.values(CITIZEN_API_OPERATIONS).map((o) => o.path);
   assert.equal(citizenPaths.some((p) => p.includes('/membership/action')), false);
-  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, null);
+  assert.equal(citizenPaths.some((p) => p.includes('/admin/corrections/')), false);
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
   assert.equal(TEST_UUID_KEY_2.length, 36);
 });
 
-test('V4.9 US-SEC-02: Release gate fail-closed blocking, 4 honest PARTIAL WPs, and offline CLI verification', () => {
+test('V4.9/V5.2 US-SEC-02: Release gate fail-closed blocking, 3 honest PARTIAL WPs, and offline CLI verification', () => {
   const gate = evaluateB01ReleaseGate({
     localUnitAndSecurity: 'PASS',
     hostedPublicHelpContract: 'BLOCKED',
@@ -1170,7 +1248,7 @@ test('V4.9 US-SEC-02: Release gate fail-closed blocking, 4 honest PARTIAL WPs, a
   });
   assert.equal(gate.completeHostedAcceptanceAllowed, false);
   assert.equal(gate.overallStatus, 'BLOCKED_PENDING_HOSTED_BACKEND');
-  assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.filter((w) => w.contractReconciliation === 'PARTIAL').length, 4);
+  assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.filter((w) => w.contractReconciliation === 'PARTIAL').length, 3);
 
   const out = execFileSync(
     'npx',

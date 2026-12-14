@@ -119,7 +119,7 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
     claimedScopeInBrief: '94 shared backend operations across Admin + Citizen platforms (A01..A86 + OW13)',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      '85 recovered authoritative backend operations (84 in A01..A86 + OW13-A10 from shihabTech05/One-World.BD-Admin@df0e421d: 12 Citizen-only, 27 shared Citizen+Admin, 41 RETAINED_SHARED_MASTER_ADMIN_ONLY, 5 INTERNAL_WORKER_EXCLUDED) plus 2 explicit unrecovered A-series gaps (A49, A72) equal 87 entries in SHARED_MASTER_OPERATIONS_LEDGER; 7 additional external operations toward the claimed 94 require missing shared/operation-register.json. All 36 Citizen-consumer keys in src/api/contracts/operations.ts map cleanly into those operations, with 3 provisional/unpublished Citizen gateway aliases (OW13-CIT-ROSTER-LIST -> A16, OW13-CIT-ROSTER-ADD -> A78, OW13-CIT-REOPENED-RESUBMIT -> A56/A57) separated into PROVISIONAL_CITIZEN_GATEWAY_ALIASES.',
+      'All 94/94 shared backend operations are accounted for in SHARED_MASTER_OPERATIONS_LEDGER: 85 recovered authoritative backend operations (84 in A01..A86 + OW13-A10 from shihabTech05/One-World.BD-Admin@df0e421d: 12 Citizen-only, 25 shared Citizen+Admin, 43 RETAINED_SHARED_MASTER_ADMIN_ONLY, 5 INTERNAL_WORKER_EXCLUDED) plus 9 explicit unrecovered backend-only gaps (A49, A72, OW13-A01..OW13-A07; external definitions live in missing shared/operation-register.json / integration/company-operation-contracts.json). All 36 Citizen-consumer keys in src/api/contracts/operations.ts map cleanly into those operations, with 2 provisional/unpublished OW13 Citizen gateway aliases (OW13-CIT-ROSTER-LIST -> OW13-A05/OW13-A06, OW13-CIT-ROSTER-ADD -> OW13-A04) separated into PROVISIONAL_CITIZEN_GATEWAY_ALIASES.',
   },
   {
     refId: 'EXT-SQL-103-MIGRATIONS',
@@ -151,7 +151,7 @@ export const UNRECOVERED_EXTERNAL_SOURCE_REFS: readonly ExternalUnrecoveredSourc
     claimedScopeInBrief: '`One_World_BD_R3_Rev30_recovered.bundle`, `evidence/rev30-master-acceptance-register.json` (`147 FT + 251 GT + 86 OT + 24 E2E + 25 OW13 = 533 definitions`), and Rev35+ master ledger',
     workspacePresenceStatus: 'NOT_PRESENT_IN_WORKSPACE_EXTERNAL_ONLY',
     verifiedWorkaroundOrBoundary:
-      'Verified absent across Citizen and Admin workspaces; all workspace Citizen specifications (C01..C17, CIT-01..06, P01-01..20, P02-C01..15, UI-01..17, CIT-D01..17, 36 API consumer ops, 12 forms / 94 workspace FT field keys, 85 recovered authoritative backend ops, 2 explicit unrecovered A49/A72 entries, and 3 separated provisional Citizen gateway aliases) are 100% traced without invented external IDs.',
+      'Verified absent across Citizen and Admin workspaces; all workspace Citizen specifications (C01..C17, CIT-01..06, P01-01..20, P02-C01..15, UI-01..17, CIT-D01..17, 36 API consumer ops, 12 forms / 94 workspace FT field keys, 94/94 shared master ops = 85 recovered authoritative + 9 explicit unrecovered A49/A72/OW13-A01..A07 gaps, and 2 separated provisional OW13 Citizen gateway aliases) are 100% traced without invented external IDs.',
   },
 ] as const;
 
@@ -786,13 +786,13 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     preconditions: ['Application in EVIDENCE_REQUESTED (A26-A28/A70) or REOPENED_FOR_CORRECTION with matching OPEN request.'],
     mainFlow: [
       'EvidenceResponsePage / ApplicationWizardPage loads live A70 GET /cases/:applicationId/requests.',
-      'For EVIDENCE_REQUESTED: applicant uploads replacement slot file via A04->PUT->A05, enters note >=3 chars, and invokes OW_CIT_EVD_001.',
-      'For REOPENED_FOR_CORRECTION: applicant updates reopened FM02–FM07 fields in wizard and invokes OW_CIT_EVD_002.',
+      'For EVIDENCE_REQUESTED: applicant uploads replacement slot file via A04->PUT->A05, enters note >=3 chars, and invokes OW_CIT_EVD_001 (A27 POST /me/requests/:requestId/response).',
+      'For REOPENED_FOR_CORRECTION: applicant updates reopened FM02–FM07 fields in wizard and invokes OW_CIT_EVD_002 (sequential A02 PATCH /cases/:applicationId/draft -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize).',
       'Application transitions back to BD_OFFICE_INTAKE, re-locks, invalidates case/requests/reports caches, and emits notification.',
     ],
     alternateAndErrorFlows: [
       'Short response note (<3 chars), stale expectedRevision (409), or submitting evidence response when status is not EVIDENCE_REQUESTED rejects cleanly.',
-      'Remote mutations fail closed with UNAVAILABLE (503) before issuing network calls while applicant A27 / reopened-resubmit routes remain unpublished.',
+      'Admin-only A56/A57 locked-record routes remain excluded from Citizen execution (Citizen reopened flow stays on A02 -> A07 -> A08).',
     ],
     businessAndValidationRules: [
       'Only requests belonging to the target applicationId are accepted by validateCaseRequestsList.',
@@ -810,7 +810,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     acceptanceCriteria: [
       'Full sandbox evidence replacement upload + response note transitions app-ind-2026-002 back to BD_OFFICE_INTAKE.',
       'Full sandbox reopened correction resubmit transitions app-ind-2026-003 back to BD_OFFICE_INTAKE and locks form.',
-      'Remote unpublished A27 & reopened-resubmit fail closed with UNAVAILABLE (0 network calls).',
+      'Remote A27 POST /me/requests/:requestId/response and sequential A02 -> A07 -> A08 reopened resubmission issue exact reconciled HTTP requests (0 A56/A57 calls).',
     ],
     originalRequirementIds: ['C13', 'CIT-01', 'P02-C14', 'UI-10'],
     uiRoutesAndComponents: [
@@ -819,22 +819,18 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     apiDependencies: ['APP_GET_DETAIL', 'DOC_UPLOAD', 'EVIDENCE_SUBMIT_RESPONSE', 'CORRECTION_SUBMIT_REOPENED'],
     sqlAndStorageDependencies: [
-      'A70 GET /cases/:id/requests + A04/A05 storage; applicant A27 respond & reopened-correction backend endpoints pending release',
+      'A70 GET /cases/:id/requests + A04/A05 storage + A27 POST /me/requests/:requestId/response + A02/A07/A08 reopened resubmission on Supabase',
     ],
-    localImplementationEvidence: 'v44/v46 tests + new V4.8 story acceptance tests for evidence/correction lifecycle and remote fail-closed guards.',
-    hostedAcceptanceEvidence: 'Blocked: A27 applicant respond & reopened correction resubmit routes not yet published on owbd-api (P02-C14 PARTIAL).',
+    localImplementationEvidence: 'v44/v46/V5.2 tests + story acceptance tests for evidence (A27) and sequential A02->A07->A08 correction lifecycle PASS.',
+    hostedAcceptanceEvidence: 'Candidate enforces 401 auth gate on A27/A02/A07/A08; production owbd-api returns HTTP 404 (P02-C14 contract PASS).',
     productionVerificationStatus: {
       sourceImplemented: true,
       localVerified: true,
-      contractReconciled: 'PARTIAL',
+      contractReconciled: true,
       hostedVerified: 'BLOCKED',
       productionVerified: 'BLOCKED',
-      currentStage: 'OUTSTANDING',
-      outstandingBlockers: [
-        'OW_CIT_EVD_001 (A27 applicant respond) route unpublished on backend (authoritativePath null)',
-        'OW_CIT_EVD_002 (reopened correction resubmit) route unpublished on backend (authoritativePath null)',
-        'Production owbd-api returns 404',
-      ],
+      currentStage: 'CONTRACT_RECONCILED',
+      outstandingBlockers: ['Production owbd-api returns HTTP 404 NOT_FOUND'],
     },
   },
   {
@@ -1100,11 +1096,10 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Empty #claim-email is blocked inline with required validation error before submit.',
       'Wrong passport or invalid OTP fails validation (400/422).',
       'Replay attempt on an already CLAIMED code fails closed with 409 STATE_TRANSITION_DENIED.',
-      'When remote OW_CIT_CLAIM_001/002 paths remain null, live mode fails closed with UNAVAILABLE (0 fetch calls).',
     ],
     businessAndValidationRules: [
-      'A18 wire body sends strictly clientRef + requestKey (+ optional uppercase passportNumber) — never duplicate clientReference alias (CIT-D05).',
-      'A19 enforces activated INDIVIDUAL session projection with real permissions and binds claim onto existing registered Individual account identity when email already exists (preventing duplicate identity fragmentation).',
+      'A18 wire body sends strictly clientRef + requestKey (+ optional uppercase passportNumber) to POST /account/activation/recover — never duplicate clientReference alias (CIT-D05).',
+      'A19 targets POST /account/activation/claim, enforces activated INDIVIDUAL session projection with real permissions, and binds claim onto existing registered Individual account identity when email already exists.',
       'Backend-governed case-only delegation revocation transfers exclusive applicant mutation ownership to the claimed Individual owner.',
     ],
     permissionAndIsolationBoundaries: [
@@ -1117,28 +1112,27 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'A18 recovery cooldown prevents rapid enumeration retries while guiding legitimate lost-code applicants; A18 & A19 carry UUIDv4 idempotency keys.',
     ],
     acceptanceCriteria: [
-      'A18 sends exact clientRef + requestKey without clientReference alias.',
-      'Valid A19 claim promotes worker (new or pre-registered Individual account) to active INDIVIDUAL session owning claimedApplicationId.',
+      'A18 sends exact clientRef + requestKey to /account/activation/recover without clientReference alias.',
+      'Valid A19 claim to /account/activation/claim promotes worker (new or pre-registered Individual account) to active INDIVIDUAL session owning claimedApplicationId.',
       'Re-claim replay attempt rejects with 409 CONFLICT / STATE_TRANSITION_DENIED.',
     ],
     originalRequirementIds: ['C11', 'CIT-01', 'CIT-05', 'P01-06', 'P01-15', 'UI-07', 'CIT-D05'],
     uiRoutesAndComponents: ['/auth/activate', 'ActivateClaimPage.tsx, AuthLayoutFrame.tsx, citizenApi.ts'],
     apiDependencies: ['AUTH_CLAIM_RECOVER', 'AUTH_CLAIM_AND_ACTIVATE'],
     sqlAndStorageDependencies: [
-      'A18/A19 public claim & recovery endpoints on Supabase (unpublished in prod; A18 candidate contract mismatch)',
+      'A18 POST /account/activation/recover & A19 POST /account/activation/claim endpoints on Supabase (401 auth gate on candidate; 404 on prod)',
     ],
-    localImplementationEvidence: 'v45 Batch E A18 wire check + v46 Batch C/H claim + replay-block E2E + Playwright ARIA check PASS.',
-    hostedAcceptanceEvidence: 'Blocked: OW_CIT_CLAIM_001/002 unpublished on prod owbd-api (404) & candidate A18 expects legacy caseId.',
+    localImplementationEvidence: 'v45/v46/V4.9/V5.2 A18/A19 wire path, payload, replay-block & ARIA checks PASS.',
+    hostedAcceptanceEvidence: 'Blocked: candidate A18/A19 return 401 auth gate and production owbd-api returns 404.',
     productionVerificationStatus: {
       sourceImplemented: true,
       localVerified: true,
-      contractReconciled: 'PARTIAL',
+      contractReconciled: true,
       hostedVerified: 'BLOCKED',
       productionVerified: 'BLOCKED',
-      currentStage: 'OUTSTANDING',
+      currentStage: 'CONTRACT_RECONCILED',
       outstandingBlockers: [
-        'OW_CIT_CLAIM_001 & OW_CIT_CLAIM_002 routes unpublished on production owbd-api (P01-06 PARTIAL)',
-        'Candidate A18 implements legacy authenticated caseId helper instead of approved public clientRef + requestKey',
+        'Production owbd-api returns HTTP 404 NOT_FOUND for A18/A19 activation endpoints',
       ],
     },
   },
@@ -1152,8 +1146,8 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     businessValue: 'Bridges walk-in / staff-assisted intake into self-service portal tracking while blocking staff impersonation.',
     preconditions: ['Authorized office intake generated a clientRef / pre-enrollment claim record; applicant visits /auth/activate.'],
     mainFlow: [
-      'Applicant enters clientRef + passportNumber in claim-recovery panel (A18 OW_CIT_CLAIM_002).',
-      'Completes A19 OW_CIT_CLAIM_001 with passport + required email + OTP.',
+      'Applicant enters clientRef + passportNumber in claim-recovery panel (A18 OW_CIT_CLAIM_002 -> POST /account/activation/recover).',
+      'Completes A19 OW_CIT_CLAIM_001 (POST /account/activation/claim) with passport + required email + OTP.',
       'System upgrades PRE_ENROLLMENT record to ACTIVATED INDIVIDUAL account capable of C12–C16 self-service.',
     ],
     alternateAndErrorFlows: [
@@ -1170,7 +1164,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       'Guided instructions on /auth/activate, collapsible A18 recovery disclosure, EN/BN/SR validation hints.',
     ],
     cancellationRecoveryAndRetry: [
-      'Fail-closed guard surfaces clear unavailable message while backend A18/A19 routes remain unpublished remotely.',
+      'Contract-validated A18/A19 calls surface clear backend availability feedback when production owbd-api is unprovisioned.',
     ],
     acceptanceCriteria: [
       'PRE_ENROLLMENT user blocked from activated portal mutations until claim/activation succeeds.',
@@ -1180,17 +1174,17 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     uiRoutesAndComponents: ['/auth/activate , /auth/login', 'ActivateClaimPage.tsx, managedAuthClient.ts'],
     apiDependencies: ['AUTH_CLAIM_RECOVER', 'AUTH_CLAIM_AND_ACTIVATE', 'AUTH_GET_SESSION'],
     sqlAndStorageDependencies: ['PRE_ENROLLMENT -> ACTIVATED transition in A78 projection + A18/A19 backend endpoints'],
-    localImplementationEvidence: 'CIT-D02 PRE_ENROLLMENT vs activated tests + v46 Batch H claim activation E2E PASS.',
-    hostedAcceptanceEvidence: 'Blocked: A18/A19 backend endpoints unpublished & 0 provisioned PRE_ENROLLMENT test records.',
+    localImplementationEvidence: 'CIT-D02 PRE_ENROLLMENT vs activated tests + v46/V5.2 A18/A19 contract tests PASS.',
+    hostedAcceptanceEvidence: 'Blocked: production owbd-api returns 404 & 0 provisioned PRE_ENROLLMENT test records.',
     productionVerificationStatus: {
       sourceImplemented: true,
       localVerified: true,
-      contractReconciled: 'PARTIAL',
+      contractReconciled: true,
       hostedVerified: 'BLOCKED',
       productionVerified: 'BLOCKED',
-      currentStage: 'OUTSTANDING',
+      currentStage: 'CONTRACT_RECONCILED',
       outstandingBlockers: [
-        'OW_CIT_CLAIM_001 & OW_CIT_CLAIM_002 backend publication required',
+        'Production owbd-api returns HTTP 404 NOT_FOUND',
         'A78 PRE_ENROLLMENT test fixture requires live backend',
       ],
     },
@@ -1240,16 +1234,16 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     apiDependencies: ['APP_GET_DETAIL', 'EVIDENCE_SUBMIT_RESPONSE', 'CORRECTION_SUBMIT_REOPENED'],
     sqlAndStorageDependencies: ['Shared FINAL R3 case state machine & A70 case_requests view on Supabase'],
-    localImplementationEvidence: 'v44 A70 validation + v46 Batch F wizard/detail cache invalidation & V4.8 mirror tests PASS.',
-    hostedAcceptanceEvidence: 'Blocked: production owbd-api 404 & applicant A27/correction routes unpublished.',
+    localImplementationEvidence: 'v44 A70 validation + v46 Batch F wizard/detail cache invalidation + V5.2 A27 & A02->A07->A08 sync tests PASS.',
+    hostedAcceptanceEvidence: 'Blocked: production owbd-api returns HTTP 404 (contract P02-C14 PASS).',
     productionVerificationStatus: {
       sourceImplemented: true,
       localVerified: true,
-      contractReconciled: 'PARTIAL',
+      contractReconciled: true,
       hostedVerified: 'BLOCKED',
       productionVerified: 'BLOCKED',
-      currentStage: 'OUTSTANDING',
-      outstandingBlockers: ['Production owbd-api returns 404', 'OW_CIT_EVD_001/002 backend routes unpublished'],
+      currentStage: 'CONTRACT_RECONCILED',
+      outstandingBlockers: ['Production owbd-api returns 404'],
     },
   },
   {
