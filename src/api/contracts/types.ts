@@ -92,6 +92,8 @@ export interface SessionAccessProjection {
   readonly representativeTitle?: string;
   readonly clientReference?: string;
   readonly companyAccess?: readonly CompanyAccessRecord[];
+  /** Authoritative A85 preference attached to the managed session projection. */
+  readonly preferredLanguage?: LanguageCode;
 }
 
 export interface AuthSession {
