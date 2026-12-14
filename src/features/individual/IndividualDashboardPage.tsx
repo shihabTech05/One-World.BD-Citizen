@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert, Box, Button, Grid, Stack, Typography } from '@mui/material';
 import { AddCircleOutlined as AddCircleOutlineIcon } from '@mui/icons-material';
 import { ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
@@ -43,7 +43,8 @@ export function IndividualDashboardPage() {
   const summary = summaryQuery.data;
   const applications = appsQuery.data ?? [];
 
-  const columns: DataTableColumn<CitizenApplication>[] = [
+  const columns = useMemo<DataTableColumn<CitizenApplication>[]>(
+    () => [
     {
       id: 'code',
       label: dict.common.applicationId,
@@ -149,7 +150,9 @@ export function IndividualDashboardPage() {
         );
       },
     },
-  ];
+    ],
+    [dict, language, navigate]
+  );
 
   return (
     <Box>

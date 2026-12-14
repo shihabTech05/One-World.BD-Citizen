@@ -3,10 +3,7 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
   Divider,
-  FormControlLabel,
-  FormHelperText,
   Grid,
   Stack,
   Typography,
@@ -17,8 +14,9 @@ import type {
   FM07DeclarationInfo,
   ReferenceDataset,
 } from '../../../api/contracts/types';
-import { useLocalization } from '../../../localization/i18n';
+import { CitizenCheckboxField } from '../../../design-system/components/FormControls';
 import { StatusChip } from '../../../design-system/components/StatusChip';
+import { useLocalization } from '../../../localization/i18n';
 import { formatCurrencyEur } from '../../../utilities/format';
 import { selectLocalizedText } from '../../../utilities/localizeRecord';
 
@@ -167,6 +165,19 @@ export function FM07ReviewSubmitStep({
               .filter(Boolean)
               .join(', ')}
           />
+          {!formData.fm04.fm04_same_as_present && (
+            <ReviewRow
+              label={dict.wizard.fm04.permanentHeading}
+              value={[
+                formData.fm04.fm04_permanent_address_line,
+                getDis(formData.fm04.fm04_permanent_district),
+                getDiv(formData.fm04.fm04_permanent_division),
+                formData.fm04.fm04_permanent_postal_code,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            />
+          )}
           <ReviewRow
             label={dict.wizard.fm04.emergencyName}
             value={`${formData.fm04.fm04_emergency_contact_name} (${formData.fm04.fm04_emergency_contact_phone})`}
@@ -242,76 +253,50 @@ export function FM07ReviewSubmitStep({
         <Typography variant="subtitle1" sx={{ mb: 1.5 }}>
           {dict.wizard.fm07.declarationHeading}
         </Typography>
-        <Stack spacing={1}>
-          <Box>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  id="fm07_accuracy_confirmed"
-                  checked={formData.fm07.fm07_accuracy_confirmed}
-                  disabled={disabled}
-                  onChange={(e) =>
-                    onChangeDeclaration({
-                      ...formData.fm07,
-                      fm07_accuracy_confirmed: e.target.checked,
-                    })
-                  }
-                />
-              }
-              label={<Typography variant="body2">{dict.wizard.fm07.accuracyConfirm}</Typography>}
-            />
-            {errors.fm07_accuracy_confirmed && (
-              <FormHelperText error sx={{ ml: 4 }}>
-                {t(errors.fm07_accuracy_confirmed)}
-              </FormHelperText>
-            )}
-          </Box>
-          <Box>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  id="fm07_terms_accepted"
-                  checked={formData.fm07.fm07_terms_accepted}
-                  disabled={disabled}
-                  onChange={(e) =>
-                    onChangeDeclaration({
-                      ...formData.fm07,
-                      fm07_terms_accepted: e.target.checked,
-                    })
-                  }
-                />
-              }
-              label={<Typography variant="body2">{dict.wizard.fm07.termsAccept}</Typography>}
-            />
-            {errors.fm07_terms_accepted && (
-              <FormHelperText error sx={{ ml: 4 }}>
-                {t(errors.fm07_terms_accepted)}
-              </FormHelperText>
-            )}
-          </Box>
-          <Box>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  id="fm07_privacy_acknowledged"
-                  checked={formData.fm07.fm07_privacy_acknowledged}
-                  disabled={disabled}
-                  onChange={(e) =>
-                    onChangeDeclaration({
-                      ...formData.fm07,
-                      fm07_privacy_acknowledged: e.target.checked,
-                    })
-                  }
-                />
-              }
-              label={<Typography variant="body2">{dict.wizard.fm07.privacyAck}</Typography>}
-            />
-            {errors.fm07_privacy_acknowledged && (
-              <FormHelperText error sx={{ ml: 4 }}>
-                {t(errors.fm07_privacy_acknowledged)}
-              </FormHelperText>
-            )}
-          </Box>
+        <Stack spacing={1.25}>
+          <CitizenCheckboxField
+            id="fm07_accuracy_confirmed"
+            checked={formData.fm07.fm07_accuracy_confirmed}
+            disabled={disabled}
+            label={<Typography variant="body2">{dict.wizard.fm07.accuracyConfirm}</Typography>}
+            errorText={
+              errors.fm07_accuracy_confirmed ? t(errors.fm07_accuracy_confirmed) : undefined
+            }
+            onCheckedChange={(checked) =>
+              onChangeDeclaration({
+                ...formData.fm07,
+                fm07_accuracy_confirmed: checked,
+              })
+            }
+          />
+          <CitizenCheckboxField
+            id="fm07_terms_accepted"
+            checked={formData.fm07.fm07_terms_accepted}
+            disabled={disabled}
+            label={<Typography variant="body2">{dict.wizard.fm07.termsAccept}</Typography>}
+            errorText={errors.fm07_terms_accepted ? t(errors.fm07_terms_accepted) : undefined}
+            onCheckedChange={(checked) =>
+              onChangeDeclaration({
+                ...formData.fm07,
+                fm07_terms_accepted: checked,
+              })
+            }
+          />
+          <CitizenCheckboxField
+            id="fm07_privacy_acknowledged"
+            checked={formData.fm07.fm07_privacy_acknowledged}
+            disabled={disabled}
+            label={<Typography variant="body2">{dict.wizard.fm07.privacyAck}</Typography>}
+            errorText={
+              errors.fm07_privacy_acknowledged ? t(errors.fm07_privacy_acknowledged) : undefined
+            }
+            onCheckedChange={(checked) =>
+              onChangeDeclaration({
+                ...formData.fm07,
+                fm07_privacy_acknowledged: checked,
+              })
+            }
+          />
         </Stack>
       </Box>
     </Stack>

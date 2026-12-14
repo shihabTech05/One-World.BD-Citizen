@@ -10,7 +10,6 @@ import {
   Divider,
   Link as MuiLink,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
@@ -24,6 +23,10 @@ import { appConfig } from '../../app/configuration/env';
 import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import {
+  CitizenNumericField,
+  CitizenTextField,
+} from '../../design-system/components/FormControls';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
@@ -242,55 +245,58 @@ export function ActivateClaimPage() {
 
           <Box component="form" onSubmit={handleSubmit} noValidate>
             <Stack spacing={2.25}>
-              <TextField
+              <CitizenTextField
                 id="claim-code"
                 label={dict.auth.claimCodeLabel}
                 placeholder="CLM-YYYY-XXXX"
                 required
+                uppercase
                 value={claimCode}
-                error={Boolean(fieldErrors.claimCode)}
-                helperText={fieldErrors.claimCode}
-                onChange={(e) => {
-                  setClaimCode(e.target.value.toUpperCase());
+                errorText={fieldErrors.claimCode}
+                onValueChange={(val) => {
+                  setClaimCode(val);
+                  setFieldErrors((prev) => ({ ...prev, claimCode: '' }));
                   claimIdempotencyRef.current = null;
                 }}
               />
-              <TextField
+              <CitizenTextField
                 id="claim-passport"
                 label={dict.auth.passportLabel}
                 placeholder="A00000000"
                 required
+                uppercase
                 value={passportNumber}
-                error={Boolean(fieldErrors.passportNumber)}
-                helperText={fieldErrors.passportNumber}
-                onChange={(e) => {
-                  setPassportNumber(e.target.value.toUpperCase());
+                errorText={fieldErrors.passportNumber}
+                onValueChange={(val) => {
+                  setPassportNumber(val);
+                  setFieldErrors((prev) => ({ ...prev, passportNumber: '' }));
                   claimIdempotencyRef.current = null;
                 }}
               />
-              <TextField
+              <CitizenTextField
                 id="claim-email"
                 label={dict.auth.emailLabel}
                 type="email"
                 placeholder="name@example.com"
                 value={email}
-                error={Boolean(fieldErrors.email)}
-                helperText={fieldErrors.email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
+                errorText={fieldErrors.email}
+                onValueChange={(val) => {
+                  setEmail(val);
+                  setFieldErrors((prev) => ({ ...prev, email: '' }));
                   claimIdempotencyRef.current = null;
                 }}
               />
-              <TextField
+              <CitizenNumericField
                 id="claim-otp"
                 label={dict.auth.otpLabel}
                 required
+                digitsOnly
+                maxLength={6}
                 value={otpCode}
-                error={Boolean(fieldErrors.otpCode)}
-                helperText={fieldErrors.otpCode}
-                slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
-                onChange={(e) => {
-                  setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                errorText={fieldErrors.otpCode}
+                onValueChange={(val) => {
+                  setOtpCode(val);
+                  setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
                   claimIdempotencyRef.current = null;
                 }}
               />
@@ -351,26 +357,28 @@ export function ActivateClaimPage() {
                 )}
 
                 <Stack spacing={1.75}>
-                  <TextField
+                  <CitizenTextField
                     id="claim-recovery-ref"
                     label={dict.auth.claimRecoveryRefLabel}
                     placeholder="CLM-YYYY-XXXX"
                     size="small"
                     required
+                    uppercase
                     value={recoveryClientRef}
-                    onChange={(e) => {
-                      setRecoveryClientRef(e.target.value.toUpperCase());
+                    onValueChange={(val) => {
+                      setRecoveryClientRef(val);
                       claimRecoveryIdempotencyRef.current = null;
                     }}
                   />
-                  <TextField
+                  <CitizenTextField
                     id="claim-recovery-passport"
                     label={`${dict.auth.passportLabel} (${dict.common.optional})`}
                     placeholder="A00000000"
                     size="small"
+                    uppercase
                     value={recoveryPassport}
-                    onChange={(e) => {
-                      setRecoveryPassport(e.target.value.toUpperCase());
+                    onValueChange={(val) => {
+                      setRecoveryPassport(val);
                       claimRecoveryIdempotencyRef.current = null;
                     }}
                   />

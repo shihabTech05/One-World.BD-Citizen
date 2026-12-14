@@ -8,7 +8,6 @@ import {
   Container,
   Link as MuiLink,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
@@ -22,6 +21,11 @@ import { appConfig } from '../../app/configuration/env';
 import { isValidLoginIdentifier } from '../../app/configuration/sessionRules';
 import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { SuccessState } from '../../design-system/components/FeedbackStates';
+import {
+  CitizenNumericField,
+  CitizenPasswordField,
+  CitizenTextField,
+} from '../../design-system/components/FormControls';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 
@@ -285,50 +289,53 @@ export function RecoveryPage() {
                 {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 
                 {!identifier && (
-                  <TextField
+                  <CitizenTextField
                     id="recovery-confirm-identifier"
                     label={dict.auth.loginIdentifierLabel}
                     required
                     value={identifier}
-                    onChange={(e) => {
-                      setIdentifier(e.target.value);
+                    onValueChange={(val) => {
+                      setIdentifier(val);
                       confirmIdempotencyRef.current = null;
                     }}
                   />
                 )}
 
-                <TextField
+                <CitizenNumericField
                   id="recovery-code"
                   label={dict.auth.recoveryCodeLabel}
                   required
+                  digitsOnly
+                  maxLength={6}
                   value={recoveryCode}
-                  slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
-                  onChange={(e) => {
-                    setRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  onValueChange={(val) => {
+                    setRecoveryCode(val);
                     confirmIdempotencyRef.current = null;
                   }}
                 />
-                <TextField
+                <CitizenPasswordField
                   id="recovery-new-password"
                   label={dict.auth.newPasswordLabel}
-                  type="password"
                   autoComplete="new-password"
                   required
                   value={newPassword}
-                  onChange={(e) => {
-                    setNewPassword(e.target.value);
+                  showPasswordLabel={dict.auth.showPassword}
+                  hidePasswordLabel={dict.auth.hidePassword}
+                  onValueChange={(val) => {
+                    setNewPassword(val);
                     confirmIdempotencyRef.current = null;
                   }}
                 />
-                <TextField
+                <CitizenPasswordField
                   id="recovery-confirm-password"
                   label={dict.auth.confirmPasswordLabel}
-                  type="password"
                   autoComplete="new-password"
                   required
                   value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
+                  showPasswordLabel={dict.auth.showPassword}
+                  hidePasswordLabel={dict.auth.hidePassword}
+                  onValueChange={(val) => {
+                    setConfirmPassword(val);
                     confirmIdempotencyRef.current = null;
                   }}
                 />
@@ -371,7 +378,7 @@ export function RecoveryPage() {
             <Box component="form" onSubmit={handleRequestSubmit} noValidate>
               <Stack spacing={2.25}>
                 {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
-                <TextField
+                <CitizenTextField
                   id="recovery-email"
                   label={dict.auth.loginIdentifierLabel}
                   helperText={dict.auth.loginIdentifierHelper}
@@ -379,7 +386,7 @@ export function RecoveryPage() {
                   autoComplete="username"
                   required
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  onValueChange={setIdentifier}
                 />
                 <Button
                   type="submit"

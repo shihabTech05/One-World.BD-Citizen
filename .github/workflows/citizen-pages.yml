@@ -51,10 +51,13 @@ jobs:
           path: |
             ${{ runner.temp }}/citizen-pre-release.bundle
             ${{ runner.temp }}/citizen-pre-release.bundle.sha256
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun x tsx --test src/tests/*.test.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - name: Resolve release channel
         id: channel
         run: |
@@ -73,7 +76,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
         run: |
-          bun run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
+          npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
       - name: Build bundle
         env:
           VITE_PUBLIC_BASE: /One-World.BD-Citizen/
@@ -83,7 +86,7 @@ jobs:
           VITE_ENABLE_DEV_SANDBOX: 'false'
           VITE_RELEASE_CHANNEL: ${{ steps.channel.outputs.release_channel }}
           OWBD_RELEASE_GATE_ACCEPTED: ${{ steps.channel.outputs.release_channel == 'certified-production' && 'true' || 'false' }}
-        run: bun run build
+        run: npm run build
       - name: Verify compiled entry and SPA fallback
         run: |
           test -f dist/index.html
@@ -119,7 +122,7 @@ jobs:
           grep -q '"version": "R3.2.2"' dist/release.json
           grep -q '"revision": "B01-V1.5"' dist/release.json
           grep -q '"releaseChannel": "${{ steps.channel.outputs.release_channel }}"' dist/release.json
-          bun run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
+          npm run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -147,15 +150,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
       - name: Enforce certified B01 hosted release gate prior to deployment
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
-        run: bun run verify:release-gate -- --channel=certified-production
+        run: npm run verify:release-gate -- --channel=certified-production
       - name: Deploy certified production artifact
         id: deployment
         uses: actions/deploy-pages@v4

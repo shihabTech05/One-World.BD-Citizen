@@ -54,8 +54,9 @@ export function ApplicationDetailPage() {
   });
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets'],
-    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal),
+    queryKey: ['reference-datasets', language, user?.userId],
+    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
+    enabled: Boolean(accessToken),
   });
 
   const dashboardHome =

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert, Box, Button, Grid, Stack, Typography } from '@mui/material';
 import { GroupsOutlined as GroupsOutlinedIcon } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -43,7 +43,8 @@ export function CompanyDashboardPage() {
   const summary = summaryQuery.data;
   const applications = appsQuery.data ?? [];
 
-  const columns: DataTableColumn<CitizenApplication>[] = [
+  const columns = useMemo<DataTableColumn<CitizenApplication>[]>(
+    () => [
     {
       id: 'code',
       label: dict.common.applicationId,
@@ -149,7 +150,9 @@ export function CompanyDashboardPage() {
         </Stack>
       ),
     },
-  ];
+    ],
+    [dict, language, navigate]
+  );
 
   return (
     <Box>

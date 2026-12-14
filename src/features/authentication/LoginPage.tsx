@@ -9,7 +9,6 @@ import {
   Divider,
   Link as MuiLink,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
@@ -26,6 +25,10 @@ import {
 } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import {
+  CitizenPasswordField,
+  CitizenTextField,
+} from '../../design-system/components/FormControls';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { isValidEmail } from '../../utilities/validation';
@@ -187,31 +190,31 @@ export function LoginPage() {
 
           <Box component="form" onSubmit={handleSubmit} noValidate>
             <Stack spacing={2.25}>
-              <TextField
+              <CitizenTextField
                 id="login-email"
                 label={dict.auth.loginIdentifierLabel}
-                helperText={fieldErrors.identifier || fieldErrors.email || dict.auth.loginIdentifierHelper}
-                error={Boolean(fieldErrors.identifier || fieldErrors.email)}
+                helperText={dict.auth.loginIdentifierHelper}
+                errorText={fieldErrors.identifier || fieldErrors.email}
                 type="text"
                 autoComplete="username"
                 required
                 value={identifier}
-                onChange={(e) => {
-                  setIdentifier(e.target.value);
+                onValueChange={(nextVal) => {
+                  setIdentifier(nextVal);
                   setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
                 }}
               />
-              <TextField
+              <CitizenPasswordField
                 id="login-password"
                 label={dict.auth.passwordLabel}
-                type="password"
                 autoComplete="current-password"
                 required
                 value={password}
-                error={Boolean(fieldErrors.password)}
-                helperText={fieldErrors.password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
+                errorText={fieldErrors.password}
+                showPasswordLabel={dict.auth.showPassword}
+                hidePasswordLabel={dict.auth.hidePassword}
+                onValueChange={(nextVal) => {
+                  setPassword(nextVal);
                   setFieldErrors((prev) => ({ ...prev, password: '' }));
                 }}
               />

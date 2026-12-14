@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -7,9 +7,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  MenuItem,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { PersonAddAlt1Outlined as PersonAddAlt1OutlinedIcon } from '@mui/icons-material';
@@ -21,6 +19,13 @@ import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
+import {
+  CitizenNumericField,
+  CitizenPhoneField,
+  CitizenSelectField,
+  CitizenTextField,
+  type SelectOption,
+} from '../../design-system/components/FormControls';
 import { StatusChip } from '../../design-system/components/StatusChip';
 import {
   formatUserFacingApiError,
@@ -40,6 +45,7 @@ export function CompanyRosterPage() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [fullNameEn, setFullNameEn] = useState('');
   const [fullNameBn, setFullNameBn] = useState('');
   const [passportNumber, setPassportNumber] = useState('');
@@ -48,6 +54,28 @@ export function CompanyRosterPage() {
   const [email, setEmail] = useState('');
   const [tradeCategory, setTradeCategory] = useState('');
 
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const resetDialogState = () => {
+    setAddOpen(false);
+    setFullNameEn('');
+    setFullNameBn('');
+    setPassportNumber('');
+    setNidNumber('');
+    setPhone('');
+    setEmail('');
+    setTradeCategory('');
+    setFormError(null);
+    setFieldErrors({});
+  };
+
   const rosterQuery = useQuery({
     queryKey: ['company-roster', user?.companyId],
     queryFn: ({ signal }) => citizenApi.listCompanyRoster(accessToken, signal),
@@ -55,8 +83,9 @@ export function CompanyRosterPage() {
   });
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets'],
-    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal),
+    queryKey: ['reference-datasets', language, user?.userId],
+    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
+    enabled: Boolean(accessToken),
   });
 
   const addMutation = useMutation({
@@ -69,15 +98,7 @@ export function CompanyRosterPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['company-roster'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      setAddOpen(false);
-      setFullNameEn('');
-      setFullNameBn('');
-      setPassportNumber('');
-      setNidNumber('');
-      setPhone('');
-      setEmail('');
-      setTradeCategory('');
-      setFormError(null);
+      resetDialogState();
     },
     onError: (err) => {
       reportClientDiagnostic('CompanyRosterPage.addCitizen', err);
@@ -88,109 +109,128 @@ export function CompanyRosterPage() {
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (fullNameEn.trim().length < 3 || !tradeCategory) {
-      setFormError(dict.validation.required);
-      return;
+    const nextErrors: Record<string, string> = {};
+    if (fullNameEn.trim().length < 3) {
+      nextErrors.fullNameEn = dict.validation.requiredMin3;
     }
     if (!isValidPassport(passportNumber)) {
-      setFormError(dict.validation.passportFormat);
-      return;
+      nextErrors.passportNumber = dict.validation.passportFormat;
     }
     if (!isValidNid(nidNumber)) {
-      setFormError(dict.validation.nidFormat);
-      return;
+      nextErrors.nidNumber = dict.validation.nidFormat;
     }
     if (!isValidBdPhone(phone)) {
-      setFormError(dict.validation.phoneFormat);
-      return;
+      nextErrors.phone = dict.validation.phoneFormat;
     }
     if (!isValidEmail(email)) {
-      setFormError(dict.validation.emailFormat);
+      nextErrors.email = dict.validation.emailFormat;
+    }
+    if (!tradeCategory) {
+      nextErrors.tradeCategory = dict.validation.required;
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
       return;
     }
     addMutation.mutate();
   };
 
-  const trades = refQuery.data?.trades ?? [];
-  const getTradeLabel = (code: string) => {
-    const found = trades.find((item) => item.code === code);
-    if (!found) return code;
-    return selectLocalizedText(language, {
-      en: found.labelEn,
-      bn: found.labelBn,
-      sr: found.labelSr,
-    });
-  };
+  const trades = useMemo(() => refQuery.data?.trades ?? [], [refQuery.data?.trades]);
 
-  const columns: DataTableColumn<CompanyRosterCitizen>[] = [
-    {
-      id: 'name',
-      label: dict.common.applicant,
-      render: (row) => (
-        <Box>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
+  const tradeOptions = useMemo<SelectOption[]>(
+    () =>
+      trades.map((tr) => ({
+        value: tr.code,
+        label: selectLocalizedText(language, {
+          en: tr.labelEn,
+          bn: tr.labelBn,
+          sr: tr.labelSr,
+        }),
+      })),
+    [trades, language]
+  );
+
+  const columns = useMemo<DataTableColumn<CompanyRosterCitizen>[]>(() => {
+    const getTradeLabel = (code: string) => {
+      const found = trades.find((item) => item.code === code);
+      if (!found) return code;
+      return selectLocalizedText(language, {
+        en: found.labelEn,
+        bn: found.labelBn,
+        sr: found.labelSr,
+      });
+    };
+
+    return [
+      {
+        id: 'name',
+        label: dict.common.applicant,
+        render: (row) => (
+          <Box>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {row.email}
+            </Typography>
+          </Box>
+        ),
+      },
+      {
+        id: 'passport',
+        label: dict.wizard.fm03.passportNumber,
+        render: (row) => (
+          <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
+            {row.passportNumber}
           </Typography>
-          <Typography variant="caption" color="text.secondary">
-            {row.email}
+        ),
+      },
+      {
+        id: 'trade',
+        label: dict.company.tradeCol,
+        render: (row) => <Typography variant="body2">{getTradeLabel(row.tradeCategory)}</Typography>,
+      },
+      {
+        id: 'claimCode',
+        label: dict.company.claimCodeCol,
+        render: (row) => (
+          <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
+            {row.claimCode ?? '—'}
           </Typography>
-        </Box>
-      ),
-    },
-    {
-      id: 'passport',
-      label: dict.wizard.fm03.passportNumber,
-      render: (row) => (
-        <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
-          {row.passportNumber}
-        </Typography>
-      ),
-    },
-    {
-      id: 'trade',
-      label: dict.company.tradeCol,
-      render: (row) => <Typography variant="body2">{getTradeLabel(row.tradeCategory)}</Typography>,
-    },
-    {
-      id: 'claimCode',
-      label: dict.company.claimCodeCol,
-      render: (row) => (
-        <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
-          {row.claimCode ?? '—'}
-        </Typography>
-      ),
-    },
-    {
-      id: 'claimStatus',
-      label: dict.company.claimStatusCol,
-      render: (row) => <StatusChip status={row.claimStatus} />,
-    },
-    {
-      id: 'apps',
-      label: dict.company.appsCol,
-      align: 'right',
-      render: (row) => (
-        <Typography variant="body2" className="tabular-nums">
-          {toLocaleDigits(row.activeApplicationCount, language)}
-        </Typography>
-      ),
-    },
-    {
-      id: 'actions',
-      label: dict.common.actions,
-      align: 'right',
-      render: (row) => (
-        <Button
-          size="small"
-          variant="contained"
-          startIcon={<AddCircleOutlineIcon />}
-          onClick={() => navigate(`/portal/applications/new?citizenId=${encodeURIComponent(row.citizenId)}`)}
-        >
-          {dict.company.startAppForCitizen}
-        </Button>
-      ),
-    },
-  ];
+        ),
+      },
+      {
+        id: 'claimStatus',
+        label: dict.company.claimStatusCol,
+        render: (row) => <StatusChip status={row.claimStatus} />,
+      },
+      {
+        id: 'apps',
+        label: dict.company.appsCol,
+        align: 'right',
+        render: (row) => (
+          <Typography variant="body2" className="tabular-nums">
+            {toLocaleDigits(row.activeApplicationCount, language)}
+          </Typography>
+        ),
+      },
+      {
+        id: 'actions',
+        label: dict.common.actions,
+        align: 'right',
+        render: (row) => (
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<AddCircleOutlineIcon />}
+            onClick={() => navigate(`/portal/applications/new?citizenId=${encodeURIComponent(row.citizenId)}`)}
+          >
+            {dict.company.startAppForCitizen}
+          </Button>
+        ),
+      },
+    ];
+  }, [dict, language, navigate, trades]);
 
   return (
     <Box>
@@ -264,70 +304,93 @@ export function CompanyRosterPage() {
         />
       )}
 
-      <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={addOpen} onClose={resetDialogState} maxWidth="sm" fullWidth>
         <DialogTitle>{dict.company.addCitizenDialogTitle}</DialogTitle>
         <Box component="form" onSubmit={handleAddSubmit} noValidate>
           <DialogContent dividers>
             <Stack spacing={2}>
               {formError && <Alert severity="error">{formError}</Alert>}
-              <TextField
+              <CitizenTextField
+                id="roster-full-name-en"
                 label={dict.auth.fullNameEnLabel}
                 required
                 value={fullNameEn}
-                onChange={(e) => setFullNameEn(e.target.value)}
+                errorText={fieldErrors.fullNameEn}
+                onValueChange={(val) => {
+                  setFullNameEn(val);
+                  clearFieldError('fullNameEn');
+                }}
               />
-              <TextField
+              <CitizenTextField
+                id="roster-full-name-bn"
                 label={dict.auth.fullNameBnLabel}
                 value={fullNameBn}
-                onChange={(e) => setFullNameBn(e.target.value)}
+                onValueChange={setFullNameBn}
               />
-              <TextField
+              <CitizenTextField
+                id="roster-passport"
                 label={dict.wizard.fm03.passportNumber}
                 required
+                uppercase
                 value={passportNumber}
-                onChange={(e) => setPassportNumber(e.target.value.toUpperCase())}
+                errorText={fieldErrors.passportNumber}
+                onValueChange={(val) => {
+                  setPassportNumber(val);
+                  clearFieldError('passportNumber');
+                }}
               />
-              <TextField
+              <CitizenNumericField
+                id="roster-nid"
                 label={dict.wizard.fm02.nidNumber}
                 required
+                digitsOnly
+                maxLength={17}
                 value={nidNumber}
-                onChange={(e) => setNidNumber(e.target.value.replace(/\D/g, ''))}
+                errorText={fieldErrors.nidNumber}
+                onValueChange={(val) => {
+                  setNidNumber(val);
+                  clearFieldError('nidNumber');
+                }}
               />
-              <TextField
+              <CitizenPhoneField
+                id="roster-phone"
                 label={dict.auth.phoneLabel}
-                placeholder="+8801712345678"
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                errorText={fieldErrors.phone}
+                onValueChange={(val) => {
+                  setPhone(val);
+                  clearFieldError('phone');
+                }}
               />
-              <TextField
+              <CitizenTextField
+                id="roster-email"
                 label={dict.auth.emailLabel}
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                errorText={fieldErrors.email}
+                onValueChange={(val) => {
+                  setEmail(val);
+                  clearFieldError('email');
+                }}
               />
-              <TextField
-                select
+              <CitizenSelectField
+                id="roster-trade"
                 label={dict.company.tradeCol}
                 required
                 value={tradeCategory}
-                onChange={(e) => setTradeCategory(e.target.value)}
-              >
-                {trades.map((tr) => (
-                  <MenuItem key={tr.code} value={tr.code}>
-                    {selectLocalizedText(language, {
-                      en: tr.labelEn,
-                      bn: tr.labelBn,
-                      sr: tr.labelSr,
-                    })}
-                  </MenuItem>
-                ))}
-              </TextField>
+                options={tradeOptions}
+                errorText={fieldErrors.tradeCategory}
+                onValueChange={(val) => {
+                  setTradeCategory(val);
+                  clearFieldError('tradeCategory');
+                }}
+              />
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, py: 2 }}>
-            <Button variant="outlined" onClick={() => setAddOpen(false)}>
+            <Button variant="outlined" onClick={resetDialogState}>
               {dict.common.cancel}
             </Button>
             <Button type="submit" variant="contained" disabled={addMutation.isPending}>

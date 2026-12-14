@@ -1,8 +1,14 @@
 import React, { useMemo } from 'react';
-import { Grid, MenuItem, TextField } from '@mui/material';
+import { Grid } from '@mui/material';
 import type { ReferenceDataset } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { selectLocalizedText } from '../../utilities/localizeRecord';
+import {
+  CitizenNumericField,
+  CitizenSelectField,
+  CitizenTextField,
+  type SelectOption,
+} from './FormControls';
 
 export interface AddressValue {
   division: string;
@@ -29,9 +35,32 @@ export function AddressSelector({
 }) {
   const { language, dict, t } = useLocalization();
 
-  const availableDistricts = useMemo(
-    () => dataset.districts.filter((d) => d.divisionCode === value.division),
-    [dataset.districts, value.division]
+  const divisionOptions = useMemo<readonly SelectOption[]>(
+    () =>
+      dataset.divisions.map((div) => ({
+        value: div.code,
+        label: selectLocalizedText(language, {
+          en: div.nameEn,
+          bn: div.nameBn,
+          sr: div.nameSr,
+        }),
+      })),
+    [dataset.divisions, language]
+  );
+
+  const districtOptions = useMemo<readonly SelectOption[]>(
+    () =>
+      dataset.districts
+        .filter((d) => d.divisionCode === value.division)
+        .map((dis) => ({
+          value: dis.code,
+          label: selectLocalizedText(language, {
+            en: dis.nameEn,
+            bn: dis.nameBn,
+            sr: dis.nameSr,
+          }),
+        })),
+    [dataset.districts, value.division, language]
   );
 
   const divErr = errors[`${prefix}_division`];
@@ -42,98 +71,75 @@ export function AddressSelector({
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, sm: 6 }}>
-        <TextField
-          select
+        <CitizenSelectField
           id={`${prefix}_division`}
           label={dict.wizard.fm04.division}
           value={value.division}
+          options={divisionOptions}
           disabled={disabled}
           required
-          error={Boolean(divErr)}
-          helperText={divErr ? t(divErr) : undefined}
-          onChange={(e) =>
+          errorText={divErr ? t(divErr) : undefined}
+          onValueChange={(nextDiv) =>
             onChange({
               ...value,
-              division: e.target.value,
+              division: nextDiv,
               district: '',
               upazila: '',
             })
           }
-        >
-          {dataset.divisions.map((div) => (
-            <MenuItem key={div.code} value={div.code}>
-              {selectLocalizedText(language, {
-                en: div.nameEn,
-                bn: div.nameBn,
-                sr: div.nameSr,
-              })}
-            </MenuItem>
-          ))}
-        </TextField>
+        />
       </Grid>
 
       <Grid size={{ xs: 12, sm: 6 }}>
-        <TextField
-          select
+        <CitizenSelectField
           id={`${prefix}_district`}
           label={dict.wizard.fm04.district}
           value={value.district}
+          options={districtOptions}
           disabled={disabled || !value.division}
           required
-          error={Boolean(disErr)}
-          helperText={disErr ? t(disErr) : undefined}
-          onChange={(e) =>
+          errorText={disErr ? t(disErr) : undefined}
+          onValueChange={(nextDis) =>
             onChange({
               ...value,
-              district: e.target.value,
+              district: nextDis,
               upazila: '',
             })
           }
-        >
-          {availableDistricts.map((dis) => (
-            <MenuItem key={dis.code} value={dis.code}>
-              {selectLocalizedText(language, {
-                en: dis.nameEn,
-                bn: dis.nameBn,
-                sr: dis.nameSr,
-              })}
-            </MenuItem>
-          ))}
-        </TextField>
+        />
       </Grid>
 
       <Grid size={{ xs: 12, sm: 8 }}>
-        <TextField
+        <CitizenTextField
           id={`${prefix}_address_line`}
           label={dict.wizard.fm04.addressLine}
           value={value.addressLine}
           disabled={disabled}
           required
-          error={Boolean(lineErr)}
-          helperText={lineErr ? t(lineErr) : undefined}
-          onChange={(e) =>
+          errorText={lineErr ? t(lineErr) : undefined}
+          onValueChange={(nextLine) =>
             onChange({
               ...value,
-              addressLine: e.target.value,
+              addressLine: nextLine,
             })
           }
         />
       </Grid>
 
       <Grid size={{ xs: 12, sm: 4 }}>
-        <TextField
+        <CitizenNumericField
           id={`${prefix}_postal_code`}
           label={dict.wizard.fm04.postalCode}
           value={value.postalCode}
           disabled={disabled}
           required
-          error={Boolean(postErr)}
-          helperText={postErr ? t(postErr) : undefined}
-          slotProps={{ htmlInput: { maxLength: 4, inputMode: 'numeric' } }}
-          onChange={(e) =>
+          digitsOnly
+          maxLength={4}
+          errorText={postErr ? t(postErr) : undefined}
+          onValueChange={(nextPostal) =>
             onChange({
               ...value,
-              postalCode: e.target.value.replace(/\D/g, '').slice(0, 4),
+              postalCode: nextPostal,
             })
           }
         />

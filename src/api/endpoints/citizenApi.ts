@@ -51,6 +51,7 @@ import type {
   CompanyRosterCitizen,
   DashboardSummary,
   DocumentSlotCode,
+  DocumentUploadPayload,
   LanguageCode,
   NotificationItem,
   PaymentOrder,
@@ -805,7 +806,7 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     slotCode: DocumentSlotCode,
-    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number },
+    fileMeta: DocumentUploadPayload,
     expectedRevision: number,
     idempotencyKey: string
   ): Promise<CitizenApplication> {
@@ -822,12 +823,29 @@ export const citizenApi = {
           )
       );
     }
+
+    let requestBody: FormData | Omit<DocumentUploadPayload, 'file'> = {
+      fileName: fileMeta.fileName,
+      mimeType: fileMeta.mimeType,
+      fileSizeBytes: fileMeta.fileSizeBytes,
+    };
+
+    if (fileMeta.file && typeof FormData !== 'undefined') {
+      const formData = new FormData();
+      formData.append('file', fileMeta.file, fileMeta.fileName);
+      formData.append('slotCode', slotCode);
+      formData.append('fileName', fileMeta.fileName);
+      formData.append('mimeType', fileMeta.mimeType);
+      formData.append('fileSizeBytes', String(fileMeta.fileSizeBytes));
+      requestBody = formData;
+    }
+
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.DOC_UPLOAD,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId, slotCode },
-      body: fileMeta,
+      body: requestBody,
       expectedRevision,
       idempotencyKey,
       responseValidator: validateCitizenApplication,

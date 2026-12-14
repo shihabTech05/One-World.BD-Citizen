@@ -10,7 +10,6 @@ import {
   Step,
   StepButton,
   Stepper,
-  TextField,
   Typography,
 } from '@mui/material';
 import { SaveOutlined as SaveOutlinedIcon } from '@mui/icons-material';
@@ -29,6 +28,7 @@ import type {
   ApplicationFormData,
   CitizenApplication,
   DocumentSlotCode,
+  DocumentUploadPayload,
 } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
@@ -46,6 +46,7 @@ import { selectDisplayName, selectLocalizedText } from '../../utilities/localize
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
+import { CitizenTextField } from '../../design-system/components/FormControls';
 import { StatusChip } from '../../design-system/components/StatusChip';
 import { FM02PersonalStep } from './wizard/FM02PersonalStep';
 import { FM03PassportStep } from './wizard/FM03PassportStep';
@@ -77,8 +78,9 @@ export function ApplicationWizardPage() {
   const hydratedAppIdRef = useRef<string | null>(null);
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets'],
-    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal),
+    queryKey: ['reference-datasets', language, user?.userId],
+    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
+    enabled: Boolean(accessToken),
   });
 
   const existingAppQuery = useQuery({
@@ -223,7 +225,7 @@ export function ApplicationWizardPage() {
 
   const handleUploadDoc = async (
     slotCode: DocumentSlotCode,
-    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number }
+    fileMeta: DocumentUploadPayload
   ) => {
     if (!draftApp) return;
     setUploadingSlot(slotCode);
@@ -596,14 +598,14 @@ export function ApplicationWizardPage() {
                 onChangeDeclaration={(fm07) => setFormData((prev) => ({ ...prev, fm07 }))}
               />
               {isReopenedCorrection && (
-                <TextField
+                <CitizenTextField
                   id="reopen_correction_note"
                   label={dict.wizard.correctionNoteLabel}
                   placeholder={dict.wizard.correctionNotePlaceholder}
                   multiline
                   minRows={2}
                   value={correctionNote}
-                  onChange={(e) => setCorrectionNote(e.target.value)}
+                  onValueChange={setCorrectionNote}
                 />
               )}
             </Stack>

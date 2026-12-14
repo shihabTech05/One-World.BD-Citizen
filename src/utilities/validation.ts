@@ -27,7 +27,7 @@ export function createEmptyApplicationForm(): ApplicationFormData {
       fm02_date_of_birth: '',
       fm02_gender: '',
       fm02_marital_status: '',
-      fm02_nationality: 'Bangladeshi',
+      fm02_nationality: 'BD',
       fm02_nid_number: '',
       fm02_birth_reg_number: '',
     },
@@ -112,10 +112,8 @@ export function validateFM02(data: FM02PersonalInfo): ValidationErrors {
   if (!data.fm02_date_of_birth) {
     errors.fm02_date_of_birth = 'validation.required';
   } else {
-    const dob = new Date(data.fm02_date_of_birth);
-    const today = new Date();
-    const age = today.getFullYear() - dob.getFullYear();
-    if (Number.isNaN(dob.getTime()) || age < 18 || age > 65) {
+    const age = calculateExactAge(data.fm02_date_of_birth);
+    if (age === null || age < 18 || age > 65) {
       errors.fm02_date_of_birth = 'validation.ageRange';
     }
   }
@@ -150,16 +148,22 @@ export function validateFM03(data: FM03PassportInfo): ValidationErrors {
   }
   if (!data.fm03_issue_date) {
     errors.fm03_issue_date = 'validation.required';
+  } else {
+    const issue = parseIsoCalendarDate(data.fm03_issue_date);
+    const todayStart = getTodayStartLocal();
+    if (!issue || issue > todayStart) {
+      errors.fm03_issue_date = 'validation.issueDateFuture';
+    }
   }
   if (!data.fm03_expiry_date) {
     errors.fm03_expiry_date = 'validation.required';
   } else if (data.fm03_issue_date && data.fm03_expiry_date <= data.fm03_issue_date) {
     errors.fm03_expiry_date = 'validation.expiryAfterIssue';
   } else {
-    const expiry = new Date(data.fm03_expiry_date);
-    const minValid = new Date();
+    const expiry = parseIsoCalendarDate(data.fm03_expiry_date);
+    const minValid = getTodayStartLocal();
     minValid.setMonth(minValid.getMonth() + 6);
-    if (expiry < minValid) {
+    if (!expiry || expiry < minValid) {
       errors.fm03_expiry_date = 'validation.passportSixMonths';
     }
   }
@@ -229,7 +233,13 @@ export function validateFM05(data: FM05EmploymentInfo): ValidationErrors {
 
   if (!data.fm05_education_level) errors.fm05_education_level = 'validation.required';
   if (!data.fm05_primary_trade) errors.fm05_primary_trade = 'validation.required';
-  if (data.fm05_experience_years === '' || Number(data.fm05_experience_years) < 0 || Number(data.fm05_experience_years) > 45) {
+  const expYears = Number(data.fm05_experience_years);
+  if (
+    data.fm05_experience_years.trim() === '' ||
+    !Number.isFinite(expYears) ||
+    expYears < 0 ||
+    expYears > 45
+  ) {
     errors.fm05_experience_years = 'validation.experienceRange';
   }
   if (!data.fm05_current_occupation.trim()) errors.fm05_current_occupation = 'validation.required';
@@ -237,9 +247,11 @@ export function validateFM05(data: FM05EmploymentInfo): ValidationErrors {
   if (!data.fm05_serbia_employer_city) errors.fm05_serbia_employer_city = 'validation.required';
   if (!data.fm05_job_title_serbia.trim()) errors.fm05_job_title_serbia = 'validation.required';
   if (!data.fm05_contract_reference.trim()) errors.fm05_contract_reference = 'validation.required';
+  const salaryEur = Number(data.fm05_expected_monthly_salary_eur);
   if (
     !data.fm05_expected_monthly_salary_eur.trim() ||
-    Number(data.fm05_expected_monthly_salary_eur) < 400
+    !Number.isFinite(salaryEur) ||
+    salaryEur < 400
   ) {
     errors.fm05_expected_monthly_salary_eur = 'validation.salaryMinimum';
   }
@@ -272,10 +284,43 @@ export function validateFM07(data: FM07DeclarationInfo): ValidationErrors {
   return errors;
 }
 
+export function parseIsoCalendarDate(raw: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(year, month - 1, day);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return null;
+  }
+  return dt;
+}
+
+function getTodayStartLocal(referenceDate = new Date()): Date {
+  return new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+}
+
+export function calculateExactAge(dobIso: string, referenceDate = new Date()): number | null {
+  const dob = parseIsoCalendarDate(dobIso);
+  if (!dob) return null;
+  const today = getTodayStartLocal(referenceDate);
+  if (dob > today) return -1;
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  return age;
+}
+
 export function validateFileForSlot(
   file: { name: string; type: string; size: number },
   slot: DocumentSlotDefinition
 ): string | null {
+  if (file.size <= 0) {
+    return 'validation.emptyFile';
+  }
   if (!slot.acceptedMimeTypes.includes(file.type)) {
     return 'validation.invalidFileType';
   }

@@ -346,10 +346,79 @@ export function detectSessionInvalidationFromError(
  * rejecting arbitrary JSON objects with HTTP 400 VALIDATION_FAILED.
  * Public unauthenticated endpoints omit `x-owbd-context`.
  */
+export function isAcceptanceOrCandidateApiUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!/\.supabase\.co$/i.test(parsed.hostname)) {
+      return false;
+    }
+    return /\/functions\/v1\/owbd-api-(acceptance|candidate)(\/|$)/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function assertSafeRemoteRequestOrigin(
+  baseUrl: string,
+  options: {
+    authRequired: boolean;
+    hasBearerToken: boolean;
+    operationId: string;
+    allowUnauthenticatedProbe?: boolean;
+  }
+): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Configured Citizen API URL is invalid.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Citizen API URL must not embed credentials.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  const isLocalDevHttp =
+    !appConfig.isProduction &&
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+
+  if (parsed.protocol !== 'https:' && !isLocalDevHttp) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Remote Citizen API requests require HTTPS.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  const blockNonProdOrigin =
+    options.hasBearerToken || (options.authRequired && !options.allowUnauthenticatedProbe);
+  if (blockNonProdOrigin && isAcceptanceOrCandidateApiUrl(baseUrl)) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Authenticated Citizen API requests cannot target acceptance or candidate endpoints.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+}
+
 export function buildContractRequestHeaders(options: {
   contract: ApiOperationContract;
   baseUrl: string;
   hasBody: boolean;
+  isMultipartBody?: boolean;
   accessToken?: string | null;
   accountContext?: AccountType;
   idempotencyKey?: string;
@@ -372,7 +441,7 @@ export function buildContractRequestHeaders(options: {
   if (options.supabaseAnonKey) {
     headers.apikey = options.supabaseAnonKey;
   }
-  if (options.hasBody) {
+  if (options.hasBody && !options.isMultipartBody) {
     headers['Content-Type'] = 'application/json';
   }
   if (options.accessToken) {
@@ -447,11 +516,22 @@ async function performSingleHttpFetch<TResponse, TBody>(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
+      const isFormDataBody =
+        typeof FormData !== 'undefined' && options.body instanceof FormData;
+      const serializedBody =
+        options.body === undefined
+          ? undefined
+          : isFormDataBody
+            ? (options.body as FormData)
+            : JSON.stringify(options.body);
+      const requireNoRedirect =
+        options.contract.authRequired || Boolean(options.accessToken);
       const response = await fetch(url, {
         method: options.contract.method,
         headers,
         credentials: credentialsMode,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        ...(requireNoRedirect ? { redirect: 'error' as const } : {}),
+        body: serializedBody,
         signal: options.signal,
       });
 
@@ -609,6 +689,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     });
   }
 
+  assertSafeRemoteRequestOrigin(targetBaseUrl, {
+    authRequired: options.contract.authRequired,
+    hasBearerToken: Boolean(options.accessToken),
+    operationId: options.contract.operationId,
+    allowUnauthenticatedProbe: Boolean(options.baseUrlOverride && !options.accessToken),
+  });
+
   if (options.contract.requiresIdempotency && !options.idempotencyKey) {
     throw new ApiClientError({
       code: 'VALIDATION_ERROR',
@@ -633,11 +720,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     options.query
   );
   const url = `${targetBaseUrl}${resolvedPath}`;
+  const isFormDataBody = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
   const headers = buildContractRequestHeaders({
     contract: options.contract,
     baseUrl: targetBaseUrl,
     hasBody: options.body !== undefined,
+    isMultipartBody: isFormDataBody,
     accessToken: options.accessToken,
     accountContext: options.accountContext,
     idempotencyKey: options.idempotencyKey,
@@ -653,6 +742,7 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   // or validators must never share results.
   const eligibleForSharing =
     !options.signal &&
+    !isFormDataBody &&
     Boolean(options.responseValidator || options.expectVoid) &&
     (options.contract.method === 'GET' || Boolean(options.idempotencyKey));
   const dedupeKey = eligibleForSharing

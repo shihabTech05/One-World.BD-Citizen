@@ -243,16 +243,17 @@ export function PortalLayout() {
             borderColor: 'divider',
           }}
         >
-          <Toolbar sx={{ minHeight: { xs: 58, md: 64 }, justifyContent: 'space-between', px: { xs: 1.5, md: 3.5 }, gap: 1 }}>
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+          <Toolbar sx={{ minHeight: { xs: 56, md: 64 }, justifyContent: 'space-between', px: { xs: 1, sm: 2, md: 3.5 }, gap: { xs: 0.5, sm: 1 } }}>
+            <Stack direction="row" spacing={{ xs: 0.5, sm: 1.25 }} sx={{ alignItems: 'center', minWidth: 0, overflow: 'hidden' }}>
               <IconButton
+                size="small"
                 onClick={() => setMobileOpen(true)}
                 aria-label={dict.nav.openPortalNavLabel}
-                sx={{ display: { xs: 'inline-flex', lg: 'none' } }}
+                sx={{ display: { xs: 'inline-flex', lg: 'none' }, flexShrink: 0 }}
               >
                 <MenuIcon />
               </IconButton>
-              <Box sx={{ display: { xs: 'inline-flex', lg: 'none' }, minWidth: 0 }}>
+              <Box sx={{ display: { xs: 'inline-flex', lg: 'none' }, minWidth: 0, overflow: 'hidden' }}>
                 <BrandIdentity variant="header" to="/" />
               </Box>
               <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, display: { xs: 'none', lg: 'block' } }}>
@@ -260,9 +261,10 @@ export function PortalLayout() {
               </Typography>
             </Stack>
 
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            <Stack direction="row" spacing={{ xs: 0.25, sm: 1 }} sx={{ alignItems: 'center', flexShrink: 0 }}>
               <LanguageSelector variant="compact" />
               <IconButton
+                size="small"
                 component={RouterLink}
                 to="/portal/notifications"
                 aria-label={dict.nav.notifications}

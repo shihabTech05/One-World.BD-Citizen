@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -6,9 +6,7 @@ import {
   Card,
   CardContent,
   Grid,
-  MenuItem,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
@@ -21,6 +19,11 @@ import type { LanguageCode } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { PageHeader, SuccessState } from '../../design-system/components/FeedbackStates';
+import {
+  CitizenPhoneField,
+  CitizenSelectField,
+  CitizenTextField,
+} from '../../design-system/components/FormControls';
 import { isValidBdPhone } from '../../utilities/validation';
 
 export function ProfilePage() {
@@ -35,21 +38,32 @@ export function ProfilePage() {
   );
   const [representativeTitle, setRepresentativeTitle] = useState(user?.representativeTitle ?? '');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    setFullNameEn(user.fullNameEn);
+    setFullNameBn(user.fullNameBn);
+    setPhone(user.phone);
+    setPreferredLanguage(user.preferredLanguage);
+    setRepresentativeTitle(user.representativeTitle ?? '');
+  }, [user]);
 
   const updateMutation = useMutation({
     mutationFn: () =>
       citizenApi.updateProfile(accessToken, {
-        fullNameEn,
-        fullNameBn,
-        phone,
+        fullNameEn: fullNameEn.trim(),
+        fullNameBn: fullNameBn.trim(),
+        phone: phone.trim(),
         preferredLanguage,
-        representativeTitle: user?.accountType === 'COMPANY' ? representativeTitle : undefined,
+        representativeTitle: user?.accountType === 'COMPANY' ? representativeTitle.trim() : undefined,
       }),
     onSuccess: (updatedUser) => {
       updateSessionUser(updatedUser);
       setLanguage(updatedUser.preferredLanguage);
       setErrorMsg(null);
+      setFieldErrors({});
       setSaved(true);
     },
     onError: (err) => {
@@ -68,14 +82,19 @@ export function ProfilePage() {
     e.preventDefault();
     setSaved(false);
     setErrorMsg(null);
+    const nextErrors: Record<string, string> = {};
     if (fullNameEn.trim().length < 3) {
-      setErrorMsg(dict.validation.requiredMin3);
-      return;
+      nextErrors.fullNameEn = dict.validation.requiredMin3;
     }
     if (!isValidBdPhone(phone)) {
-      setErrorMsg(dict.validation.phoneFormat);
+      nextErrors.phone = dict.validation.phoneFormat;
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setErrorMsg(Object.values(nextErrors)[0]);
       return;
     }
+    setFieldErrors({});
     updateMutation.mutate();
   };
 
@@ -175,45 +194,53 @@ export function ProfilePage() {
 
               <Box component="form" onSubmit={handleSubmit} noValidate>
                 <Stack spacing={2.25}>
-                  <TextField
+                  <CitizenTextField
                     id="profile-name-en"
                     label={dict.auth.fullNameEnLabel}
                     required
                     value={fullNameEn}
-                    onChange={(e) => setFullNameEn(e.target.value)}
+                    errorText={fieldErrors.fullNameEn}
+                    onValueChange={(val) => {
+                      setFullNameEn(val);
+                      setFieldErrors((prev) => ({ ...prev, fullNameEn: '' }));
+                    }}
                   />
-                  <TextField
+                  <CitizenTextField
                     id="profile-name-bn"
                     label={dict.auth.fullNameBnLabel}
                     value={fullNameBn}
-                    onChange={(e) => setFullNameBn(e.target.value)}
+                    onValueChange={setFullNameBn}
                   />
-                  <TextField
+                  <CitizenPhoneField
                     id="profile-phone"
                     label={dict.auth.phoneLabel}
                     required
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    errorText={fieldErrors.phone}
+                    onValueChange={(val) => {
+                      setPhone(val);
+                      setFieldErrors((prev) => ({ ...prev, phone: '' }));
+                    }}
                   />
                   {user.accountType === 'COMPANY' && (
-                    <TextField
+                    <CitizenTextField
                       id="profile-rep-title"
                       label={dict.auth.repTitleLabel}
                       value={representativeTitle}
-                      onChange={(e) => setRepresentativeTitle(e.target.value)}
+                      onValueChange={setRepresentativeTitle}
                     />
                   )}
-                  <TextField
-                    select
+                  <CitizenSelectField<LanguageCode>
                     id="profile-language"
                     label={dict.profile.preferredLanguage}
                     value={preferredLanguage}
-                    onChange={(e) => setPreferredLanguage(e.target.value as LanguageCode)}
-                  >
-                    <MenuItem value="en">English</MenuItem>
-                    <MenuItem value="bn">বাংলা</MenuItem>
-                    <MenuItem value="sr">Српски</MenuItem>
-                  </TextField>
+                    options={[
+                      { value: 'en', label: 'English' },
+                      { value: 'bn', label: 'বাংলা' },
+                      { value: 'sr', label: 'Српски' },
+                    ]}
+                    onValueChange={setPreferredLanguage}
+                  />
 
                   <Box>
                     <Button type="submit" variant="contained" disabled={updateMutation.isPending}>

@@ -6,14 +6,8 @@ import {
   Card,
   CardContent,
   Container,
-  FormControl,
-  FormControlLabel,
-  FormLabel,
   Link as MuiLink,
-  Radio,
-  RadioGroup,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
@@ -28,6 +22,13 @@ import { appConfig } from '../../app/configuration/env';
 import { getDefaultPortalHome } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { BrandIdentity } from '../../design-system/components/BrandIdentity';
+import {
+  CitizenNumericField,
+  CitizenPasswordField,
+  CitizenPhoneField,
+  CitizenRadioGroup,
+  CitizenTextField,
+} from '../../design-system/components/FormControls';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
@@ -267,123 +268,115 @@ export function RegisterPage() {
 
               <Box component="form" onSubmit={handleRegister} noValidate>
                 <Stack spacing={2.25}>
-                  <FormControl>
-                    <FormLabel id="account-type-label">{dict.auth.accountTypeLabel}</FormLabel>
-                    <RadioGroup
-                      row
-                      aria-labelledby="account-type-label"
-                      value={accountType}
-                      onChange={(e) => {
-                        setAccountType(e.target.value as AccountType);
-                        resetRegisterIdempotency();
-                      }}
-                    >
-                      <FormControlLabel
-                        value="INDIVIDUAL"
-                        control={<Radio />}
-                        label={dict.common.accountTypeIndividual}
-                      />
-                      <FormControlLabel
-                        value="COMPANY"
-                        control={<Radio />}
-                        label={dict.common.accountTypeCompany}
-                      />
-                    </RadioGroup>
-                  </FormControl>
+                  <CitizenRadioGroup<AccountType>
+                    id="account-type"
+                    label={dict.auth.accountTypeLabel}
+                    value={accountType}
+                    options={[
+                      { value: 'INDIVIDUAL', label: dict.common.accountTypeIndividual },
+                      { value: 'COMPANY', label: dict.common.accountTypeCompany },
+                    ]}
+                    onValueChange={(nextType) => {
+                      setAccountType(nextType);
+                      resetRegisterIdempotency();
+                    }}
+                  />
 
-                  <TextField
+                  <CitizenTextField
                     id="reg-name-en"
                     label={dict.auth.fullNameEnLabel}
                     required
                     value={fullNameEn}
-                    error={Boolean(fieldErrors.fullNameEn)}
-                    helperText={fieldErrors.fullNameEn}
-                    onChange={(e) => {
-                      setFullNameEn(e.target.value);
+                    errorText={fieldErrors.fullNameEn}
+                    onValueChange={(val) => {
+                      setFullNameEn(val);
+                      setFieldErrors((prev) => ({ ...prev, fullNameEn: '' }));
                       resetRegisterIdempotency();
                     }}
                   />
-                  <TextField
+                  <CitizenTextField
                     id="reg-name-bn"
                     label={dict.auth.fullNameBnLabel}
                     value={fullNameBn}
-                    onChange={(e) => {
-                      setFullNameBn(e.target.value);
+                    onValueChange={(val) => {
+                      setFullNameBn(val);
                       resetRegisterIdempotency();
                     }}
                   />
-                  <TextField
+                  <CitizenTextField
                     id="reg-email"
                     label={dict.auth.emailLabel}
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
-                    error={Boolean(fieldErrors.email)}
-                    helperText={fieldErrors.email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
+                    errorText={fieldErrors.email}
+                    onValueChange={(val) => {
+                      setEmail(val);
+                      setFieldErrors((prev) => ({ ...prev, email: '' }));
                       resetRegisterIdempotency();
                     }}
                   />
-                  <TextField
+                  <CitizenPhoneField
                     id="reg-phone"
                     label={dict.auth.phoneLabel}
-                    placeholder="+8801712345678"
                     required
                     value={phone}
-                    error={Boolean(fieldErrors.phone)}
-                    helperText={fieldErrors.phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
+                    errorText={fieldErrors.phone}
+                    onValueChange={(val) => {
+                      setPhone(val);
+                      setFieldErrors((prev) => ({ ...prev, phone: '' }));
                       resetRegisterIdempotency();
                     }}
                   />
-                  <TextField
+                  <CitizenPasswordField
                     id="reg-password"
                     label={dict.auth.passwordLabel}
-                    type="password"
+                    autoComplete="new-password"
                     required
                     value={password}
-                    error={Boolean(fieldErrors.password)}
-                    helperText={fieldErrors.password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
+                    errorText={fieldErrors.password}
+                    showPasswordLabel={dict.auth.showPassword}
+                    hidePasswordLabel={dict.auth.hidePassword}
+                    onValueChange={(val) => {
+                      setPassword(val);
+                      setFieldErrors((prev) => ({ ...prev, password: '' }));
                       resetRegisterIdempotency();
                     }}
                   />
 
                   {accountType === 'COMPANY' && (
                     <>
-                      <TextField
+                      <CitizenTextField
                         id="reg-company-name"
                         label={dict.auth.companyNameLabel}
                         required
                         value={companyName}
-                        error={Boolean(fieldErrors.companyName)}
-                        helperText={fieldErrors.companyName}
-                        onChange={(e) => {
-                          setCompanyName(e.target.value);
+                        errorText={fieldErrors.companyName}
+                        onValueChange={(val) => {
+                          setCompanyName(val);
+                          setFieldErrors((prev) => ({ ...prev, companyName: '' }));
                           resetRegisterIdempotency();
                         }}
                       />
-                      <TextField
+                      <CitizenTextField
                         id="reg-company-reg"
                         label={dict.auth.companyRegLabel}
                         required
                         value={companyRegNumber}
-                        error={Boolean(fieldErrors.companyRegNumber)}
-                        helperText={fieldErrors.companyRegNumber}
-                        onChange={(e) => {
-                          setCompanyRegNumber(e.target.value);
+                        errorText={fieldErrors.companyRegNumber}
+                        onValueChange={(val) => {
+                          setCompanyRegNumber(val);
+                          setFieldErrors((prev) => ({ ...prev, companyRegNumber: '' }));
                           resetRegisterIdempotency();
                         }}
                       />
-                      <TextField
+                      <CitizenTextField
                         id="reg-rep-title"
                         label={dict.auth.repTitleLabel}
                         value={representativeTitle}
-                        onChange={(e) => {
-                          setRepresentativeTitle(e.target.value);
+                        onValueChange={(val) => {
+                          setRepresentativeTitle(val);
                           resetRegisterIdempotency();
                         }}
                       />
@@ -437,15 +430,18 @@ export function RegisterPage() {
 
               <Box component="form" onSubmit={handleVerifyOtp} noValidate>
                 <Stack spacing={2.25}>
-                  <TextField
+                  <CitizenNumericField
                     id="verify-otp"
                     label={dict.auth.otpLabel}
                     required
+                    digitsOnly
+                    maxLength={6}
                     value={otpCode}
-                    error={Boolean(fieldErrors.otpCode)}
-                    helperText={fieldErrors.otpCode}
-                    slotProps={{ htmlInput: { maxLength: 6, inputMode: 'numeric' } }}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    errorText={fieldErrors.otpCode}
+                    onValueChange={(val) => {
+                      setOtpCode(val);
+                      setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
+                    }}
                   />
                   <Button
                     type="submit"

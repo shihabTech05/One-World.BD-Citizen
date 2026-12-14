@@ -1,8 +1,13 @@
 import React from 'react';
-import { Checkbox, Divider, FormControlLabel, Grid, TextField, Typography } from '@mui/material';
+import { Divider, Grid, Typography } from '@mui/material';
 import type { FM04ContactAddressInfo, ReferenceDataset } from '../../../api/contracts/types';
-import { useLocalization } from '../../../localization/i18n';
 import { AddressSelector } from '../../../design-system/components/AddressSelector';
+import {
+  CitizenCheckboxField,
+  CitizenPhoneField,
+  CitizenTextField,
+} from '../../../design-system/components/FormControls';
+import { useLocalization } from '../../../localization/i18n';
 
 export function FM04ContactAddressStep({
   value,
@@ -33,71 +38,64 @@ export function FM04ContactAddressStep({
       </Typography>
       <Grid container spacing={2.25}>
         <Grid size={{ xs: 12, md: 4 }}>
-          <TextField
+          <CitizenPhoneField
             id="fm04_mobile_number"
             label={dict.wizard.fm04.mobile}
-            placeholder="+8801712345678"
             required
             disabled={disabled}
             value={value.fm04_mobile_number}
-            error={Boolean(errors.fm04_mobile_number)}
-            helperText={errors.fm04_mobile_number ? t(errors.fm04_mobile_number) : undefined}
-            onChange={(e) => update('fm04_mobile_number', e.target.value)}
+            errorText={errors.fm04_mobile_number ? t(errors.fm04_mobile_number) : undefined}
+            onValueChange={(v) => update('fm04_mobile_number', v)}
           />
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <TextField
+          <CitizenPhoneField
             id="fm04_alt_mobile"
             label={dict.wizard.fm04.altMobile}
             disabled={disabled}
             value={value.fm04_alt_mobile}
-            error={Boolean(errors.fm04_alt_mobile)}
-            helperText={errors.fm04_alt_mobile ? t(errors.fm04_alt_mobile) : undefined}
-            onChange={(e) => update('fm04_alt_mobile', e.target.value)}
+            errorText={errors.fm04_alt_mobile ? t(errors.fm04_alt_mobile) : undefined}
+            onValueChange={(v) => update('fm04_alt_mobile', v)}
           />
         </Grid>
         <Grid size={{ xs: 12, md: 4 }}>
-          <TextField
+          <CitizenTextField
             id="fm04_email"
             label={dict.wizard.fm04.email}
             type="email"
             required
             disabled={disabled}
             value={value.fm04_email}
-            error={Boolean(errors.fm04_email)}
-            helperText={errors.fm04_email ? t(errors.fm04_email) : undefined}
-            onChange={(e) => update('fm04_email', e.target.value)}
+            errorText={errors.fm04_email ? t(errors.fm04_email) : undefined}
+            onValueChange={(v) => update('fm04_email', v)}
           />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <TextField
+          <CitizenTextField
             id="fm04_emergency_contact_name"
             label={dict.wizard.fm04.emergencyName}
             required
             disabled={disabled}
             value={value.fm04_emergency_contact_name}
-            error={Boolean(errors.fm04_emergency_contact_name)}
-            helperText={
+            errorText={
               errors.fm04_emergency_contact_name ? t(errors.fm04_emergency_contact_name) : undefined
             }
-            onChange={(e) => update('fm04_emergency_contact_name', e.target.value)}
+            onValueChange={(v) => update('fm04_emergency_contact_name', v)}
           />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <TextField
+          <CitizenPhoneField
             id="fm04_emergency_contact_phone"
             label={dict.wizard.fm04.emergencyPhone}
-            placeholder="+8801712345678"
             required
             disabled={disabled}
             value={value.fm04_emergency_contact_phone}
-            error={Boolean(errors.fm04_emergency_contact_phone)}
-            helperText={
+            errorText={
               errors.fm04_emergency_contact_phone
                 ? t(errors.fm04_emergency_contact_phone)
                 : undefined
             }
-            onChange={(e) => update('fm04_emergency_contact_phone', e.target.value)}
+            onValueChange={(v) => update('fm04_emergency_contact_phone', v)}
           />
         </Grid>
       </Grid>
@@ -131,16 +129,12 @@ export function FM04ContactAddressStep({
       />
 
       <Divider sx={{ my: 3 }} />
-      <FormControlLabel
-        control={
-          <Checkbox
-            id="fm04_same_as_present"
-            checked={value.fm04_same_as_present}
-            disabled={disabled}
-            onChange={(e) => update('fm04_same_as_present', e.target.checked)}
-          />
-        }
+      <CitizenCheckboxField
+        id="fm04_same_as_present"
+        checked={value.fm04_same_as_present}
+        disabled={disabled}
         label={dict.wizard.fm04.sameAsPresent}
+        onCheckedChange={(checked) => update('fm04_same_as_present', checked)}
       />
 
       {!value.fm04_same_as_present && (

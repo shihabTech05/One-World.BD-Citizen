@@ -192,6 +192,8 @@ export const en = {
     loginIdentifierHelper:
       'Use your registered email, +8801XXXXXXXXX mobile number, or OWBD client reference.',
     passwordLabel: 'Password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
     signInBtn: 'Sign In',
     sessionExpiredNotice: 'Your session expired. Please sign in again to continue.',
     sessionRevokedNotice: 'Your session access was revoked or ended. Please sign in again.',
@@ -438,6 +440,9 @@ export const en = {
       previewProtectedNote:
         'Served via authorized Citizen document access endpoint. Direct storage bucket paths are protected.',
       previewGrantExpires: 'Authorized preview valid until',
+      previewRenderNotice: 'Authorized inline preview rendered from short-lived private grant.',
+      previewUnavailableNotice:
+        'Binary preview stream is not available for this synthetic seed record. Upload a file to inspect the live document preview.',
     },
     fm07: {
       heading: 'FM07 — Final Review & Applicant Declaration',
@@ -582,6 +587,7 @@ export const en = {
     nidFormat: 'Enter a valid 10, 13, or 17-digit Bangladesh NID number.',
     passportFormat: 'Enter a valid passport number (1 letter followed by 7–8 alphanumeric characters).',
     expiryAfterIssue: 'Passport expiry date must be after the issue date.',
+    issueDateFuture: 'Passport issue date cannot be in the future.',
     passportSixMonths: 'Passport must have at least 6 months of validity remaining.',
     priorTravelDetailsRequired: 'Provide details of prior travel to Serbia or Schengen countries.',
     phoneFormat: 'Enter a valid Bangladesh mobile number (e.g., +8801712345678 or 01712345678).',
@@ -594,6 +600,7 @@ export const en = {
     declarationRequired: 'You must accept this declaration before submitting.',
     invalidFileType: 'Unsupported file format. Upload PDF, JPG, or PNG.',
     fileTooLarge: 'File exceeds the maximum allowed size for this slot.',
+    emptyFile: 'Selected file is empty (0 bytes). Upload a valid document.',
     passwordMin: 'Password must be at least 6 characters.',
     loginIdentifier:
       'Enter a valid email address, Bangladesh mobile number, or client reference (e.g., OWBD-CIT-XXXXX).',

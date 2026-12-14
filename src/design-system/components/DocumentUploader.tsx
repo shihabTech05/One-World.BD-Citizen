@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -22,9 +22,11 @@ import type {
   AuthorizedDocumentPreview,
   DocumentSlotCode,
   DocumentSlotDefinition,
+  DocumentUploadPayload,
 } from '../../api/contracts/types';
 import {
   formatUserFacingApiError,
+  isSafeDocumentPreviewUrl,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
 import { useLocalization } from '../../localization/i18n';
@@ -49,19 +51,100 @@ export function DocumentPreviewDialog({
   onClose: () => void;
 }) {
   const { dict, language } = useLocalization();
+  const previewUrl = authorizedPreview?.previewUrl;
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith('blob:') && typeof URL !== 'undefined') {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
   if (!document) return null;
 
+  const resolvedMime = (authorizedPreview?.mimeType ?? document.mimeType).toLowerCase();
+  const resolvedName = authorizedPreview?.fileName ?? document.fileName;
+  const safePreviewUrl =
+    previewUrl && isSafeDocumentPreviewUrl(previewUrl) ? previewUrl : null;
+  const isImagePreview = Boolean(safePreviewUrl && resolvedMime.startsWith('image/'));
+  const isPdfPreview = Boolean(safePreviewUrl && resolvedMime === 'application/pdf');
+
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>{dict.wizard.fm06.previewTitle}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
           <Alert severity="info">{dict.wizard.fm06.previewProtectedNote}</Alert>
           {loading && <LinearProgress />}
           {error && <Alert severity="error">{error}</Alert>}
+
+          {isImagePreview && safePreviewUrl && (
+            <Box
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: 'divider',
+                backgroundColor: DESIGN_TOKENS.colors.canvas,
+                textAlign: 'center',
+              }}
+            >
+              <Box
+                component="img"
+                src={safePreviewUrl}
+                alt={resolvedName}
+                sx={{
+                  maxWidth: '100%',
+                  maxHeight: 420,
+                  objectFit: 'contain',
+                  borderRadius: 1,
+                  display: 'block',
+                  mx: 'auto',
+                }}
+              />
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.25 }}>
+                {dict.wizard.fm06.previewRenderNotice}
+              </Typography>
+            </Box>
+          )}
+
+          {isPdfPreview && safePreviewUrl && (
+            <Box
+              sx={{
+                p: 1.5,
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: 'divider',
+                backgroundColor: DESIGN_TOKENS.colors.canvas,
+              }}
+            >
+              <Box
+                component="object"
+                data={safePreviewUrl}
+                type="application/pdf"
+                aria-label={resolvedName}
+                sx={{
+                  width: '100%',
+                  height: 440,
+                  border: 'none',
+                  borderRadius: 1,
+                  display: 'block',
+                }}
+              >
+                <Typography variant="body2" color="text.secondary" sx={{ p: 2, textAlign: 'center' }}>
+                  {resolvedName}
+                </Typography>
+              </Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, textAlign: 'center' }}>
+                {dict.wizard.fm06.previewRenderNotice}
+              </Typography>
+            </Box>
+          )}
+
           <Box
             sx={{
-              p: 3,
+              p: 2.5,
               borderRadius: 2,
               border: '1px solid',
               borderColor: 'divider',
@@ -69,8 +152,10 @@ export function DocumentPreviewDialog({
               textAlign: 'center',
             }}
           >
-            <DescriptionOutlinedIcon sx={{ fontSize: 48, color: 'primary.main', mb: 1 }} />
-            <Typography variant="subtitle1">{authorizedPreview?.fileName ?? document.fileName}</Typography>
+            {!isImagePreview && !isPdfPreview && (
+              <DescriptionOutlinedIcon sx={{ fontSize: 44, color: 'primary.main', mb: 1 }} />
+            )}
+            <Typography variant="subtitle1">{resolvedName}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               {authorizedPreview?.previewSummary ?? document.previewSummary ?? document.mimeType}
             </Typography>
@@ -83,8 +168,14 @@ export function DocumentPreviewDialog({
                 {dict.wizard.fm06.previewGrantExpires}: {formatDateTime(authorizedPreview.grantExpiresAt, language, true)}
               </Typography>
             )}
+            {!loading && !error && !safePreviewUrl && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                {dict.wizard.fm06.previewUnavailableNotice}
+              </Typography>
+            )}
           </Box>
-          <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
             <Typography variant="body2" color="text.secondary">
               {dict.common.status}
             </Typography>
@@ -121,7 +212,7 @@ export function DocumentUploader({
   allowRemove?: boolean;
   fieldErrors?: Record<string, string>;
   uploadingSlot?: DocumentSlotCode | null;
-  onUpload?: (slotCode: DocumentSlotCode, file: { fileName: string; mimeType: string; fileSizeBytes: number }) => Promise<void>;
+  onUpload?: (slotCode: DocumentSlotCode, file: DocumentUploadPayload) => Promise<void>;
   onRemove?: (documentId: string) => Promise<void>;
   onAuthorizePreview?: (documentId: string) => Promise<AuthorizedDocumentPreview>;
 }) {
@@ -173,6 +264,7 @@ export function DocumentUploader({
       fileName: file.name,
       mimeType: file.type,
       fileSizeBytes: file.size,
+      file,
     });
   };
 
@@ -182,7 +274,9 @@ export function DocumentUploader({
         {slots.map((slot) => {
           const doc = documents.find((d) => d.slotCode === slot.slotCode);
           const isUploading = uploadingSlot === slot.slotCode;
-          const slotError = localErrorBySlot[slot.slotCode] ?? (fieldErrors[slot.slotCode] ? t(fieldErrors[slot.slotCode]) : undefined);
+          const slotError =
+            localErrorBySlot[slot.slotCode] ??
+            (fieldErrors[slot.slotCode] ? t(fieldErrors[slot.slotCode]) : undefined);
           const slotTitle = dict.wizard.fm06.slots[slot.slotCode];
 
           return (
@@ -190,16 +284,20 @@ export function DocumentUploader({
               key={slot.slotCode}
               variant="outlined"
               sx={{
-                borderColor: slotError || doc?.status === 'REJECTED_RESUBMIT_REQUIRED' ? 'error.main' : 'divider',
+                borderColor:
+                  slotError || doc?.status === 'REJECTED_RESUBMIT_REQUIRED'
+                    ? 'error.main'
+                    : 'divider',
               }}
             >
               <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}
                   spacing={2}
-                 sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: "space-between" }}>
+                  sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+                >
                   <Box sx={{ minWidth: 0 }}>
-                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                       <Typography variant="subtitle1" sx={{ fontSize: '0.96rem' }}>
                         {slotTitle}
                       </Typography>
@@ -233,7 +331,12 @@ export function DocumentUploader({
                     )}
                   </Box>
 
-                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap",  shrink: 0 }}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{ alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}
+                  >
                     <StatusChip status={doc ? doc.status : 'MISSING'} />
 
                     {doc && (

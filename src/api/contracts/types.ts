@@ -293,6 +293,13 @@ export interface PaymentOrder {
   readonly simulationNote?: string;
 }
 
+export interface DocumentUploadPayload {
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly file?: Blob;
+}
+
 export interface AuthorizedDocumentPreview {
   readonly documentId: string;
   readonly applicationId: string;
@@ -305,6 +312,7 @@ export interface AuthorizedDocumentPreview {
   readonly uploadedAt: string;
   readonly previewSummary: string;
   readonly grantExpiresAt: string;
+  readonly previewUrl?: string;
 }
 
 export interface AuthorizedReportDownload {

@@ -6,7 +6,6 @@ import {
   Card,
   CardContent,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { SendOutlined as SendOutlinedIcon } from '@mui/icons-material';
@@ -17,7 +16,7 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { DocumentSlotCode } from '../../api/contracts/types';
+import type { DocumentSlotCode, DocumentUploadPayload } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
@@ -27,6 +26,7 @@ import {
 } from '../../utilities/localizeRecord';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
+import { CitizenTextField } from '../../design-system/components/FormControls';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { StatusChip } from '../../design-system/components/StatusChip';
 
@@ -38,6 +38,7 @@ export function EvidenceResponsePage() {
   const queryClient = useQueryClient();
 
   const [responseNote, setResponseNote] = useState('');
+  const [noteError, setNoteError] = useState<string | undefined>(undefined);
   const [uploadingSlot, setUploadingSlot] = useState<DocumentSlotCode | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -49,8 +50,9 @@ export function EvidenceResponsePage() {
   });
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets'],
-    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal),
+    queryKey: ['reference-datasets', language, user?.userId],
+    queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
+    enabled: Boolean(accessToken),
   });
 
   const respondMutation = useMutation({
@@ -83,7 +85,7 @@ export function EvidenceResponsePage() {
 
   const handleUploadReplacement = async (
     slotCode: DocumentSlotCode,
-    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number }
+    fileMeta: DocumentUploadPayload
   ) => {
     const app = appQuery.data;
     if (!app) return;
@@ -211,7 +213,7 @@ export function EvidenceResponsePage() {
         <Card variant="outlined">
           <CardContent sx={{ p: 3 }}>
             <Stack spacing={2.25}>
-              <TextField
+              <CitizenTextField
                 id="evidence-response-note"
                 label={dict.evidence.responseNoteLabel}
                 placeholder={dict.evidence.responseNotePlaceholder}
@@ -219,7 +221,11 @@ export function EvidenceResponsePage() {
                 minRows={3}
                 required
                 value={responseNote}
-                onChange={(e) => setResponseNote(e.target.value)}
+                errorText={noteError}
+                onValueChange={(nextValue) => {
+                  setResponseNote(nextValue);
+                  if (noteError) setNoteError(undefined);
+                }}
               />
               <Stack direction="row" spacing={1.5} sx={{ justifyContent: "flex-end" }}>
                 <Button
@@ -234,9 +240,10 @@ export function EvidenceResponsePage() {
                   disabled={respondMutation.isPending}
                   onClick={() => {
                     if (responseNote.trim().length < 3) {
-                      setErrorMsg(dict.validation.requiredMin3);
+                      setNoteError(dict.validation.requiredMin3);
                       return;
                     }
+                    setNoteError(undefined);
                     setConfirmOpen(true);
                   }}
                 >

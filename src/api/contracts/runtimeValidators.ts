@@ -1325,6 +1325,20 @@ export function validateAuthorizedReportDownload(
   };
 }
 
+export function isSafeDocumentPreviewUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    return parsed.protocol === 'https:' || parsed.protocol === 'blob:';
+  } catch {
+    return false;
+  }
+}
+
 export function validateAuthorizedDocumentPreview(
   raw: unknown,
   operationId: string
@@ -1336,6 +1350,18 @@ export function validateAuthorizedDocumentPreview(
   if (version < 1) {
     throwUnexpectedResponse(operationId, 'AuthorizedDocumentPreview version must be >= 1.');
   }
+  const previewUrlRaw = optionalString(raw, 'previewUrl', operationId, 'AuthorizedDocumentPreview');
+  let previewUrl: string | undefined;
+  if (previewUrlRaw !== undefined && previewUrlRaw.trim() !== '') {
+    if (!isSafeDocumentPreviewUrl(previewUrlRaw)) {
+      throwUnexpectedResponse(
+        operationId,
+        'AuthorizedDocumentPreview previewUrl must use an authorized https: or blob: scheme.'
+      );
+    }
+    previewUrl = previewUrlRaw.trim();
+  }
+
   return {
     documentId: requireNonEmptyString(raw, 'documentId', operationId, 'AuthorizedDocumentPreview'),
     applicationId: requireNonEmptyString(raw, 'applicationId', operationId, 'AuthorizedDocumentPreview'),
@@ -1348,6 +1374,7 @@ export function validateAuthorizedDocumentPreview(
     uploadedAt: requireIsoTimestamp(raw, 'uploadedAt', operationId, 'AuthorizedDocumentPreview'),
     previewSummary: requireString(raw, 'previewSummary', operationId, 'AuthorizedDocumentPreview'),
     grantExpiresAt: requireIsoTimestamp(raw, 'grantExpiresAt', operationId, 'AuthorizedDocumentPreview'),
+    ...(previewUrl ? { previewUrl } : {}),
   };
 }
 

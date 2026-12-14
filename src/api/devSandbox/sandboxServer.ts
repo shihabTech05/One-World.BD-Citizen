@@ -30,6 +30,7 @@ import type {
   CompanyRosterCitizen,
   DashboardSummary,
   DocumentSlotCode,
+  DocumentUploadPayload,
   LanguageCode,
   NotificationItem,
   PaymentOrder,
@@ -96,6 +97,7 @@ class DevelopmentSandboxServer {
   private notifications: NotificationItem[];
   private idempotencyLedger: Map<string, unknown>;
   private claimRecoveryCooldowns: Map<string, number>;
+  private documentBlobs: Map<string, Blob>;
 
   constructor() {
     this.users = new Map(Object.entries(SYNTHETIC_USERS));
@@ -110,6 +112,7 @@ class DevelopmentSandboxServer {
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
     this.claimRecoveryCooldowns = new Map();
+    this.documentBlobs = new Map();
   }
 
   public reset(): void {
@@ -125,6 +128,7 @@ class DevelopmentSandboxServer {
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
     this.claimRecoveryCooldowns = new Map();
+    this.documentBlobs = new Map();
   }
 
   private resolveUserByIdentifier(identifier: string): AuthUserProfile | undefined {
@@ -1056,7 +1060,7 @@ class DevelopmentSandboxServer {
     token: string | null | undefined,
     applicationId: string,
     slotCode: DocumentSlotCode,
-    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number },
+    fileMeta: DocumentUploadPayload,
     expectedRevision: number
   ): CitizenApplication {
     const user = this.requireAuth(token, 'OW_CIT_DOC_001');
@@ -1079,8 +1083,20 @@ class DevelopmentSandboxServer {
         statusCode: 409,
       });
     }
+    if (!fileMeta.fileName.trim() || fileMeta.fileSizeBytes <= 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Uploaded document must have a valid file name and non-zero size.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
 
     const existingForSlot = app.documents.find((d) => d.slotCode === slotCode);
+    if (existingForSlot) {
+      this.documentBlobs.delete(existingForSlot.documentId);
+    }
+
     const nextDoc: ApplicationDocument = {
       documentId: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       slotCode,
@@ -1092,6 +1108,10 @@ class DevelopmentSandboxServer {
       version: (existingForSlot?.version ?? 0) + 1,
       previewSummary: `${fileMeta.fileName} (${fileMeta.mimeType})`,
     };
+
+    if (fileMeta.file) {
+      this.documentBlobs.set(nextDoc.documentId, fileMeta.file);
+    }
 
     const filtered = app.documents.filter((d) => d.slotCode !== slotCode);
     const updated: CitizenApplication = {
@@ -1129,6 +1149,8 @@ class DevelopmentSandboxServer {
         statusCode: 409,
       });
     }
+
+    this.documentBlobs.delete(documentId);
 
     const updated: CitizenApplication = {
       ...app,
@@ -1526,6 +1548,12 @@ class DevelopmentSandboxServer {
         statusCode: 404,
       });
     }
+    const storedBlob = this.documentBlobs.get(doc.documentId);
+    const previewUrl =
+      storedBlob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(storedBlob)
+        : undefined;
+
     return {
       documentId: doc.documentId,
       applicationId: app.applicationId,
@@ -1538,6 +1566,7 @@ class DevelopmentSandboxServer {
       uploadedAt: doc.uploadedAt,
       previewSummary: doc.previewSummary ?? `${doc.fileName} (${doc.mimeType})`,
       grantExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      ...(previewUrl ? { previewUrl } : {}),
     };
   }
 
