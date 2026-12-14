@@ -1312,8 +1312,8 @@ export const citizenApi = {
    * { expectedVersion, authorityConfirmed: true, authorityNoticeVersion, requestKey }
    * with ZERO additional top-level personal fields, requires an explicit authoritative
    * company revision (never defaults to 1), validates { citizen: CitizenView, case: CaseView },
-   * and transfers collected applicant details via canonical A02 PATCH /cases/{caseId}/draft
-   * (FM02–FM05) when a newly created DRAFT case is returned.
+   * and transfers collected applicant details via editable canonical A02 sections
+   * (FM03–FM05; FM02 service selection is server-fixed) when a newly created DRAFT case is returned.
    */
   async createCompanyRosterCitizen(
     accessToken: string | null,
@@ -1382,7 +1382,7 @@ export const citizenApi = {
       responseValidator: (raw, opId) => validateCompanyCitizenCreateResponse(raw, opId),
     });
 
-    // Transfer collected applicant details via canonical A02 PATCH /cases/{caseId}/draft (FM02-FM05)
+    // Transfer collected applicant details via editable canonical A02 sections (FM03-FM05; FM02 is server-fixed)
     // whenever OW13-A04 returns a newly created DRAFT case and applicant fields were supplied.
     const hasApplicantFields = Boolean(
       payload.fullNameEn.trim() ||
@@ -2805,7 +2805,7 @@ export const citizenApi = {
       );
     }
     // Citizen reopened-correction resubmission executes strictly through canonical Citizen endpoints:
-    // A02 PATCH /cases/:applicationId/draft (FM02-FM05 only, never FM07) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
+    // A02 PATCH /cases/:applicationId/draft (FM03-FM05 only; FM02 is server-fixed, never FM07) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
     // Never invokes Admin-only A56/A57 routes. The correction note is saved through canonical FM05 field F-0267.
     const editableSections =
       options?.formIds && options.formIds.length > 0

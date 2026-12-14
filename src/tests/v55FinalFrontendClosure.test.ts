@@ -76,7 +76,12 @@ test('V5.5 — CompanyRosterPage renders masked passport fallback, live authorit
   );
   assert.ok(
     src.includes('citizenApi.createCompanyRosterCitizen('),
-    'CompanyRosterPage must call createCompanyRosterCitizen so returned OW13-A04 DRAFT case is cached'
+    'CompanyRosterPage must call createCompanyRosterCitizen so the returned OW13-A04 DRAFT case is available'
+  );
+  assert.ok(
+    src.includes('citizenQueryKeys.applicationDetail(queryScope, result.case.applicationId)') &&
+      src.includes('queryClient.setQueryData('),
+    'CompanyRosterPage must cache the returned OW13-A04 DRAFT case for immediate detail navigation'
   );
   assert.ok(
     src.includes('dict.company.noLinkedCasesYet') && src.includes('dict.company.resetCasesPage'),

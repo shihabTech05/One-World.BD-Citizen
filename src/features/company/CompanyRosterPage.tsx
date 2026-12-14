@@ -187,7 +187,7 @@ export function CompanyRosterPage() {
   const addMutation = useMutation({
     mutationFn: () => {
       const authoritativeRevision = rosterQuery.data?.[0]?.revision;
-      return citizenApi.addCompanyRosterCitizen(
+      return citizenApi.createCompanyRosterCitizen(
         accessToken,
         {
           fullNameEn,
@@ -208,10 +208,16 @@ export function CompanyRosterPage() {
         createIdempotencyKey('roster')
       );
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      if (result.case) {
+        queryClient.setQueryData(
+          citizenQueryKeys.applicationDetail(queryScope, result.case.applicationId),
+          result.case
+        );
+      }
       setToastMessage(dict.company.citizenAddedToast);
       resetDialogState();
     },
