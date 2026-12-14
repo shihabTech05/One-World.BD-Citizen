@@ -2759,7 +2759,7 @@ export const citizenApi = {
     const consentVersion = (options?.consentVersion ?? CONSENT_NOTICE_VERSION).trim();
 
     const submittedCorrectionNote = correctionNote?.trim() ?? '';
-    const existingComments = formData.fm05.fm05_application_comments.trim();
+    const existingComments = (formData.fm05.fm05_application_comments ?? '').trim();
     const mergedComments = [existingComments, submittedCorrectionNote]
       .filter((value, index, all) => value && all.indexOf(value) === index)
       .join('\n');
