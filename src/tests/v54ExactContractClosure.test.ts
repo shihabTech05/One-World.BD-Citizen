@@ -47,6 +47,22 @@ function makeEnvelope(data: unknown, status = 200): Response {
   );
 }
 
+function makeCaseView(caseId: string, reference: string, revision: number) {
+  const versionSuffix = String(revision).padStart(12, '0');
+  return {
+    caseId,
+    reference,
+    applicationVersionId: `00000000-0000-4000-8000-${versionSuffix}`,
+    revision,
+    entryChannel: 'CITIZEN',
+    status: 'DRAFT',
+    fields: {},
+    documents: [],
+    allowedActions: ['A02'],
+    current: true,
+  };
+}
+
 function makeSampleApp(overrides?: Partial<CitizenApplication>): CitizenApplication {
   devSandboxServer.reset();
   const base = devSandboxServer.listApplications(
@@ -191,15 +207,8 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       body,
     });
     rev += 1;
-    // Canonical backend CaseView projection (uses caseId + version instead of full CitizenApplication)
-    return makeEnvelope({
-      caseId: sampleApp.applicationId,
-      caseCode: sampleApp.applicationCode,
-      status: 'DRAFT',
-      version: rev,
-      createdAt: sampleApp.createdAt,
-      updatedAt: '2026-12-14T10:15:00.000Z',
-    });
+    // Match the installed SQL CaseView response instead of a legacy caseCode/version fixture.
+    return makeEnvelope(makeCaseView(sampleApp.applicationId, sampleApp.applicationCode, rev));
   }) as typeof fetch;
 
   try {
@@ -228,12 +237,13 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
     assert.equal(calls[2].body.contactRoute, undefined);
     assert.equal(calls[3].body.contactRoute, undefined);
 
-    // Excluded UI-only FM04 keys must be stripped
-    const fm04Fields = calls[2].body.fields as Record<string, unknown>;
-    assert.equal('fm04_present_upazila' in fm04Fields, false);
-    assert.equal('fm04_permanent_upazila' in fm04Fields, false);
-    assert.equal('fm04_same_as_present' in fm04Fields, false);
-    assert.equal(fm04Fields.fm04_permanent_division, sampleApp.formData.fm04.fm04_present_division);
+    // Excluded workspace aliases must not leak; address values use exact canonical FieldMap IDs.
+    const fm03Fields = calls[1].body.fields as Record<string, unknown>;
+    assert.equal('fm04_present_upazila' in fm03Fields, false);
+    assert.equal('fm04_permanent_upazila' in fm03Fields, false);
+    assert.equal('fm04_same_as_present' in fm03Fields, false);
+    assert.equal(fm03Fields['F-0330'], sampleApp.formData.fm04.fm04_present_division);
+    assert.equal('fm04_permanent_division' in fm03Fields, false);
 
     // Negative: FM07 MUST be rejected before network dispatch
     await assert.rejects(
@@ -271,14 +281,7 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       if (attempt === 1) {
         throw new TypeError('Simulated lost response network drop');
       }
-      return makeEnvelope({
-        caseId: sampleApp.applicationId,
-        caseCode: sampleApp.applicationCode,
-        status: 'DRAFT',
-        version: 7,
-        createdAt: sampleApp.createdAt,
-        updatedAt: '2026-12-14T10:20:00.000Z',
-      });
+      return makeEnvelope(makeCaseView(sampleApp.applicationId, sampleApp.applicationCode, 7));
     }) as typeof fetch;
 
     await assert.rejects(() =>
@@ -454,28 +457,18 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
           createdAt: '2026-12-14T11:00:00.000Z',
         },
         case: {
-          caseId: 'case-ow13-01',
-          caseCode: 'OWBD-2026-OW1301',
+          ...makeCaseView('case-ow13-01', 'OWBD-2026-OW1301', 1),
           companyId: 'comp-dhaka-01',
           citizenId: 'cit-ow13-01',
-          status: 'DRAFT',
-          version: 1,
-          createdAt: '2026-12-14T11:00:00.000Z',
-          updatedAt: '2026-12-14T11:00:00.000Z',
         },
       });
     }
     if (method === 'PATCH' && url.endsWith('/cases/case-ow13-01/draft')) {
       caseRev += 1;
       return makeEnvelope({
-        caseId: 'case-ow13-01',
-        caseCode: 'OWBD-2026-OW1301',
+        ...makeCaseView('case-ow13-01', 'OWBD-2026-OW1301', caseRev),
         companyId: 'comp-dhaka-01',
         citizenId: 'cit-ow13-01',
-        status: 'DRAFT',
-        version: caseRev,
-        createdAt: '2026-12-14T11:00:00.000Z',
-        updatedAt: '2026-12-14T11:01:00.000Z',
       });
     }
     if (method === 'GET' && url.includes('/company/citizens/cit-ow13-01')) {
@@ -924,3 +917,4 @@ test('A02 canonical field groups and CaseView normalization keep server-only fac
   assert.equal(validated.isLocked, undefined);
   assert.equal(validated.createdAt, undefined);
 });
+

@@ -4,6 +4,7 @@ import { Box, Container } from '@mui/material';
 import { useAuth } from '../providers/AuthProvider';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { PortalLayout } from '../layouts/PortalLayout';
+import { AuthModalProvider } from '../../features/authentication/AuthModal';
 import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
 import type { AccountType, CitizenPermission } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
@@ -197,7 +198,14 @@ export function AppRouter() {
         <Routes>
           {/* Public & Managed Auth Routes */}
           <Route element={<PublicLayout />}>
-            <Route path="/" element={<PublicHomePage />} />
+            <Route
+              path="/"
+              element={
+                <AuthModalProvider>
+                  <PublicHomePage />
+                </AuthModalProvider>
+              }
+            />
             <Route path="/wellbeing" element={<WellbeingPage />} />
             <Route path="/guidance" element={<WellbeingPage />} />
             <Route
@@ -285,3 +293,4 @@ export function AppRouter() {
     </BrowserRouter>
   );
 }
+

@@ -2284,7 +2284,7 @@ export function validateApplicationFormData(raw: unknown, operationId: string): 
     const value = source[key];
     if (value === undefined || value === null || value === '') return '' as T;
     if (typeof value !== 'string' || !allowed.has(value as T)) {
-      throwUnexpectedResponse(operationId, `${label}.${key} has an invalid value.`);
+      throwUnexpectedResponse(operationId, `invalid enum value for "${key}" in ${label}.`);
     }
     return value as T;
   };
@@ -2987,3 +2987,4 @@ export function formatUserFacingApiError(error: unknown, dict: TranslationDictio
   }
   return dict.common.somethingWentWrong;
 }
+

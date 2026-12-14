@@ -597,6 +597,8 @@ export const sr: TranslationDictionary = {
     dueBy: 'Рок за одговор',
     officePrompt: 'Детаљи захтева канцеларије',
     requiredSlotsHeading: 'Потребна поља за заменска документа',
+    attachRequestDocument: 'Приложите једну датотеку доказа директно овом захтеву.',
+    responseFileRequired: 'Отпремите тражену датотеку доказа пре слања одговора.',
     responseNoteLabel: 'Објашњење / напомена подносиоца',
     responseNotePlaceholder:
       'Објасните отпремљени заменски документ или разјасните неслагање које је навела канцеларија...',
@@ -687,6 +689,7 @@ export const sr: TranslationDictionary = {
     experienceRange: 'Унесите године искуства између 0 и 45.',
     salaryMinimum: 'Износ зараде мора бити већи од нуле.',
     salaryFormat: 'Унесите позитиван децимални износ са највише две децимале.',
+    maxLength: 'Ово поље премашује дозвољену максималну дужину.',
     documentRequired: 'Отпремите важећу датотеку за ово обавезно поље документа.',
     declarationRequired: 'Морате прихватити ову изјаву пре подношења.',
     invalidFileType: 'Неподржан формат датотеке. Отпремите PDF, JPG или PNG.',
@@ -709,3 +712,4 @@ export const sr: TranslationDictionary = {
     selectDivisionFirst: 'Прво изаберите област.',
   },
 };
+

@@ -22,13 +22,66 @@ import {
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useLocalization } from '../../localization/i18n';
 import { BRAND_ASSETS } from '../../app/configuration/env';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { toLocaleDigits } from '../../utilities/format';
+import { citizenApi } from '../../api/endpoints/citizenApi';
+import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
+import { citizenQueryKeys } from '../../app/configuration/queryKeys';
+import { useAuthModal } from '../authentication/AuthModal';
+import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
+import { selectLocalizedStringList, selectLocalizedText } from '../../utilities/localizeRecord';
+
+function WellbeingGuidesSection() {
+  const { dict, language } = useLocalization();
+  const { data: articles = [], isLoading, error, refetch } = useQuery({
+    queryKey: citizenQueryKeys.publicWellbeing(language),
+    queryFn: ({ signal }) => citizenApi.getWellbeingContent(signal, language),
+  });
+
+  return (
+    <Box sx={{ mt: 3 }}>
+      <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
+        {dict.wellbeing.title}
+      </Typography>
+      {isLoading ? (
+        <LoadingSkeleton rows={2} />
+      ) : error ? (
+        <ErrorState message={formatUserFacingApiError(error, dict)} onRetry={() => refetch()} />
+      ) : articles.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">{dict.common.noData}</Typography>
+      ) : (
+        <Grid container spacing={2}>
+          {articles.map((article) => (
+            <Grid key={article.articleId} size={{ xs: 12, md: 6 }}>
+              <Card variant="outlined" sx={{ height: '100%' }}>
+                <CardContent sx={{ p: 2.5 }}>
+                  <Typography variant="h6" sx={{ mb: 1 }}>
+                    {selectLocalizedText(language, { en: article.titleEn, bn: article.titleBn, sr: article.titleSr })}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                    {selectLocalizedText(language, { en: article.summaryEn, bn: article.summaryBn, sr: article.summarySr })}
+                  </Typography>
+                  <Stack spacing={0.75}>
+                    {selectLocalizedStringList(language, { en: article.pointsEn, bn: article.pointsBn, sr: article.pointsSr })
+                      .slice(0, 3)
+                      .map((point) => <Typography key={point} variant="body2">• {point}</Typography>)}
+                  </Stack>
+                </CardContent>
+              </Card>
+            </Grid>
+          ))}
+        </Grid>
+      )}
+    </Box>
+  );
+}
 
 export function PublicHomePage() {
   const { dict, language } = useLocalization();
+  const { openAuthModal } = useAuthModal();
 
   const trustPoints = [
     { label: dict.publicHome.trustPoint1Label, value: dict.publicHome.trustPoint1Value },
@@ -59,9 +112,9 @@ export function PublicHomePage() {
   ];
 
   return (
-    <Box>
+      <Box>
       {/* Hero Container (Figma 67:142 adapted to One World.BD Blue System) */}
-      <Box
+      <Box id="overview"
         sx={{
           backgroundColor: DESIGN_TOKENS.colors.surface,
           borderBottom: '1px solid',
@@ -124,8 +177,7 @@ export function PublicHomePage() {
                   sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
                 >
                   <Button
-                    component={RouterLink}
-                    to="/auth/login"
+                    onClick={() => openAuthModal('login')}
                     variant="contained"
                     size="large"
                     endIcon={<ArrowForwardIcon />}
@@ -133,8 +185,7 @@ export function PublicHomePage() {
                     {dict.publicHome.heroPrimaryCta}
                   </Button>
                   <Button
-                    component={RouterLink}
-                    to="/auth/register"
+                    onClick={() => openAuthModal('register')}
                     variant="outlined"
                     size="large"
                     sx={{ backgroundColor: DESIGN_TOKENS.colors.surface }}
@@ -145,8 +196,9 @@ export function PublicHomePage() {
 
                 <Box sx={{ mt: 2 }}>
                   <MuiLink
-                    component={RouterLink}
-                    to="/auth/activate"
+                    component="button"
+                    type="button"
+                    onClick={() => openAuthModal('activate')}
                     underline="hover"
                     sx={{
                       minHeight: DESIGN_TOKENS.controls.touchTargetMin,
@@ -217,7 +269,7 @@ export function PublicHomePage() {
       </Box>
 
       {/* Connected 4-Stage Process Timeline */}
-      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
+      <Container id="how-it-works" maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
         <Box sx={{ maxWidth: 700, mb: 5 }}>
           <Typography
             variant="h2"
@@ -285,7 +337,7 @@ export function PublicHomePage() {
       </Container>
 
       {/* Eligibility & Office Coordination */}
-      <Box
+      <Box id="eligibility"
         sx={{
           backgroundColor: 'background.paper',
           borderTop: '1px solid',
@@ -362,7 +414,7 @@ export function PublicHomePage() {
       </Box>
 
       {/* Account Pathways: Individual vs Authorized Company */}
-      <Container maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
+      <Container id="pathways" maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
         <Typography
           variant="h2"
           sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, mb: 4, textWrap: 'balance' }}
@@ -407,10 +459,10 @@ export function PublicHomePage() {
                   </Typography>
                 </Box>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <Button component={RouterLink} to="/auth/register" variant="contained">
+                  <Button onClick={() => openAuthModal('register')} variant="contained">
                     {dict.nav.register}
                   </Button>
-                  <Button component={RouterLink} to="/auth/activate" variant="outlined">
+                  <Button onClick={() => openAuthModal('activate')} variant="outlined">
                     {dict.publicHome.claimActionLabel}
                   </Button>
                 </Stack>
@@ -454,10 +506,10 @@ export function PublicHomePage() {
                   </Typography>
                 </Box>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <Button component={RouterLink} to="/auth/register?type=COMPANY" variant="contained">
+                  <Button onClick={() => openAuthModal('register', { accountType: 'COMPANY' })} variant="contained">
                     {dict.nav.register}
                   </Button>
-                  <Button component={RouterLink} to="/auth/login" variant="outlined">
+                  <Button onClick={() => openAuthModal('login')} variant="outlined">
                     {dict.nav.signIn}
                   </Button>
                 </Stack>
@@ -468,7 +520,7 @@ export function PublicHomePage() {
       </Container>
 
       {/* Help, Wellbeing Guidance & Interactive FAQ Accordion */}
-      <Box
+      <Box id="wellbeing"
         sx={{
           backgroundColor: 'background.paper',
           borderTop: '1px solid',
@@ -518,9 +570,10 @@ export function PublicHomePage() {
                   </Button>
                 </CardContent>
               </Card>
+              <WellbeingGuidesSection />
             </Grid>
 
-            <Grid size={{ xs: 12, lg: 7 }}>
+            <Grid id="faq" size={{ xs: 12, lg: 7 }}>
               <Box sx={{ mb: 3 }}>
                 <Typography
                   variant="h2"
@@ -574,3 +627,4 @@ export function PublicHomePage() {
     </Box>
   );
 }
+

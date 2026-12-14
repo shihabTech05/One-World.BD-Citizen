@@ -22,7 +22,8 @@ import type {
  * FM07 is review/finalize only (A07/A08) and MUST NEVER be dispatched to PATCH /cases/{id}/draft.
  */
 export const CANONICAL_DRAFT_FORM_SECTIONS: readonly DraftFormSectionId[] = [
-  // FM02 is fixed by the server and has no client-write fields.
+  // FM02 is dispatched with an empty field map; its service values remain server-owned.
+  'FM02',
   'FM03',
   'FM04',
   'FM05',
@@ -86,6 +87,9 @@ function validateCanonicalSectionFields(
         throw new Error('F-0111 must be a positive salary with at most two decimal places.');
       }
       continue;
+    }
+    if (fieldId === 'F-0267' && typeof value === 'string' && value.trim().length > 2000) {
+      throw new Error('F-0267 exceeds the canonical 2,000-character limit.');
     }
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       throw new Error(`${fieldId} has an invalid canonical value type.`);
@@ -223,9 +227,6 @@ export function buildCanonicalA02DraftBody(params: {
   fields: Record<string, unknown>;
   contactRoute?: ContactRoutePreference;
 } {
-  if (params.formId === 'FM02') {
-    throw new Error('FM02 service values are fixed by the server and cannot be submitted.');
-  }
   if (params.contactRoute !== undefined && params.formId !== 'FM03') {
     throw new Error('contactRoute is only permitted on FM03 draft mutations.');
   }

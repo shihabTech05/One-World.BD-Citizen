@@ -591,6 +591,8 @@ export const en = {
     dueBy: 'Response Due By',
     officePrompt: 'Office Request Details',
     requiredSlotsHeading: 'Required Replacement Document Slots',
+    attachRequestDocument: 'Attach one evidence file directly to this request.',
+    responseFileRequired: 'Upload the requested evidence file before submitting your response.',
     responseNoteLabel: 'Applicant Explanation / Clarification Note',
     responseNotePlaceholder:
       'Explain the replacement document uploaded or clarify any discrepancy noted by the office...',
@@ -681,6 +683,7 @@ export const en = {
     experienceRange: 'Enter experience years between 0 and 45.',
     salaryMinimum: 'Salary must be greater than zero.',
     salaryFormat: 'Enter a positive decimal amount with up to two decimal places.',
+    maxLength: 'This field exceeds the maximum permitted length.',
     documentRequired: 'Upload a valid file for this required document slot.',
     declarationRequired: 'You must accept this declaration before submitting.',
     invalidFileType: 'Unsupported file format. Upload PDF, JPG, or PNG.',
@@ -709,3 +712,4 @@ type DeepString<T> = {
 };
 
 export type TranslationDictionary = DeepString<typeof en>;
+

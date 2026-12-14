@@ -102,7 +102,7 @@ test('FM04 enforces permanent address conditionally and does not require exclude
   assert.equal(errors.fm04_permanent_postal_code, 'validation.postalCodeFormat');
 });
 
-test('FM05 enforces minimum salary and required employer details', () => {
+test('FM05 enforces a positive canonical salary, currency, and required employer details', () => {
   const base = createEmptyApplicationForm().fm05;
   const errors = validateFM05({
     ...base,
@@ -114,9 +114,25 @@ test('FM05 enforces minimum salary and required employer details', () => {
     fm05_serbia_employer_city: 'SRB-BG',
     fm05_job_title_serbia: 'Technician',
     fm05_contract_reference: 'REF-100',
-    fm05_expected_monthly_salary_eur: '250',
+    fm04_salary_currency: 'EUR',
+    fm05_expected_monthly_salary_eur: '0',
   });
   assert.equal(errors.fm05_expected_monthly_salary_eur, 'validation.salaryMinimum');
+
+  const positiveErrors = validateFM05({
+    ...base,
+    fm05_education_level: 'DIPLOMA',
+    fm05_primary_trade: 'TRD-ELEC',
+    fm05_experience_years: '4',
+    fm05_current_occupation: 'Electrician',
+    fm05_serbia_employer_name: 'Balkan Grid',
+    fm05_serbia_employer_city: 'SRB-BG',
+    fm05_job_title_serbia: 'Technician',
+    fm05_contract_reference: 'REF-100',
+    fm04_salary_currency: 'EUR',
+    fm05_expected_monthly_salary_eur: '0.01',
+  });
+  assert.equal(positiveErrors.fm05_expected_monthly_salary_eur, undefined);
 });
 
 test('FM06 validates required document slots and file size/type constraints', () => {
@@ -156,3 +172,4 @@ test('Bengali numeral/currency formatting for BDT 1,100 schedule and EN/BN dicti
   assert.deepEqual(Object.keys(en).sort(), Object.keys(bn).sort());
   assert.deepEqual(Object.keys(en.status).sort(), Object.keys(bn.status).sort());
 });
+

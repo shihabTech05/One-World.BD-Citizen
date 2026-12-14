@@ -48,6 +48,21 @@ import { selectDisplayName, selectLocalizedText } from '../../utilities/localize
 import { isValidBdPhone, isValidEmail, isValidNid, isValidPassport } from '../../utilities/validation';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
+function maskPassportNumber(passportNumber?: string, passportMasked?: string): string {
+  if (passportMasked) return passportMasked;
+  const value = passportNumber?.trim();
+  if (!value) return '—';
+  if (value.length <= 5) return '•'.repeat(value.length);
+  return `${value[0]}${'*'.repeat(value.length - 5)}${value.slice(-4)}`;
+}
+
+function maskNationalId(nidNumber?: string, nidMasked?: string): string {
+  if (nidMasked) return nidMasked;
+  const value = nidNumber?.trim();
+  if (!value) return '—';
+  return value.length <= 4 ? '•'.repeat(value.length) : `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
+}
+
 export function CompanyRosterPage() {
   const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
@@ -311,7 +326,7 @@ export function CompanyRosterPage() {
         label: dict.wizard.fm03.passportNumber,
         render: (row) => (
           <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
-            {row.passportNumber}
+            {maskPassportNumber(row.passportNumber, row.passportMasked)}
           </Typography>
         ),
       },
@@ -443,7 +458,7 @@ export function CompanyRosterPage() {
                 <StatusChip status={row.claimStatus} />
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
-                {row.passportNumber} · {row.claimCode ?? '—'}
+                {maskPassportNumber(row.passportNumber, row.passportMasked)} · {row.claimCode ?? '—'}
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                 <Button
@@ -661,7 +676,7 @@ export function CompanyRosterPage() {
                     {dict.company.detailPassportLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
-                    {detailQuery.data.citizen.passportMasked || detailQuery.data.citizen.passportNumber || '—'}
+                    {maskPassportNumber(detailQuery.data.citizen.passportNumber, detailQuery.data.citizen.passportMasked)}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -669,7 +684,7 @@ export function CompanyRosterPage() {
                     {dict.company.detailNidLabel}
                   </Typography>
                   <Typography variant="body1" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, fontWeight: 600 }}>
-                    {detailQuery.data.citizen.nidMasked || detailQuery.data.citizen.nidNumber || '—'}
+                    {maskNationalId(detailQuery.data.citizen.nidNumber, detailQuery.data.citizen.nidMasked)}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -820,3 +835,4 @@ export function CompanyRosterPage() {
     </Box>
   );
 }
+

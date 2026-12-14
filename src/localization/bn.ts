@@ -593,6 +593,8 @@ export const bn: TranslationDictionary = {
     dueBy: 'জমা দেওয়ার শেষ তারিখ',
     officePrompt: 'অফিসের অনুরোধের বিবরণ',
     requiredSlotsHeading: 'প্রয়োজনীয় প্রতিস্থাপন নথি স্লট',
+    attachRequestDocument: 'এই অনুরোধের সঙ্গে সরাসরি একটি প্রমাণের নথি যুক্ত করুন।',
+    responseFileRequired: 'উত্তর জমা দেওয়ার আগে অনুরোধ করা প্রমাণের নথি আপলোড করুন।',
     responseNoteLabel: 'আবেদনকারীর ব্যাখ্যা / মন্তব্য',
     responseNotePlaceholder: 'আপলোড করা প্রতিস্থাপন নথি বা অফিসের নির্দেশনা সম্পর্কে ব্যাখ্যা লিখুন...',
     submitResponseBtn: 'অতিরিক্ত নথির উত্তর জমা দিন',
@@ -681,6 +683,7 @@ export const bn: TranslationDictionary = {
     experienceRange: 'অভিজ্ঞতার বছর ০ থেকে ৪৫ এর মধ্যে হতে হবে।',
     salaryMinimum: 'বেতনের পরিমাণ শূন্যের বেশি হতে হবে।',
     salaryFormat: 'দুই দশমিক ঘর পর্যন্ত ধনাত্মক দশমিক বেতনের পরিমাণ লিখুন।',
+    maxLength: 'এই ঘরটি অনুমোদিত সর্বোচ্চ দৈর্ঘ্য অতিক্রম করেছে।',
     documentRequired: 'এই আবশ্যিক ডকুমেন্ট স্লটের জন্য বৈধ ফাইল আপলোড করুন।',
     declarationRequired: 'জমা দেওয়ার আগে এই ঘোষণাটি সম্মত হতে হবে।',
     invalidFileType: 'অসমর্থিত ফাইল ফরম্যাট। PDF, JPG বা PNG আপলোড করুন।',
@@ -703,3 +706,4 @@ export const bn: TranslationDictionary = {
     selectDivisionFirst: 'প্রথমে বিভাগ নির্বাচন করুন।',
   },
 };
+

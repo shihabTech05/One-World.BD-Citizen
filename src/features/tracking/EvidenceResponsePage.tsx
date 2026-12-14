@@ -47,6 +47,7 @@ export function EvidenceResponsePage() {
   const [noteError, setNoteError] = useState<string | undefined>(undefined);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [responseAttachment, setResponseAttachment] = useState<UploadAttachmentView | null>(null);
+  const [responseAttachmentRequestId, setResponseAttachmentRequestId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -77,6 +78,15 @@ export function EvidenceResponsePage() {
           message: dict.evidence.missingRequestVersion,
           operationId: 'A27',
           statusCode: 400,
+        });
+      }
+      if (openReq.requiredSlots.length > 0 && (!responseAttachment || responseAttachmentRequestId !== openReq.requestId)) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: dict.evidence.responseFileRequired,
+          operationId: 'A27',
+          statusCode: 400,
+          fieldErrors: { 'F-0474': 'validation.documentRequired' },
         });
       }
       const responseVersion = responseAttachment?.parentVersion ?? (requestVersion as number);
@@ -137,6 +147,7 @@ export function EvidenceResponsePage() {
         file
       );
       setResponseAttachment(attachment);
+      setResponseAttachmentRequestId(latestRequest.requestId);
       await requestsQuery.refetch();
     } catch (err) {
       reportClientDiagnostic('EvidenceResponsePage.uploadRequestScopedEvidence', err);
@@ -251,9 +262,7 @@ export function EvidenceResponsePage() {
             <Stack spacing={1.5}>
               <Typography variant="h6">{dict.evidence.requiredSlotsHeading}</Typography>
               <Typography variant="body2" color="text.secondary">
-                {language === 'bn'
-                  ? 'একটি অনুরোধ-নির্দিষ্ট প্রমাণের নথি সংযুক্ত করুন।'
-                  : 'Attach one evidence file directly to this request.'}
+                {dict.evidence.attachRequestDocument}
               </Typography>
               {responseAttachment && (
                 <Alert severity="success">
@@ -310,6 +319,10 @@ export function EvidenceResponsePage() {
                       setNoteError(dict.validation.requiredMin3);
                       return;
                     }
+                    if (openRequest?.requiredSlots.length && (!responseAttachment || responseAttachmentRequestId !== openRequest.requestId)) {
+                      setErrorMsg(dict.evidence.responseFileRequired);
+                      return;
+                    }
                     setNoteError(undefined);
                     setConfirmOpen(true);
                   }}
@@ -334,3 +347,4 @@ export function EvidenceResponsePage() {
     </Box>
   );
 }
+

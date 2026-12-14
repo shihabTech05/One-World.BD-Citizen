@@ -1740,7 +1740,7 @@ export const citizenApi = {
           ? { contactRoute: options.contactRoute }
           : {}),
       });
-      if (Object.keys(draftBody.fields).length === 0 && !draftBody.contactRoute) {
+      if (Object.keys(draftBody.fields).length === 0 && !draftBody.contactRoute && formId !== 'FM02') {
         continue;
       }
       try {
@@ -2347,7 +2347,6 @@ export const citizenApi = {
       baseUrlOverride?: string;
       consentVersion?: string;
       consentAccepted?: boolean;
-      correctionNote?: string;
     }
   ): Promise<CitizenApplication> {
     const operationId = CITIZEN_API_OPERATIONS.APP_SUBMIT.operationId;
@@ -2384,7 +2383,6 @@ export const citizenApi = {
       );
     }
     const accountContext = getRegisteredSessionAccountContext(accessToken);
-    const trimmedCorrectionNote = options?.correctionNote?.trim();
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SUBMIT,
       baseUrlOverride: options?.baseUrlOverride,
@@ -2394,7 +2392,6 @@ export const citizenApi = {
       body: {
         consentVersion,
         consentAccepted: true,
-        ...(trimmedCorrectionNote ? { correctionNote: trimmedCorrectionNote } : {}),
       },
       expectedRevision,
       idempotencyKey,
@@ -2761,6 +2758,28 @@ export const citizenApi = {
       );
     const consentVersion = (options?.consentVersion ?? CONSENT_NOTICE_VERSION).trim();
 
+    const submittedCorrectionNote = correctionNote?.trim() ?? '';
+    const existingComments = formData.fm05.fm05_application_comments.trim();
+    const mergedComments = [existingComments, submittedCorrectionNote]
+      .filter((value, index, all) => value && all.indexOf(value) === index)
+      .join('\n');
+    if (mergedComments.length > 2000) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Correction comments exceed the canonical 2,000-character limit.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { fm05_application_comments: 'validation.maxLength' },
+      });
+    }
+    const correctionFormData: ApplicationFormData = {
+      ...formData,
+      fm05: {
+        ...formData.fm05,
+        fm05_application_comments: mergedComments || formData.fm05.fm05_application_comments,
+      },
+    };
+
     if (consentAccepted !== true || !consentVersion) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
@@ -2787,7 +2806,7 @@ export const citizenApi = {
     }
     // Citizen reopened-correction resubmission executes strictly through canonical Citizen endpoints:
     // A02 PATCH /cases/:applicationId/draft (FM02-FM05 only, never FM07) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
-    // Never invokes Admin-only A56/A57 routes and preserves correctionNote rather than silently dropping it.
+    // Never invokes Admin-only A56/A57 routes. The correction note is saved through canonical FM05 field F-0267.
     const editableSections =
       options?.formIds && options.formIds.length > 0
         ? options.formIds
@@ -2796,11 +2815,13 @@ export const citizenApi = {
     await citizenApi.saveDraft(
       accessToken,
       applicationId,
-      formData,
+      correctionFormData,
       expectedRevision,
       {
         baseUrlOverride: options?.baseUrlOverride,
-        formIds: editableSections,
+        formIds: submittedCorrectionNote && !editableSections.includes('FM05')
+          ? [...editableSections, 'FM05']
+          : editableSections,
       }
     );
     const previewApp = await citizenApi.getApplicationPreview(
@@ -2812,14 +2833,13 @@ export const citizenApi = {
     return citizenApi.submitApplication(
       accessToken,
       applicationId,
-      formData,
+      correctionFormData,
       previewApp.revision,
       idempotencyKey,
       {
         baseUrlOverride: options?.baseUrlOverride,
         consentVersion,
         consentAccepted: true,
-        ...(correctionNote?.trim() ? { correctionNote: correctionNote.trim() } : {}),
       }
     );
   },
@@ -3173,3 +3193,4 @@ export const citizenApi = {
     return { ...hosted.user, preferredLanguage: language === 'BN' ? 'bn' : 'en' };
   },
 };
+

@@ -498,7 +498,12 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     assert.ok(reopenedCalls[2].url.endsWith(`/cases/${sample.applicationId}/finalize`));
     assert.equal(reopenedCalls[2].body?.expectedVersion, 6);
     assert.equal(reopenedCalls[2].body?.requestKey, UUID_KEY);
-    assert.equal(reopenedCalls[2].body?.correctionNote, 'Corrected employer contract reference.');
+    assert.equal(
+      (reopenedCalls[0].body?.fields as Record<string, unknown>)?.['F-0267'],
+      'Corrected employer contract reference.',
+      'Correction comments persist through canonical FM05 field F-0267'
+    );
+    assert.equal('correctionNote' in (reopenedCalls[2].body ?? {}), false);
     assert.equal(
       calls.some((c) => c.url.includes('/admin/corrections/')),
       false,
@@ -656,3 +661,4 @@ test('V5.3 Governance & Metrics Honesty: 36/36 frontend contracts reconciled (32
   assert.equal(applicableWps.filter((wp) => wp.contractReconciliation === 'PASS').length, 29);
   assert.deepEqual(partialIds, ['P02-C09']);
 });
+
