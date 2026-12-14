@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Autocomplete,
+  Box,
   Checkbox,
   CircularProgress,
   FormControl,
@@ -13,10 +14,71 @@ import {
   Radio,
   RadioGroup,
   TextField,
+  Typography,
   type TextFieldProps,
 } from '@mui/material';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import { DESIGN_TOKENS } from '../tokens/tokens';
+
+const TOP_LABELED_INPUT_SX = {
+  '& .MuiOutlinedInput-root': {
+    borderRadius: '12px',
+    minHeight: 52,
+    backgroundColor: DESIGN_TOKENS.colors.surface,
+    fontSize: '0.975rem',
+    '& fieldset': {
+      borderColor: DESIGN_TOKENS.colors.border,
+      transition: 'border-color 150ms ease, box-shadow 150ms ease',
+    },
+    '&:hover fieldset': {
+      borderColor: DESIGN_TOKENS.colors.borderStrong,
+    },
+    '&.Mui-focused fieldset': {
+      borderColor: DESIGN_TOKENS.colors.brandPrimary,
+      borderWidth: '1.5px',
+    },
+  },
+  '& .MuiOutlinedInput-input': {
+    py: 1.65,
+    '&::placeholder': {
+      color: '#64748B',
+      opacity: 0.85,
+    },
+  },
+} as const;
+
+function TopFieldLabel({
+  htmlFor,
+  label,
+  required,
+}: {
+  htmlFor: string;
+  label: string;
+  required?: boolean;
+}) {
+  return (
+    <Typography
+      component="label"
+      htmlFor={htmlFor}
+      sx={{
+        display: 'block',
+        mb: 0.9,
+        fontSize: '0.9375rem',
+        fontWeight: 500,
+        color: DESIGN_TOKENS.colors.inkPrimary,
+        lineHeight: 1.4,
+      }}
+    >
+      {label}
+      {required ? (
+        <Box component="span" aria-hidden="true" sx={{ color: DESIGN_TOKENS.colors.statusError, ml: 0.35 }}>
+          *
+        </Box>
+      ) : null}
+    </Typography>
+  );
+}
 
 export interface SelectOption<TValue extends string = string> {
   readonly value: TValue;
@@ -33,6 +95,8 @@ export interface CitizenTextFieldProps
   errorText?: string;
   helperText?: string;
   uppercase?: boolean;
+  labelPlacement?: 'floating' | 'top';
+  startIcon?: React.ReactNode;
 }
 
 export function CitizenTextField({
@@ -43,20 +107,52 @@ export function CitizenTextField({
   errorText,
   helperText,
   uppercase = false,
+  labelPlacement = 'floating',
+  startIcon,
   fullWidth = true,
+  required,
+  slotProps,
+  sx,
   ...rest
 }: CitizenTextFieldProps) {
-  return (
+  const isTop = labelPlacement === 'top';
+  const mergedStartAdornment = startIcon ? (
+    <InputAdornment position="start" sx={{ color: '#94A3B8', mr: 0.75 }}>
+      {startIcon}
+    </InputAdornment>
+  ) : undefined;
+
+  const field = (
     <TextField
       id={id}
-      label={label}
+      label={isTop ? undefined : label}
+      required={required}
       value={value}
       fullWidth={fullWidth}
       error={Boolean(errorText)}
       helperText={errorText || helperText}
       onChange={(e) => onValueChange(uppercase ? e.target.value.toUpperCase() : e.target.value)}
+      slotProps={{
+        ...slotProps,
+        input: {
+          ...(typeof slotProps?.input === 'object' && slotProps.input !== null ? slotProps.input : {}),
+          ...(mergedStartAdornment ? { startAdornment: mergedStartAdornment } : {}),
+        },
+      }}
+      sx={isTop ? [TOP_LABELED_INPUT_SX, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])] : sx}
       {...rest}
     />
+  );
+
+  if (!isTop) {
+    return field;
+  }
+
+  return (
+    <Box sx={{ width: fullWidth ? '100%' : 'auto' }}>
+      <TopFieldLabel htmlFor={id} label={label} required={required} />
+      {field}
+    </Box>
   );
 }
 
@@ -70,6 +166,8 @@ export interface CitizenPasswordFieldProps
   helperText?: string;
   showPasswordLabel: string;
   hidePasswordLabel: string;
+  labelPlacement?: 'floating' | 'top';
+  startIcon?: React.ReactNode;
 }
 
 export function CitizenPasswordField({
@@ -81,16 +179,27 @@ export function CitizenPasswordField({
   helperText,
   showPasswordLabel,
   hidePasswordLabel,
+  labelPlacement = 'floating',
+  startIcon,
   fullWidth = true,
+  required,
   slotProps,
+  sx,
   ...rest
 }: CitizenPasswordFieldProps) {
   const [visible, setVisible] = useState(false);
+  const isTop = labelPlacement === 'top';
+  const mergedStartAdornment = startIcon ? (
+    <InputAdornment position="start" sx={{ color: '#94A3B8', mr: 0.75 }}>
+      {startIcon}
+    </InputAdornment>
+  ) : undefined;
 
-  return (
+  const field = (
     <TextField
       id={id}
-      label={label}
+      label={isTop ? undefined : label}
+      required={required}
       type={visible ? 'text' : 'password'}
       value={value}
       fullWidth={fullWidth}
@@ -100,6 +209,7 @@ export function CitizenPasswordField({
       slotProps={{
         ...slotProps,
         input: {
+          ...(mergedStartAdornment ? { startAdornment: mergedStartAdornment } : {}),
           endAdornment: (
             <InputAdornment position="end">
               <IconButton
@@ -107,15 +217,32 @@ export function CitizenPasswordField({
                 onClick={() => setVisible((prev) => !prev)}
                 edge="end"
                 size="small"
+                sx={{ color: '#64748B' }}
               >
-                {visible ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                {visible ? (
+                  <VisibilityOffOutlinedIcon fontSize="small" />
+                ) : (
+                  <VisibilityOutlinedIcon fontSize="small" />
+                )}
               </IconButton>
             </InputAdornment>
           ),
         },
       }}
+      sx={isTop ? [TOP_LABELED_INPUT_SX, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])] : sx}
       {...rest}
     />
+  );
+
+  if (!isTop) {
+    return field;
+  }
+
+  return (
+    <Box sx={{ width: fullWidth ? '100%' : 'auto' }}>
+      <TopFieldLabel htmlFor={id} label={label} required={required} />
+      {field}
+    </Box>
   );
 }
 
@@ -327,6 +454,8 @@ export interface CitizenPhoneFieldProps
   onValueChange: (value: string) => void;
   errorText?: string;
   helperText?: string;
+  labelPlacement?: 'floating' | 'top';
+  startIcon?: React.ReactNode;
 }
 
 export function CitizenPhoneField({
@@ -337,15 +466,27 @@ export function CitizenPhoneField({
   errorText,
   helperText,
   placeholder = '+8801712345678',
+  labelPlacement = 'floating',
+  startIcon,
   fullWidth = true,
+  required,
   slotProps,
+  sx,
   ...rest
 }: CitizenPhoneFieldProps) {
-  return (
+  const isTop = labelPlacement === 'top';
+  const mergedStartAdornment = startIcon ? (
+    <InputAdornment position="start" sx={{ color: '#94A3B8', mr: 0.75 }}>
+      {startIcon}
+    </InputAdornment>
+  ) : undefined;
+
+  const field = (
     <TextField
       id={id}
       type="tel"
-      label={label}
+      label={isTop ? undefined : label}
+      required={required}
       placeholder={placeholder}
       value={value}
       fullWidth={fullWidth}
@@ -354,12 +495,28 @@ export function CitizenPhoneField({
       onChange={(e) => onValueChange(e.target.value)}
       slotProps={{
         ...slotProps,
+        input: {
+          ...(typeof slotProps?.input === 'object' && slotProps.input !== null ? slotProps.input : {}),
+          ...(mergedStartAdornment ? { startAdornment: mergedStartAdornment } : {}),
+        },
         htmlInput: {
           inputMode: 'tel',
         },
       }}
+      sx={isTop ? [TOP_LABELED_INPUT_SX, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])] : sx}
       {...rest}
     />
+  );
+
+  if (!isTop) {
+    return field;
+  }
+
+  return (
+    <Box sx={{ width: fullWidth ? '100%' : 'auto' }}>
+      <TopFieldLabel htmlFor={id} label={label} required={required} />
+      {field}
+    </Box>
   );
 }
 
@@ -375,6 +532,8 @@ export interface CitizenNumericFieldProps
   maxLength?: number;
   min?: number;
   max?: number;
+  labelPlacement?: 'floating' | 'top';
+  startIcon?: React.ReactNode;
 }
 
 export function CitizenNumericField({
@@ -388,15 +547,27 @@ export function CitizenNumericField({
   maxLength,
   min,
   max,
+  labelPlacement = 'floating',
+  startIcon,
   fullWidth = true,
+  required,
   slotProps,
+  sx,
   ...rest
 }: CitizenNumericFieldProps) {
-  return (
+  const isTop = labelPlacement === 'top';
+  const mergedStartAdornment = startIcon ? (
+    <InputAdornment position="start" sx={{ color: '#94A3B8', mr: 0.75 }}>
+      {startIcon}
+    </InputAdornment>
+  ) : undefined;
+
+  const field = (
     <TextField
       id={id}
       type={digitsOnly ? 'text' : 'number'}
-      label={label}
+      label={isTop ? undefined : label}
+      required={required}
       value={value}
       fullWidth={fullWidth}
       error={Boolean(errorText)}
@@ -411,6 +582,10 @@ export function CitizenNumericField({
       }}
       slotProps={{
         ...slotProps,
+        input: {
+          ...(typeof slotProps?.input === 'object' && slotProps.input !== null ? slotProps.input : {}),
+          ...(mergedStartAdornment ? { startAdornment: mergedStartAdornment } : {}),
+        },
         htmlInput: {
           inputMode: 'numeric',
           ...(maxLength ? { maxLength } : {}),
@@ -418,8 +593,20 @@ export function CitizenNumericField({
           ...(max !== undefined ? { max } : {}),
         },
       }}
+      sx={isTop ? [TOP_LABELED_INPUT_SX, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])] : sx}
       {...rest}
     />
+  );
+
+  if (!isTop) {
+    return field;
+  }
+
+  return (
+    <Box sx={{ width: fullWidth ? '100%' : 'auto' }}>
+      <TopFieldLabel htmlFor={id} label={label} required={required} />
+      {field}
+    </Box>
   );
 }
 

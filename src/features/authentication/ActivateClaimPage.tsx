@@ -9,6 +9,12 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import {
+  BadgeOutlined as BadgeOutlinedIcon,
+  EmailOutlined as EmailOutlinedIcon,
+  KeyOutlined as KeyOutlinedIcon,
+  PinOutlined as PinOutlinedIcon,
+} from '@mui/icons-material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import {
@@ -28,8 +34,14 @@ import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidEmail, isValidPassport } from '../../utilities/validation';
+import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
 
-export function ActivateClaimPage() {
+export function ActivateClaimPage({
+  embeddedInModal = false,
+  onBack,
+  onClose,
+  onSwitchMode,
+}: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
   const { session, setAuthenticatedSession } = useAuth();
   const navigate = useNavigate();
@@ -157,6 +169,7 @@ export function ActivateClaimPage() {
           },
         });
       }
+      onClose?.();
       if (result.claimedApplicationId) {
         navigate(`/portal/applications/${result.claimedApplicationId}`, { replace: true });
       } else {
@@ -228,8 +241,16 @@ export function ActivateClaimPage() {
     }
   };
 
-  return (
-    <AuthLayoutFrame title={dict.auth.activateTitle} subtitle={dict.auth.activateSubtitle}>
+  const activateFormId = 'owbd-activate-form';
+  const labelPlacement = embeddedInModal ? 'top' : 'floating';
+  const isSubmitReady = Boolean(
+    claimCode.trim() &&
+      (!appConfig.useDevSandbox ||
+        (passportNumber.trim() && email.trim() && /^\d{6}$/.test(otpCode.trim())))
+  );
+
+  const content = (
+    <>
       {apiMisconfigured && (
         <Alert severity="error" sx={{ mb: 2.5 }}>
           <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
@@ -259,11 +280,13 @@ export function ActivateClaimPage() {
         </Alert>
       )}
 
-      <Box component="form" onSubmit={handleSubmit} noValidate>
-        <Stack spacing={2.5}>
+      <Box component="form" id={activateFormId} onSubmit={handleSubmit} noValidate>
+        <Stack spacing={2.25}>
           <CitizenTextField
             id="claim-code"
             label={dict.auth.claimCodeLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <KeyOutlinedIcon fontSize="small" /> : undefined}
             placeholder={appConfig.useDevSandbox ? 'CLM-YYYY-XXXX' : 'Opaque activation token'}
             required
             uppercase={appConfig.useDevSandbox}
@@ -278,6 +301,8 @@ export function ActivateClaimPage() {
           <CitizenTextField
             id="claim-passport"
             label={dict.auth.passportLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <BadgeOutlinedIcon fontSize="small" /> : undefined}
             placeholder="A00000000"
             required
             uppercase
@@ -292,6 +317,8 @@ export function ActivateClaimPage() {
           <CitizenTextField
             id="claim-email"
             label={dict.auth.emailLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <EmailOutlinedIcon fontSize="small" /> : undefined}
             type="email"
             required
             placeholder="name@example.com"
@@ -306,6 +333,8 @@ export function ActivateClaimPage() {
           <CitizenNumericField
             id="claim-otp"
             label={dict.auth.otpLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
             required
             digitsOnly
             maxLength={6}
@@ -317,15 +346,17 @@ export function ActivateClaimPage() {
               claimIdempotencyRef.current = null;
             }}
           />
-          <Button
-            type="submit"
-            variant="contained"
-            size="large"
-            fullWidth
-            disabled={submitting || apiMisconfigured}
-          >
-            {submitting ? dict.common.loading : dict.auth.activateBtn}
-          </Button>
+          {!embeddedInModal && (
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={submitting || apiMisconfigured}
+            >
+              {submitting ? dict.common.loading : dict.auth.activateBtn}
+            </Button>
+          )}
         </Stack>
       </Box>
 
@@ -379,6 +410,8 @@ export function ActivateClaimPage() {
               <CitizenTextField
                 id="claim-recovery-ref"
                 label={dict.auth.claimRecoveryRefLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <KeyOutlinedIcon fontSize="small" /> : undefined}
                 placeholder="CLM-YYYY-XXXX"
                 required
                 uppercase
@@ -391,6 +424,8 @@ export function ActivateClaimPage() {
               <CitizenTextField
                 id="claim-recovery-passport"
                 label={`${dict.auth.passportLabel} (${dict.common.optional})`}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <BadgeOutlinedIcon fontSize="small" /> : undefined}
                 placeholder="A00000000"
                 uppercase
                 value={recoveryPassport}
@@ -415,17 +450,52 @@ export function ActivateClaimPage() {
       </Box>
 
       <Box sx={{ mt: 1.5 }}>
-        <MuiLink
-          component={RouterLink}
-          to="/auth/login"
-          variant="body2"
-          underline="hover"
-          sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
-        >
-          {dict.common.back} · {dict.nav.signIn}
-        </MuiLink>
+        {embeddedInModal && onSwitchMode ? (
+          <MuiLink
+            component="button"
+            type="button"
+            onClick={() => onSwitchMode('login')}
+            variant="body2"
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+          >
+            {dict.common.back} · {dict.nav.signIn}
+          </MuiLink>
+        ) : (
+          <MuiLink
+            component={RouterLink}
+            to="/auth/login"
+            variant="body2"
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+          >
+            {dict.common.back} · {dict.nav.signIn}
+          </MuiLink>
+        )}
       </Box>
+    </>
+  );
+
+  if (embeddedInModal) {
+    return (
+      <AuthModalShell
+        title={dict.auth.activateTitle}
+        titleId="owbd-auth-modal-title"
+        formId={activateFormId}
+        submitLabel={submitting ? dict.common.loading : dict.auth.activateBtn}
+        submitDisabled={submitting || apiMisconfigured}
+        submitReady={isSubmitReady}
+        onBack={onBack}
+        onClose={onClose}
+      >
+        {content}
+      </AuthModalShell>
+    );
+  }
+
+  return (
+    <AuthLayoutFrame title={dict.auth.activateTitle} subtitle={dict.auth.activateSubtitle}>
+      {content}
     </AuthLayoutFrame>
   );
 }
-

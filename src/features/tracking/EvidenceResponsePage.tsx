@@ -170,7 +170,11 @@ export function EvidenceResponsePage() {
     return (
       <ErrorState
         message={errObj ? formatUserFacingApiError(errObj, dict) : dict.common.somethingWentWrong}
-        onRetry={() => appQuery.refetch()}
+        onRetry={() => {
+          appQuery.refetch();
+          refQuery.refetch();
+          requestsQuery.refetch();
+        }}
       />
     );
   }
@@ -214,6 +218,20 @@ export function EvidenceResponsePage() {
         ]}
         actions={<StatusChip status={openRequest.status} />}
       />
+
+      {requestsQuery.error && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2.5 }}
+          action={
+            <Button size="small" color="inherit" onClick={() => requestsQuery.refetch()}>
+              {dict.common.retry}
+            </Button>
+          }
+        >
+          {formatUserFacingApiError(requestsQuery.error, dict)}
+        </Alert>
+      )}
 
       {errorMsg && (
         <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setErrorMsg(null)}>

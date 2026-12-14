@@ -171,8 +171,10 @@ export function CompanyRosterPage() {
 
   const addMutation = useMutation({
     mutationFn: () => {
-      const authoritativeRevision = rosterQuery.data?.[0]?.revision;
-      return citizenApi.addCompanyRosterCitizen(
+      const authoritativeRevision = rosterQuery.data?.find(
+        (row) => typeof row.revision === 'number' && Number.isSafeInteger(row.revision) && row.revision >= 1
+      )?.revision;
+      return citizenApi.createCompanyRosterCitizen(
         accessToken,
         {
           fullNameEn,
@@ -193,7 +195,13 @@ export function CompanyRosterPage() {
         createIdempotencyKey('roster')
       );
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
+      if (created.case) {
+        queryClient.setQueryData(
+          citizenQueryKeys.applicationDetail(queryScope, created.case.applicationId),
+          created.case
+        );
+      }
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
@@ -296,11 +304,11 @@ export function CompanyRosterPage() {
         id: 'name',
         label: dict.common.applicant,
         render: (row) => (
-          <Box>
+          <Box sx={{ maxWidth: 200 }}>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
               {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
             </Typography>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>
               {row.email}
             </Typography>
           </Box>
@@ -311,28 +319,34 @@ export function CompanyRosterPage() {
         label: dict.wizard.fm03.passportNumber,
         render: (row) => (
           <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
-            {row.passportNumber}
+            {row.passportMasked || row.passportNumber || '—'}
           </Typography>
         ),
       },
       {
         id: 'trade',
         label: dict.company.tradeCol,
-        render: (row) => <Typography variant="body2">{getTradeLabel(row.tradeCategory)}</Typography>,
-      },
-      {
-        id: 'claimCode',
-        label: dict.company.claimCodeCol,
         render: (row) => (
-          <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}>
-            {row.claimCode ?? '—'}
+          <Typography variant="body2" sx={{ maxWidth: 165 }}>
+            {getTradeLabel(row.tradeCategory)}
           </Typography>
         ),
       },
       {
         id: 'claimStatus',
         label: dict.company.claimStatusCol,
-        render: (row) => <StatusChip status={row.claimStatus} />,
+        render: (row) => (
+          <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+            <StatusChip status={row.claimStatus} />
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, whiteSpace: 'nowrap' }}
+            >
+              {row.claimCode ?? '—'}
+            </Typography>
+          </Stack>
+        ),
       },
       {
         id: 'apps',
@@ -349,11 +363,12 @@ export function CompanyRosterPage() {
         label: dict.common.actions,
         align: 'right',
         render: (row) => (
-          <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+          <Stack direction="row" spacing={0.75} sx={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
             <Button
               size="small"
               variant="text"
               startIcon={<VisibilityOutlinedIcon />}
+              sx={{ whiteSpace: 'nowrap', px: 1 }}
               onClick={() => setDetailCitizenId(row.citizenId)}
             >
               {dict.company.viewCitizenBtn}
@@ -363,6 +378,7 @@ export function CompanyRosterPage() {
               variant="outlined"
               startIcon={<EditOutlinedIcon />}
               disabled={!appConfig.useDevSandbox}
+              sx={{ whiteSpace: 'nowrap', px: 1.25 }}
               onClick={() => openEditDialog(row)}
             >
               {dict.company.editCitizenBtn}
@@ -371,6 +387,7 @@ export function CompanyRosterPage() {
               size="small"
               variant="contained"
               startIcon={<AddCircleOutlineIcon />}
+              sx={{ whiteSpace: 'nowrap', px: 1.5 }}
               onClick={() => navigate(`/portal/applications/new?citizenId=${encodeURIComponent(row.citizenId)}`)}
             >
               {dict.company.startAppForCitizen}
@@ -420,7 +437,9 @@ export function CompanyRosterPage() {
           columns={columns}
           rowKey={(row) => row.citizenId}
           searchPlaceholder={dict.common.search}
-          searchAccessor={(row) => `${row.fullNameEn} ${row.fullNameBn} ${row.passportNumber} ${row.claimCode ?? ''}`}
+          searchAccessor={(row) =>
+            `${row.fullNameEn} ${row.fullNameBn} ${row.passportMasked ?? ''} ${row.passportNumber} ${row.clientRef ?? ''} ${row.claimCode ?? ''}`
+          }
           filterLabel={dict.company.claimStatusCol}
           filterAccessor={(row) => row.claimStatus}
           filterOptions={[
@@ -443,7 +462,7 @@ export function CompanyRosterPage() {
                 <StatusChip status={row.claimStatus} />
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
-                {row.passportNumber} · {row.claimCode ?? '—'}
+                {row.passportMasked || row.passportNumber || '—'} · {row.claimCode ?? '—'}
               </Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
                 <Button
@@ -596,8 +615,15 @@ export function CompanyRosterPage() {
                       }}
                     />
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      {dict.company.authorityNoticeVersionLabel}: {AUTHORITY_NOTICE_VERSION}
+                      {dict.company.authorityNoticeVersionLabel}: {resolvedAuthorityNoticeVersion || '—'}
                     </Typography>
+                    {!appConfig.useDevSandbox &&
+                      !publishedNoticesQuery.isLoading &&
+                      !resolvedAuthorityNoticeVersion && (
+                        <Alert severity="warning" sx={{ mt: 1 }}>
+                          {dict.company.authorityNoticeUnavailable}
+                        </Alert>
+                      )}
                   </Grid>
                 )}
               </Grid>
@@ -732,12 +758,16 @@ export function CompanyRosterPage() {
                   </Grid>
                 )}
               </Grid>
-              {detailQuery.data.cases.items.length > 0 && (
-                <Stack spacing={1} sx={{ pt: 1 }}>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    {dict.company.appsCol} ({toLocaleDigits(detailQuery.data.cases.total ?? detailQuery.data.cases.items.length, language)})
+              <Stack spacing={1} sx={{ pt: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {dict.company.appsCol} ({toLocaleDigits(detailQuery.data.cases.total ?? detailQuery.data.cases.items.length, language)})
+                </Typography>
+                {detailQuery.data.cases.items.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    {dict.company.noLinkedCasesYet}
                   </Typography>
-                  {detailQuery.data.cases.items.map((caseRow) => (
+                ) : (
+                  detailQuery.data.cases.items.map((caseRow) => (
                     <Stack
                       key={caseRow.applicationId}
                       direction="row"
@@ -769,18 +799,31 @@ export function CompanyRosterPage() {
                         </Button>
                       </Stack>
                     </Stack>
-                  ))}
-                  {detailQuery.data.cases.nextCursor && (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => setDetailCasesCursor(detailQuery.data!.cases.nextCursor)}
-                    >
-                      {dict.common.next}
-                    </Button>
-                  )}
-                </Stack>
-              )}
+                  ))
+                )}
+                {(detailCasesCursor || detailQuery.data.cases.nextCursor) && (
+                  <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                    {detailCasesCursor && (
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => setDetailCasesCursor(undefined)}
+                      >
+                        {dict.company.resetCasesPage}
+                      </Button>
+                    )}
+                    {detailQuery.data.cases.nextCursor && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => setDetailCasesCursor(detailQuery.data!.cases.nextCursor)}
+                      >
+                        {dict.common.next}
+                      </Button>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
             </Stack>
           ) : null}
         </DialogContent>

@@ -18,23 +18,6 @@ import {
 const PublicHomePage = lazy(() =>
   import('../../features/public/PublicHomePage').then((m) => ({ default: m.PublicHomePage }))
 );
-const WellbeingPage = lazy(() =>
-  import('../../features/wellbeing/WellbeingPage').then((m) => ({ default: m.WellbeingPage }))
-);
-const LoginPage = lazy(() =>
-  import('../../features/authentication/LoginPage').then((m) => ({ default: m.LoginPage }))
-);
-const RegisterPage = lazy(() =>
-  import('../../features/authentication/RegisterPage').then((m) => ({ default: m.RegisterPage }))
-);
-const RecoveryPage = lazy(() =>
-  import('../../features/authentication/RecoveryPage').then((m) => ({ default: m.RecoveryPage }))
-);
-const ActivateClaimPage = lazy(() =>
-  import('../../features/authentication/ActivateClaimPage').then((m) => ({
-    default: m.ActivateClaimPage,
-  }))
-);
 const IndividualDashboardPage = lazy(() =>
   import('../../features/individual/IndividualDashboardPage').then((m) => ({
     default: m.IndividualDashboardPage,
@@ -195,16 +178,16 @@ export function AppRouter() {
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          {/* Public & Managed Auth Routes */}
+          {/* One-Page Public Website & Modal-Backed Auth Entry Routes */}
           <Route element={<PublicLayout />}>
             <Route path="/" element={<PublicHomePage />} />
-            <Route path="/wellbeing" element={<WellbeingPage />} />
-            <Route path="/guidance" element={<WellbeingPage />} />
+            <Route path="/wellbeing" element={<PublicHomePage initialSection="wellbeing" />} />
+            <Route path="/guidance" element={<PublicHomePage initialSection="wellbeing" />} />
             <Route
               path="/auth/login"
               element={
                 <RedirectAuthenticated>
-                  <LoginPage />
+                  <PublicHomePage />
                 </RedirectAuthenticated>
               }
             />
@@ -212,12 +195,12 @@ export function AppRouter() {
               path="/auth/register"
               element={
                 <RedirectAuthenticated>
-                  <RegisterPage />
+                  <PublicHomePage />
                 </RedirectAuthenticated>
               }
             />
-            <Route path="/auth/recovery" element={<RecoveryPage />} />
-            <Route path="/auth/activate" element={<ActivateClaimPage />} />
+            <Route path="/auth/recovery" element={<PublicHomePage />} />
+            <Route path="/auth/activate" element={<PublicHomePage />} />
           </Route>
 
           {/* Authenticated Citizen Portal Routes */}

@@ -7,6 +7,11 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import {
+  LockOutlined as LockOutlinedIcon,
+  PersonOutlined as PersonOutlineIcon,
+  PinOutlined as PinOutlinedIcon,
+} from '@mui/icons-material';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import {
@@ -25,6 +30,7 @@ import {
 } from '../../design-system/components/FormControls';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
+import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
 
 function formatCountdown(seconds: number): string {
   const safe = Math.max(0, seconds);
@@ -33,7 +39,12 @@ function formatCountdown(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function RecoveryPage() {
+export function RecoveryPage({
+  embeddedInModal = false,
+  onBack,
+  onClose,
+  onSwitchMode,
+}: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
   const [searchParams] = useSearchParams();
 
@@ -228,8 +239,12 @@ export function RecoveryPage() {
     }
   };
 
-  return (
-    <AuthLayoutFrame title={dict.auth.recoveryTitle} subtitle={dict.auth.recoveryIdentifierSubtitle}>
+  const requestFormId = 'owbd-recovery-request-form';
+  const confirmFormId = 'owbd-recovery-confirm-form';
+  const labelPlacement = embeddedInModal ? 'top' : 'floating';
+
+  const content = (
+    <>
       {apiMisconfigured && (
         <Alert severity="error" sx={{ mb: 2.5 }}>
           <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
@@ -247,13 +262,15 @@ export function RecoveryPage() {
             title={dict.auth.recoveryCompletedTitle}
             description={dict.auth.recoveryCompletedBody}
           />
-          <Button component={RouterLink} to="/auth/login" variant="contained" size="large" fullWidth>
-            {dict.nav.signIn}
-          </Button>
+          {!embeddedInModal && (
+            <Button component={RouterLink} to="/auth/login" variant="contained" size="large" fullWidth>
+              {dict.nav.signIn}
+            </Button>
+          )}
         </Stack>
       ) : step === 'CONFIRM' ? (
-        <Box component="form" onSubmit={handleConfirmSubmit} noValidate>
-          <Stack spacing={2.5}>
+        <Box component="form" id={confirmFormId} onSubmit={handleConfirmSubmit} noValidate>
+          <Stack spacing={2.25}>
             {isChallengeExpired ? (
               <Alert severity="warning">{dict.auth.recoveryExpiredWarning}</Alert>
             ) : (
@@ -277,6 +294,9 @@ export function RecoveryPage() {
               <CitizenTextField
                 id="recovery-confirm-identifier"
                 label={dict.auth.loginIdentifierLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <PersonOutlineIcon fontSize="small" /> : undefined}
+                placeholder={embeddedInModal ? dict.auth.loginIdentifierPlaceholder : undefined}
                 required
                 value={identifier}
                 onValueChange={(val) => {
@@ -289,6 +309,8 @@ export function RecoveryPage() {
             <CitizenNumericField
               id="recovery-code"
               label={dict.auth.recoveryCodeLabel}
+              labelPlacement={labelPlacement}
+              startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
               required
               digitsOnly
               maxLength={6}
@@ -301,6 +323,9 @@ export function RecoveryPage() {
             <CitizenPasswordField
               id="recovery-new-password"
               label={dict.auth.newPasswordLabel}
+              labelPlacement={labelPlacement}
+              startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
+              placeholder={embeddedInModal ? dict.auth.passwordPlaceholder : undefined}
               autoComplete="new-password"
               required
               value={newPassword}
@@ -314,6 +339,9 @@ export function RecoveryPage() {
             <CitizenPasswordField
               id="recovery-confirm-password"
               label={dict.auth.confirmPasswordLabel}
+              labelPlacement={labelPlacement}
+              startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
+              placeholder={embeddedInModal ? dict.auth.passwordPlaceholder : undefined}
               autoComplete="new-password"
               required
               value={confirmPassword}
@@ -325,15 +353,17 @@ export function RecoveryPage() {
               }}
             />
 
-            <Button
-              type="submit"
-              variant="contained"
-              size="large"
-              fullWidth
-              disabled={submitting || apiMisconfigured || isChallengeExpired}
-            >
-              {submitting ? dict.common.loading : dict.auth.recoveryConfirmBtn}
-            </Button>
+            {!embeddedInModal && (
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={submitting || apiMisconfigured || isChallengeExpired}
+              >
+                {submitting ? dict.common.loading : dict.auth.recoveryConfirmBtn}
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -347,28 +377,38 @@ export function RecoveryPage() {
                 : dict.auth.recoveryResendBtn}
             </Button>
 
-            <Button
-              type="button"
-              variant="text"
-              fullWidth
-              onClick={() => {
-                setStep('REQUEST');
-                setErrorMessage(null);
-                setRecoveryCode('');
-                confirmIdempotencyRef.current = null;
-              }}
-            >
-              {dict.common.back}
-            </Button>
+            {!embeddedInModal && (
+              <Button
+                type="button"
+                variant="text"
+                fullWidth
+                onClick={() => {
+                  setStep('REQUEST');
+                  setErrorMessage(null);
+                  setRecoveryCode('');
+                  confirmIdempotencyRef.current = null;
+                }}
+              >
+                {dict.common.back}
+              </Button>
+            )}
           </Stack>
         </Box>
       ) : (
-        <Box component="form" onSubmit={handleRequestSubmit} noValidate>
-          <Stack spacing={2.5}>
+        <Box component="form" id={requestFormId} onSubmit={handleRequestSubmit} noValidate>
+          <Stack spacing={2.25}>
+            {embeddedInModal && (
+              <Typography variant="body2" color="text.secondary">
+                {dict.auth.recoveryIdentifierSubtitle}
+              </Typography>
+            )}
             {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
             <CitizenTextField
               id="recovery-email"
               label={dict.auth.loginIdentifierLabel}
+              labelPlacement={labelPlacement}
+              startIcon={embeddedInModal ? <PersonOutlineIcon fontSize="small" /> : undefined}
+              placeholder={embeddedInModal ? dict.auth.loginIdentifierPlaceholder : undefined}
               helperText={dict.auth.loginIdentifierHelper}
               type="text"
               autoComplete="username"
@@ -376,30 +416,109 @@ export function RecoveryPage() {
               value={identifier}
               onValueChange={setIdentifier}
             />
-            <Button
-              type="submit"
-              variant="contained"
-              size="large"
-              fullWidth
-              disabled={submitting || apiMisconfigured}
-            >
-              {submitting ? dict.common.loading : dict.auth.recoveryBtn}
-            </Button>
-            <Box>
-              <MuiLink
-                component={RouterLink}
-                to="/auth/login"
-                variant="body2"
-                underline="hover"
-                sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+            {!embeddedInModal && (
+              <Button
+                type="submit"
+                variant="contained"
+                size="large"
+                fullWidth
+                disabled={submitting || apiMisconfigured}
               >
-                {dict.common.back} · {dict.nav.signIn}
-              </MuiLink>
+                {submitting ? dict.common.loading : dict.auth.recoveryBtn}
+              </Button>
+            )}
+            <Box>
+              {embeddedInModal && onSwitchMode ? (
+                <MuiLink
+                  component="button"
+                  type="button"
+                  onClick={() => onSwitchMode('login')}
+                  variant="body2"
+                  underline="hover"
+                  sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+                >
+                  {dict.common.back} · {dict.nav.signIn}
+                </MuiLink>
+              ) : (
+                <MuiLink
+                  component={RouterLink}
+                  to="/auth/login"
+                  variant="body2"
+                  underline="hover"
+                  sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+                >
+                  {dict.common.back} · {dict.nav.signIn}
+                </MuiLink>
+              )}
             </Box>
           </Stack>
         </Box>
       )}
+    </>
+  );
+
+  if (embeddedInModal) {
+    const modalFormId =
+      step === 'REQUEST' ? requestFormId : step === 'CONFIRM' ? confirmFormId : undefined;
+    const modalSubmitLabel =
+      step === 'COMPLETED'
+        ? dict.nav.signIn
+        : submitting
+          ? dict.common.loading
+          : step === 'CONFIRM'
+            ? dict.auth.recoveryConfirmBtn
+            : dict.auth.recoveryBtn;
+    const modalSubmitDisabled =
+      step === 'COMPLETED'
+        ? false
+        : submitting || apiMisconfigured || (step === 'CONFIRM' && isChallengeExpired);
+    const modalSubmitReady =
+      step === 'COMPLETED'
+        ? true
+        : step === 'CONFIRM'
+          ? Boolean(
+              /^\d{6}$/.test(recoveryCode.trim()) &&
+                newPassword.length >= 8 &&
+                newPassword === confirmPassword &&
+                !isChallengeExpired
+            )
+          : Boolean(identifier.trim());
+
+    const handleModalBack = () => {
+      if (step === 'CONFIRM') {
+        setStep('REQUEST');
+        setErrorMessage(null);
+        setRecoveryCode('');
+        confirmIdempotencyRef.current = null;
+        return;
+      }
+      if (step === 'COMPLETED') {
+        onSwitchMode?.('login');
+        return;
+      }
+      onBack?.();
+    };
+
+    return (
+      <AuthModalShell
+        title={dict.auth.recoveryTitle}
+        titleId="owbd-auth-modal-title"
+        formId={modalFormId}
+        submitLabel={modalSubmitLabel}
+        submitDisabled={modalSubmitDisabled}
+        submitReady={modalSubmitReady}
+        onSubmitClick={step === 'COMPLETED' ? () => onSwitchMode?.('login') : undefined}
+        onBack={handleModalBack}
+        onClose={onClose}
+      >
+        {content}
+      </AuthModalShell>
+    );
+  }
+
+  return (
+    <AuthLayoutFrame title={dict.auth.recoveryTitle} subtitle={dict.auth.recoveryIdentifierSubtitle}>
+      {content}
     </AuthLayoutFrame>
   );
 }
-

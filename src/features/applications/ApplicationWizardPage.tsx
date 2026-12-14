@@ -111,6 +111,35 @@ export function ApplicationWizardPage() {
     ),
   });
 
+  const previewQuery = useQuery({
+    queryKey: citizenQueryKeys.applicationPreview(queryScope, draftApp?.applicationId),
+    queryFn: ({ signal }) =>
+      citizenApi.getApplicationPreview(accessToken, draftApp!.applicationId, signal),
+    enabled: Boolean(accessToken && draftApp?.applicationId && activeStep === 5),
+  });
+
+  useEffect(() => {
+    if (activeStep !== 5 || !previewQuery.data) return;
+    setDraftApp((prev) => {
+      if (!prev || prev.applicationId !== previewQuery.data.applicationId) {
+        return previewQuery.data;
+      }
+      if (
+        previewQuery.data.revision > prev.revision ||
+        previewQuery.data.documents.length !== prev.documents.length
+      ) {
+        return {
+          ...previewQuery.data,
+          formData: {
+            ...previewQuery.data.formData,
+            fm07: formData.fm07,
+          },
+        };
+      }
+      return prev;
+    });
+  }, [activeStep, previewQuery.data]);
+
   const createDraftMutation = useMutation({
     mutationFn: () =>
       citizenApi.createDraft(
@@ -396,7 +425,11 @@ export function ApplicationWizardPage() {
   const handleNext = async () => {
     setBannerError(null);
     if (!validateCurrentStep()) return;
-    if (draftApp && (!draftApp.isLocked || draftApp.status === 'REOPENED_FOR_CORRECTION')) {
+    if (
+      activeStep <= 3 &&
+      draftApp &&
+      (!draftApp.isLocked || draftApp.status === 'REOPENED_FOR_CORRECTION')
+    ) {
       try {
         await saveDraftMutation.mutateAsync();
       } catch {
@@ -687,12 +720,29 @@ export function ApplicationWizardPage() {
 
           {activeStep === 5 && (
             <Stack spacing={3}>
+              {previewQuery.error && (
+                <Alert
+                  severity="warning"
+                  action={
+                    <Button
+                      size="small"
+                      color="inherit"
+                      onClick={() => previewQuery.refetch()}
+                    >
+                      {dict.wizard.fm07.previewRefreshBtn}
+                    </Button>
+                  }
+                >
+                  {dict.wizard.fm07.previewSyncError}
+                </Alert>
+              )}
               <FM07ReviewSubmitStep
                 formData={formData}
-                documents={draftApp?.documents ?? []}
+                documents={previewQuery.data?.documents ?? draftApp?.documents ?? []}
                 dataset={refQuery.data}
                 errors={stepErrors}
                 disabled={isReadOnly}
+                consentNoticeVersion={resolvedConsentVersion}
                 onJumpToStep={(idx) => {
                   setActiveStep(idx);
                   setStepErrors({});

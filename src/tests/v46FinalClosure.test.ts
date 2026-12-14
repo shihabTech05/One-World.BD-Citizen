@@ -81,7 +81,10 @@ test('V4.6 Batch C, D, F, I: UI-backend parity fixes (Claim required email & ARI
   assert.ok(sr.company.citizenAddedToast.length > 0);
 
   const rosterSrc = readWorkspaceFile('src/features/company/CompanyRosterPage.tsx');
-  assert.match(rosterSrc, /\{row\.passportNumber\}\s*·\s*\{row\.claimCode\s*\?\?\s*'—'\}/);
+  assert.match(
+    rosterSrc,
+    /\{row\.passportMasked \|\| row\.passportNumber \|\| '—'\}\s*·\s*\{row\.claimCode\s*\?\?\s*'—'\}/
+  );
   assert.match(rosterSrc, /setToastMessage\(dict\.company\.citizenAddedToast\)/);
   assert.match(rosterSrc, /citizenQueryKeys\.applications\(queryScope\)/);
 

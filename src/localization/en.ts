@@ -291,6 +291,12 @@ export const en = {
       'The configured Citizen API URL does not satisfy security requirements. Contact your administrator.',
     claimSignInRequiredNotice:
       'Please sign in with your Individual Citizen account before claiming an activation token in connected mode, or request a new activation notice below.',
+    forgotDetailsPrompt: 'Forgot your details?',
+    recoverAccountAction: 'Recover account',
+    loginIdentifierPlaceholder: 'Enter your email, mobile, or reference',
+    passwordPlaceholder: 'Enter your password',
+    modalBackLabel: 'Go back',
+    modalCloseLabel: 'Close dialog',
   },
   dashboard: {
     individualTitle: 'Individual Citizen Dashboard',
@@ -346,6 +352,10 @@ export const en = {
       'Identity numbers in remote roster responses are security-masked to protect citizen privacy.',
     remoteEditDisabledNotice:
       'Remote company roster profile edits are disabled by backend policy (only add, list, and detail views are authorized).',
+    noLinkedCasesYet: 'No linked applications yet for this citizen.',
+    resetCasesPage: 'First Page',
+    authorityNoticeUnavailable:
+      'Published authority notice version is currently unavailable from the server.',
   },
   wizard: {
     title: 'Unified Citizen Application (FM02–FM07)',
@@ -495,6 +505,9 @@ export const en = {
       completeRequiredAlert:
         'Please complete all required fields, mandatory documents, and declarations before submitting.',
       consentVersionLabel: 'Consent Notice Version',
+      previewSyncError:
+        'Unable to refresh authoritative pre-submission preview. Showing your latest saved draft.',
+      previewRefreshBtn: 'Refresh Preview',
     },
   },
   payment: {
@@ -523,6 +536,11 @@ export const en = {
     proceedToTracking: 'Go to Application Tracking',
     activateHint:
       'Company-submitted application paid. Share the citizen claim code from your Roster so the citizen can activate independent access.',
+    channelLabel: 'Payment Channel',
+    methodLabel: 'Payment Method',
+    refreshStatusBtn: 'Refresh Order Status',
+    statusRefreshedToast: 'Payment order status refreshed from server.',
+    receiptLoadError: 'Unable to load the authoritative payment receipt. Please retry.',
   },
   tracking: {
     title: 'Application Tracking & Detail',

@@ -93,6 +93,7 @@ export function FM07ReviewSubmitStep({
   dataset,
   errors,
   disabled,
+  consentNoticeVersion,
   onJumpToStep,
   onChangeDeclaration,
 }: {
@@ -101,6 +102,7 @@ export function FM07ReviewSubmitStep({
   dataset: ReferenceDataset;
   errors: Record<string, string>;
   disabled: boolean;
+  consentNoticeVersion?: string;
   onJumpToStep: (stepIndex: number) => void;
   onChangeDeclaration: (next: FM07DeclarationInfo) => void;
 }) {
@@ -292,7 +294,7 @@ export function FM07ReviewSubmitStep({
           {dict.wizard.fm07.declarationHeading}
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-          {dict.wizard.fm07.consentVersionLabel}: {CONSENT_NOTICE_VERSION}
+          {dict.wizard.fm07.consentVersionLabel}: {consentNoticeVersion !== undefined ? consentNoticeVersion || '—' : CONSENT_NOTICE_VERSION}
         </Typography>
         <Stack spacing={1.25}>
           <CitizenCheckboxField
