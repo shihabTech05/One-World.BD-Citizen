@@ -86,6 +86,10 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
         run: |
           npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
       - name: Build bundle
@@ -129,6 +133,10 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL || '' }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD || '' }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_COMPANY_EMAIL || '' }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_COMPANY_PASSWORD || '' }}
         run: |
           grep -q '"version": "R3.2.2"' dist/release.json
           grep -q '"revision": "B01-V1.5"' dist/release.json
@@ -173,6 +181,10 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
         run: npm run verify:release-gate -- --channel=certified-production
       - name: Verify GitHub Actions publication source and current Main
         env:
