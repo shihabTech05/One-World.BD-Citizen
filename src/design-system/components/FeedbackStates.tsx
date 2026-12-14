@@ -30,16 +30,25 @@ export function PageHeader({
   subtitle,
   breadcrumbs,
   actions,
+  compact = false,
 }: {
   title: string;
   subtitle?: string;
   breadcrumbs?: readonly BreadcrumbItem[];
   actions?: React.ReactNode;
+  compact?: boolean;
 }) {
   return (
-    <Box sx={{ mb: 3.5 }}>
+    <Box sx={{ mb: compact ? { xs: 1.75, md: 2.75 } : 3.5 }}>
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1.25, fontSize: '0.875rem' }}>
+        <Breadcrumbs
+          aria-label="breadcrumb"
+          sx={{
+            mb: compact ? { xs: 0.75, md: 1 } : 1.25,
+            fontSize: '0.875rem',
+            '& .MuiBreadcrumbs-ol': { flexWrap: 'wrap', rowGap: 0.25 },
+          }}
+        >
           {breadcrumbs.map((crumb, idx) =>
             crumb.to && idx < breadcrumbs.length - 1 ? (
               <MuiLink
@@ -62,19 +71,24 @@ export function PageHeader({
       )}
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
-        spacing={2}
+        spacing={compact ? { xs: 1, sm: 2 } : 2}
         sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, justifyContent: 'space-between' }}
       >
         <Box sx={{ minWidth: 0 }}>
           <Typography
             variant="h2"
             component="h1"
-            sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
+            sx={{
+              fontSize: compact
+                ? { xs: '1.375rem', sm: '1.625rem', md: '2rem' }
+                : { xs: '1.75rem', md: '2.125rem' },
+              textWrap: 'balance',
+            }}
           >
             {title}
           </Typography>
           {subtitle && (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 740 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: compact ? 0.35 : 0.75, maxWidth: 740 }}>
               {subtitle}
             </Typography>
           )}

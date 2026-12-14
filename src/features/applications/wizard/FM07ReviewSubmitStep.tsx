@@ -61,9 +61,11 @@ function ReviewSummarySection({
       <Stack
         direction="row"
         spacing={1.5}
+        useFlexGap
         sx={{
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           mb: 2,
           pb: 1.5,
           borderBottom: '1px solid',

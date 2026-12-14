@@ -101,7 +101,7 @@ export function PublicHomePage() {
                 <Typography
                   variant="h1"
                   sx={{
-                    fontSize: { xs: '1.875rem', sm: '2.25rem', lg: '3.125rem' },
+                    fontSize: { xs: '1.875rem', sm: '2.25rem', md: '3rem', lg: '3.125rem' },
                     textWrap: 'balance',
                     color: DESIGN_TOKENS.colors.inkPrimary,
                     mb: 2.25,
@@ -272,7 +272,7 @@ export function PublicHomePage() {
                     />
                   </Stack>
                   <Typography variant="h6" sx={{ fontSize: '1.0625rem', fontWeight: 700, mb: 1.25 }}>
-                    {step.title}
+                    {step.title.replace(/^[0-9\u09E6-\u09EF]+\.\s*/, '')}
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
                     {step.desc}
@@ -502,7 +502,7 @@ export function PublicHomePage() {
                   }}
                 />
                 <CardContent sx={{ p: { xs: 3, sm: 3.5 } }}>
-                  <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.5rem', md: '1.75rem' }, mb: 1.5 }}>
+                  <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.75rem', md: '1.875rem' }, mb: 1.5 }}>
                     {dict.publicHome.wellbeingTeaserTitle}
                   </Typography>
                   <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
