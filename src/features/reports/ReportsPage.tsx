@@ -1,19 +1,25 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Box, Stack } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { ReportViewer } from '../../design-system/components/ReportViewer';
 
 export function ReportsPage() {
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict } = useLocalization();
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const reportsQuery = useQuery({
-    queryKey: ['reports', user?.userId],
+    queryKey: citizenQueryKeys.reports(queryScope),
     queryFn: ({ signal }) => citizenApi.listReports(accessToken, signal),
     enabled: Boolean(accessToken),
   });

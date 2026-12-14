@@ -19,9 +19,32 @@ export interface AppRuntimeConfig {
   readonly appVersion: string;
 }
 
+export const APPROVED_PRODUCTION_SUPABASE_HOST = 'kxnwyeqyutuedowmrjll.supabase.co';
+export const APPROVED_PRODUCTION_API_PATH = '/functions/v1/owbd-api';
+
+export function isApprovedProductionHost(
+  hostname: string,
+  extraAllowedHosts: readonly string[] = []
+): boolean {
+  const host = hostname.trim().toLowerCase();
+  if (!host) return false;
+  if (host === APPROVED_PRODUCTION_SUPABASE_HOST) {
+    return true;
+  }
+  // Reject any other *.supabase.co project ref
+  if (host.endsWith('.supabase.co')) {
+    return false;
+  }
+  if (host === 'oneworldbd.com' || host.endsWith('.oneworldbd.com') || host.endsWith('.oneworldbd.example')) {
+    return true;
+  }
+  return extraAllowedHosts.some((allowed) => allowed.trim().toLowerCase() === host);
+}
+
 export function validateConfiguredApiUrl(
   rawValue: string,
-  isProduction: boolean
+  isProduction: boolean,
+  extraAllowedHosts: readonly string[] = []
 ): { validUrl: string; issue: string | null } {
   const trimmed = rawValue.trim().replace(/\/+$/, '');
   if (!trimmed) {
@@ -66,10 +89,63 @@ export function validateConfiguredApiUrl(
     };
   }
 
+  if (/\/functions\/v1\/owbd-api-(candidate|acceptance)(\/|$)/i.test(parsed.pathname)) {
+    return {
+      validUrl: '',
+      issue: 'VITE_API_BASE_URL must not target candidate or acceptance Edge Functions.',
+    };
+  }
+
+  if (/\.supabase\.co$/i.test(parsed.hostname)) {
+    if (parsed.hostname.toLowerCase() !== APPROVED_PRODUCTION_SUPABASE_HOST) {
+      return {
+        validUrl: '',
+        issue: 'VITE_API_BASE_URL targets an unapproved Supabase project ref.',
+      };
+    }
+    if (parsed.pathname !== '' && parsed.pathname !== '/' && parsed.pathname !== APPROVED_PRODUCTION_API_PATH) {
+      return {
+        validUrl: '',
+        issue: 'Supabase VITE_API_BASE_URL must target the authoritative /functions/v1/owbd-api path.',
+      };
+    }
+  } else if (isProduction && !isApprovedProductionHost(parsed.hostname, extraAllowedHosts)) {
+    return {
+      validUrl: '',
+      issue: 'Production VITE_API_BASE_URL must target an approved One World.BD Citizen origin.',
+    };
+  }
+
   return {
     validUrl: parsed.toString().replace(/\/+$/, ''),
     issue: null,
   };
+}
+
+export function validateConfiguredSupabaseUrl(
+  rawValue: string,
+  isProduction: boolean,
+  extraAllowedHosts: readonly string[] = []
+): { validUrl: string; issue: string | null } {
+  const baseCheck = validateConfiguredApiUrl(rawValue, isProduction, extraAllowedHosts);
+  if (baseCheck.issue || !baseCheck.validUrl) {
+    return {
+      validUrl: baseCheck.validUrl,
+      issue: baseCheck.issue
+        ? baseCheck.issue.replace(/VITE_API_BASE_URL/g, 'VITE_SUPABASE_URL')
+        : null,
+    };
+  }
+
+  const parsed = new URL(baseCheck.validUrl);
+  if (parsed.pathname && parsed.pathname !== '/') {
+    return {
+      validUrl: '',
+      issue: 'VITE_SUPABASE_URL must be a root project origin without a subpath.',
+    };
+  }
+
+  return baseCheck;
 }
 
 function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
@@ -144,9 +220,17 @@ export function evaluateApiConfiguration(
   const rawCredentialsMode =
     typeof env.VITE_API_CREDENTIALS_MODE === 'string' ? env.VITE_API_CREDENTIALS_MODE : undefined;
   const envSandboxFlag = env.VITE_ENABLE_DEV_SANDBOX !== 'false';
+  const extraAllowedHosts = String(env.VITE_ALLOWED_API_ORIGINS ?? '')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
 
-  const { validUrl, issue } = validateConfiguredApiUrl(rawApiBaseUrl, isProduction);
-  const supabaseUrlCheck = validateConfiguredApiUrl(rawSupabaseUrl, isProduction);
+  const { validUrl, issue } = validateConfiguredApiUrl(rawApiBaseUrl, isProduction, extraAllowedHosts);
+  const supabaseUrlCheck = validateConfiguredSupabaseUrl(
+    rawSupabaseUrl,
+    isProduction,
+    extraAllowedHosts
+  );
   const supabaseKeyCheck = validateSupabaseAnonKey(rawSupabaseAnonKey);
 
   if (issue) {

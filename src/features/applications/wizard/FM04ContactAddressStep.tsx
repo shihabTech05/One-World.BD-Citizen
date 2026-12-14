@@ -12,12 +12,16 @@ import { useLocalization } from '../../../localization/i18n';
 export function FM04ContactAddressStep({
   value,
   dataset,
+  referenceLoading = false,
+  referenceUnavailable = false,
   errors,
   disabled,
   onChange,
 }: {
   value: FM04ContactAddressInfo;
   dataset: ReferenceDataset;
+  referenceLoading?: boolean;
+  referenceUnavailable?: boolean;
   errors: Record<string, string>;
   disabled: boolean;
   onChange: (next: FM04ContactAddressInfo) => void;
@@ -107,6 +111,8 @@ export function FM04ContactAddressStep({
       <AddressSelector
         prefix="fm04_present"
         dataset={dataset}
+        referenceLoading={referenceLoading}
+        referenceUnavailable={referenceUnavailable}
         errors={errors}
         disabled={disabled}
         value={{
@@ -145,6 +151,8 @@ export function FM04ContactAddressStep({
           <AddressSelector
             prefix="fm04_permanent"
             dataset={dataset}
+            referenceLoading={referenceLoading}
+            referenceUnavailable={referenceUnavailable}
             errors={errors}
             disabled={disabled}
             value={{

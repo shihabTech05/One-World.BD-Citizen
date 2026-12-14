@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -16,7 +16,8 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { DocumentSlotCode, DocumentUploadPayload } from '../../api/contracts/types';
+import type { CitizenApplication, DocumentSlotCode, DocumentUploadPayload } from '../../api/contracts/types';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
@@ -32,10 +33,15 @@ import { StatusChip } from '../../design-system/components/StatusChip';
 
 export function EvidenceResponsePage() {
   const { applicationId } = useParams<{ applicationId: string }>();
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
 
   const [responseNote, setResponseNote] = useState('');
   const [noteError, setNoteError] = useState<string | undefined>(undefined);
@@ -44,13 +50,13 @@ export function EvidenceResponsePage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const appQuery = useQuery({
-    queryKey: ['application-detail', applicationId],
+    queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
     enabled: Boolean(accessToken && applicationId),
   });
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets', language, user?.userId],
+    queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
     enabled: Boolean(accessToken),
   });
@@ -70,10 +76,13 @@ export function EvidenceResponsePage() {
     },
     onSuccess: (updated) => {
       setConfirmOpen(false);
-      queryClient.setQueryData(['application-detail', applicationId], updated);
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.setQueryData(
+        citizenQueryKeys.applicationDetail(queryScope, applicationId),
+        updated
+      );
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) });
       navigate(`/portal/applications/${updated.applicationId}`, { replace: true });
     },
     onError: (err) => {
@@ -83,30 +92,43 @@ export function EvidenceResponsePage() {
     },
   });
 
-  const handleUploadReplacement = async (
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const handleUploadReplacement = (
     slotCode: DocumentSlotCode,
     fileMeta: DocumentUploadPayload
   ) => {
-    const app = appQuery.data;
-    if (!app) return;
-    setUploadingSlot(slotCode);
-    setErrorMsg(null);
-    try {
-      const updated = await citizenApi.uploadDocument(
-        accessToken,
-        app.applicationId,
-        slotCode,
-        fileMeta,
-        app.revision,
-        createIdempotencyKey(`evd-doc-${slotCode}`)
-      );
-      queryClient.setQueryData(['application-detail', applicationId], updated);
-    } catch (err) {
-      reportClientDiagnostic('EvidenceResponsePage.uploadReplacement', err);
-      setErrorMsg(formatUserFacingApiError(err, dict));
-    } finally {
-      setUploadingSlot(null);
-    }
+    const run = async () => {
+      const latestApp =
+        queryClient.getQueryData<CitizenApplication>(
+          citizenQueryKeys.applicationDetail(queryScope, applicationId)
+        ) ?? appQuery.data;
+      if (!latestApp) return;
+      setUploadingSlot(slotCode);
+      setErrorMsg(null);
+      try {
+        const updated = await citizenApi.uploadDocument(
+          accessToken,
+          latestApp.applicationId,
+          slotCode,
+          fileMeta,
+          latestApp.revision,
+          createIdempotencyKey(`evd-doc-${slotCode}`)
+        );
+        queryClient.setQueryData(
+          citizenQueryKeys.applicationDetail(queryScope, applicationId),
+          updated
+        );
+      } catch (err) {
+        reportClientDiagnostic('EvidenceResponsePage.uploadReplacement', err);
+        setErrorMsg(formatUserFacingApiError(err, dict));
+      } finally {
+        setUploadingSlot(null);
+      }
+    };
+    const next = uploadQueueRef.current.then(run, run);
+    uploadQueueRef.current = next.catch(() => {});
+    return next;
   };
 
   const dashboardHome =

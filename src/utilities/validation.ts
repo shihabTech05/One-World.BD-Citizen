@@ -27,7 +27,7 @@ export function createEmptyApplicationForm(): ApplicationFormData {
       fm02_date_of_birth: '',
       fm02_gender: '',
       fm02_marital_status: '',
-      fm02_nationality: 'BD',
+      fm02_nationality: '',
       fm02_nid_number: '',
       fm02_birth_reg_number: '',
     },

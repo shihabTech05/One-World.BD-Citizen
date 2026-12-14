@@ -46,9 +46,11 @@ interface AuthContextValue {
   readonly session: AuthSession | null;
   readonly user: AuthUserProfile | null;
   readonly accessToken: string | null;
+  readonly sessionGeneration: number;
   readonly authStatus: AuthStatus;
   readonly isRestoringSession: boolean;
   readonly isAuthenticated: boolean;
+  readonly isPreEnrollmentAccount: boolean;
   readonly sessionInvalidationReason: SessionInvalidationReason | null;
   readonly sessionRestoreError: string | null;
   readonly logoutRevocationFailed: boolean;
@@ -82,6 +84,7 @@ function isValidAuthenticatedSession(candidate: AuthSession | null): candidate i
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [sessionGeneration, setSessionGeneration] = useState(0);
   const [authStatus, setAuthStatus] = useState<AuthStatus>('RESTORING');
   const [sessionInvalidationReason, setSessionInvalidationReason] =
     useState<SessionInvalidationReason | null>(null);
@@ -109,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       clearSessionAccountContext();
       setSession(null);
+      setSessionGeneration((g) => g + 1);
       setAuthStatus(reason);
       setSessionInvalidationReason(reason);
       setSessionRestoreError(null);
@@ -148,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         restoreControllerRef.current = null;
         clearSessionAccountContext();
         setSession(null);
+        setSessionGeneration((g) => g + 1);
         setAuthStatus('UNAUTHENTICATED');
         setSessionInvalidationReason(null);
         setSessionRestoreError(null);
@@ -197,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isValidAuthenticatedSession(restored)) {
         registerSessionAccountContext(restored);
         setSession(restored);
+        setSessionGeneration((g) => g + 1);
         setAuthStatus('AUTHENTICATED');
         setSessionInvalidationReason(null);
         setSessionRestoreError(null);
@@ -218,6 +224,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (isValidAuthenticatedSession(refreshed)) {
               registerSessionAccountContext(refreshed);
               setSession(refreshed);
+              setSessionGeneration((g) => g + 1);
               setAuthStatus('AUTHENTICATED');
               setSessionInvalidationReason(null);
               setSessionRestoreError(null);
@@ -302,6 +309,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (epochAtRefresh === authEpochRef.current && isValidAuthenticatedSession(refreshed)) {
             registerSessionAccountContext(refreshed);
             setSession(refreshed);
+            setSessionGeneration((g) => g + 1);
             setAuthStatus('AUTHENTICATED');
             return;
           }
@@ -367,6 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearSessionAccountContext();
       registerSessionAccountContext(nextSession);
       setSession(nextSession);
+      setSessionGeneration((g) => g + 1);
       setAuthStatus('AUTHENTICATED');
       setSessionInvalidationReason(null);
       setSessionRestoreError(null);
@@ -422,6 +431,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       clearSessionAccountContext(token);
       setSession(null);
+      setSessionGeneration((g) => g + 1);
       setAuthStatus('UNAUTHENTICATED');
       setSessionInvalidationReason(null);
       setSessionRestoreError(null);
@@ -439,9 +449,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       session,
       user: session?.user ?? null,
       accessToken: session?.accessToken ?? null,
+      sessionGeneration,
       authStatus,
       isRestoringSession: authStatus === 'RESTORING',
       isAuthenticated: isValidAuthenticatedSession(session),
+      isPreEnrollmentAccount: Boolean(
+        session?.user &&
+          (session.user.accessScope === 'PRE_ENROLLMENT' || !session.user.accountActivated)
+      ),
       sessionInvalidationReason,
       sessionRestoreError,
       logoutRevocationFailed,
@@ -455,6 +470,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       session,
+      sessionGeneration,
       authStatus,
       sessionInvalidationReason,
       sessionRestoreError,

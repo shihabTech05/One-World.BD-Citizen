@@ -4,8 +4,8 @@ import type { ReferenceDataset } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { selectLocalizedText } from '../../utilities/localizeRecord';
 import {
+  CitizenAutocompleteField,
   CitizenNumericField,
-  CitizenSelectField,
   CitizenTextField,
   type SelectOption,
 } from './FormControls';
@@ -22,6 +22,8 @@ export function AddressSelector({
   prefix,
   value,
   dataset,
+  referenceLoading = false,
+  referenceUnavailable = false,
   errors,
   disabled = false,
   onChange,
@@ -29,6 +31,8 @@ export function AddressSelector({
   prefix: 'fm04_present' | 'fm04_permanent';
   value: AddressValue;
   dataset: ReferenceDataset;
+  referenceLoading?: boolean;
+  referenceUnavailable?: boolean;
   errors: Record<string, string>;
   disabled?: boolean;
   onChange: (next: AddressValue) => void;
@@ -68,42 +72,65 @@ export function AddressSelector({
   const lineErr = errors[`${prefix}_address_line`];
   const postErr = errors[`${prefix}_postal_code`];
 
+  const divisionsUnavailable =
+    referenceUnavailable || (!referenceLoading && divisionOptions.length === 0);
+
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, sm: 6 }}>
-        <CitizenSelectField
+        <CitizenAutocompleteField
           id={`${prefix}_division`}
           label={dict.wizard.fm04.division}
+          placeholder={dict.reference.searchPlaceholder}
           value={value.division}
           options={divisionOptions}
           disabled={disabled}
+          loading={referenceLoading}
+          isUnavailable={divisionsUnavailable}
+          loadingText={dict.reference.loadingOptions}
+          noOptionsText={dict.reference.emptyOptions}
+          unavailableText={dict.reference.unavailableOptions}
+          invalidSavedValueText={dict.reference.invalidSavedValue}
           required
           errorText={divErr ? t(divErr) : undefined}
           onValueChange={(nextDiv) =>
             onChange({
               ...value,
               division: nextDiv,
-              district: '',
-              upazila: '',
+              district: nextDiv === value.division ? value.district : '',
+              upazila: nextDiv === value.division ? value.upazila : '',
             })
           }
         />
       </Grid>
 
       <Grid size={{ xs: 12, sm: 6 }}>
-        <CitizenSelectField
+        <CitizenAutocompleteField
           id={`${prefix}_district`}
           label={dict.wizard.fm04.district}
+          placeholder={
+            value.division ? dict.reference.searchPlaceholder : dict.reference.selectDivisionFirst
+          }
           value={value.district}
           options={districtOptions}
           disabled={disabled || !value.division}
+          loading={referenceLoading}
+          isUnavailable={
+            Boolean(value.division) &&
+            (referenceUnavailable || (!referenceLoading && districtOptions.length === 0))
+          }
+          loadingText={dict.reference.loadingOptions}
+          noOptionsText={dict.reference.emptyOptions}
+          unavailableText={dict.reference.unavailableOptions}
+          invalidSavedValueText={dict.reference.invalidSavedValue}
+          helperText={!value.division ? dict.reference.selectDivisionFirst : undefined}
           required
           errorText={disErr ? t(disErr) : undefined}
           onValueChange={(nextDis) =>
             onChange({
               ...value,
               district: nextDis,
-              upazila: '',
+              upazila: nextDis === value.district ? value.upazila : '',
             })
           }
         />

@@ -46,6 +46,8 @@ export interface ApiOperationContract {
   readonly requiredPermissions: readonly CitizenPermission[];
   readonly requiresIdempotency: boolean;
   readonly requiresRevisionCheck: boolean;
+  /** Optional multi-step lifecycle paths (e.g., A04/A05 3-step upload, A50/A71 file grant, A62 /reference/:set). */
+  readonly lifecyclePaths?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -100,6 +102,10 @@ export const CITIZEN_API_OPERATIONS = {
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: false,
     requiresRevisionCheck: false,
+    lifecyclePaths: {
+      aggregateOptions: '/reference/options',
+      scopedSet: '/reference/:set',
+    },
   },
 
   // C02 Managed Authentication (Supabase Auth Provider A73-A77 + Access Projection A78) & C11 Activation/Claim (A18/A19)
@@ -488,7 +494,7 @@ export const CITIZEN_API_OPERATIONS = {
     requiresRevisionCheck: true,
   },
 
-  // C07 Documents
+  // C07 Documents (3-step A04 stage -> binary PUT -> A05 attach; A06 unlink; A50 grant -> A71 authorized binary fetch)
   DOC_UPLOAD: {
     operationId: 'OW_CIT_DOC_001',
     authoritativeRef: 'A04-A05-STAGE-ATTACH-DOCUMENT',
@@ -499,7 +505,7 @@ export const CITIZEN_API_OPERATIONS = {
     handoffStatus: 'SQL_PARTIAL_NOT_RELEASED',
     liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
     method: 'POST',
-    path: '/cases/:applicationId/documents/:slotCode',
+    path: '/uploads/stage',
     authoritativePath: null,
     module: 'C07',
     authRequired: true,
@@ -507,6 +513,11 @@ export const CITIZEN_API_OPERATIONS = {
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: true,
     requiresRevisionCheck: true,
+    lifecyclePaths: {
+      stage: '/uploads/stage',
+      bytes: '/uploads/:stageId/bytes',
+      attach: '/uploads/:stageId/attach',
+    },
   },
   DOC_REMOVE: {
     operationId: 'OW_CIT_DOC_002',
@@ -518,7 +529,7 @@ export const CITIZEN_API_OPERATIONS = {
     handoffStatus: 'CANDIDATE_V15_RESTRICTED',
     liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
     method: 'DELETE',
-    path: '/cases/:applicationId/documents/:documentId',
+    path: '/uploads/:documentId',
     authoritativePath: null,
     module: 'C07',
     authRequired: true,
@@ -526,6 +537,9 @@ export const CITIZEN_API_OPERATIONS = {
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: false,
     requiresRevisionCheck: true,
+    lifecyclePaths: {
+      unlink: '/uploads/:documentId',
+    },
   },
   DOC_GET_AUTHORIZED_PREVIEW: {
     operationId: 'OW_CIT_DOC_003',
@@ -536,8 +550,8 @@ export const CITIZEN_API_OPERATIONS = {
     authMechanism: 'BEARER_JWT_AND_APIKEY',
     handoffStatus: 'CANDIDATE_V15_RESTRICTED',
     liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
-    method: 'GET',
-    path: '/cases/:applicationId/documents/:documentId/preview',
+    method: 'POST',
+    path: '/files/:fileId/grant',
     authoritativePath: null,
     module: 'C07',
     authRequired: true,
@@ -545,6 +559,10 @@ export const CITIZEN_API_OPERATIONS = {
     requiredPermissions: ['CITIZEN_PORTAL_ACCESS'],
     requiresIdempotency: false,
     requiresRevisionCheck: false,
+    lifecyclePaths: {
+      grant: '/files/:fileId/grant',
+      fetchBytes: '/files/grants/:grantToken',
+    },
   },
 
   // C10 Simulated Payments (BDT 1,000 + BDT 100 synthetic tax = BDT 1,100)

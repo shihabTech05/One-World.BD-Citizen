@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  Autocomplete,
   Checkbox,
+  CircularProgress,
   FormControl,
   FormControlLabel,
   FormHelperText,
@@ -157,6 +159,115 @@ export function CitizenSelectField<TValue extends string = string>({
         </MenuItem>
       ))}
     </TextField>
+  );
+}
+
+export interface CitizenAutocompleteFieldProps<TValue extends string = string> {
+  id: string;
+  label: string;
+  value: TValue;
+  options: readonly SelectOption<TValue>[];
+  onValueChange: (value: TValue) => void;
+  errorText?: string;
+  helperText?: string;
+  placeholder?: string;
+  required?: boolean;
+  disabled?: boolean;
+  loading?: boolean;
+  loadingText?: string;
+  noOptionsText?: string;
+  unavailableText?: string;
+  isUnavailable?: boolean;
+  invalidSavedValueText?: string;
+  fullWidth?: boolean;
+}
+
+export function CitizenAutocompleteField<TValue extends string = string>({
+  id,
+  label,
+  value,
+  options,
+  onValueChange,
+  errorText,
+  helperText,
+  placeholder,
+  required = false,
+  disabled = false,
+  loading = false,
+  loadingText,
+  noOptionsText,
+  unavailableText,
+  isUnavailable = false,
+  invalidSavedValueText,
+  fullWidth = true,
+}: CitizenAutocompleteFieldProps<TValue>) {
+  const matchedOption = useMemo(
+    () => options.find((opt) => opt.value === value) ?? null,
+    [options, value]
+  );
+
+  // Preserve saved value visibly while loading or if server retired a saved code, without silently mutating it
+  const hasInvalidSavedValue =
+    Boolean(value) && !loading && !isUnavailable && options.length > 0 && !matchedOption;
+
+  const syntheticPreservedOption = useMemo<SelectOption<TValue> | null>(() => {
+    if (!value || matchedOption) return null;
+    if (loading || isUnavailable || hasInvalidSavedValue) {
+      return { value, label: value, disabled: true };
+    }
+    return null;
+  }, [value, matchedOption, loading, isUnavailable, hasInvalidSavedValue]);
+
+  const resolvedValue = matchedOption ?? syntheticPreservedOption;
+  const effectiveError =
+    errorText ||
+    (isUnavailable ? unavailableText : undefined) ||
+    (hasInvalidSavedValue ? invalidSavedValueText : undefined);
+
+  const effectiveHelper =
+    effectiveError ||
+    (loading ? loadingText : undefined) ||
+    helperText;
+
+  return (
+    <Autocomplete<SelectOption<TValue>, false, false, false>
+      id={id}
+      fullWidth={fullWidth}
+      options={options as SelectOption<TValue>[]}
+      value={resolvedValue}
+      loading={loading}
+      disabled={disabled || isUnavailable}
+      loadingText={loadingText}
+      noOptionsText={isUnavailable ? unavailableText : noOptionsText}
+      getOptionLabel={(opt) => opt.label}
+      getOptionDisabled={(opt) => Boolean(opt.disabled)}
+      isOptionEqualToValue={(opt, val) => opt.value === val.value}
+      onChange={(_event, next) => {
+        onValueChange((next?.value ?? '') as TValue);
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          label={label}
+          placeholder={placeholder}
+          required={required}
+          error={Boolean(effectiveError)}
+          helperText={effectiveHelper}
+          slotProps={{
+            ...params.slotProps,
+            input: {
+              ...params.slotProps.input,
+              endAdornment: (
+                <>
+                  {loading ? <CircularProgress color="inherit" size={16} /> : null}
+                  {params.slotProps.input.endAdornment}
+                </>
+              ),
+            },
+          }}
+        />
+      )}
+    />
   );
 }
 

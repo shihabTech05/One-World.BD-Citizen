@@ -7,22 +7,25 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Snackbar,
   Stack,
   Typography,
 } from '@mui/material';
 import { PersonAddAlt1Outlined as PersonAddAlt1OutlinedIcon } from '@mui/icons-material';
 import { AddCircleOutlined as AddCircleOutlineIcon } from '@mui/icons-material';
+import { EditOutlined as EditOutlinedIcon } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { DataTable, type DataTableColumn } from '../../design-system/components/DataTable';
 import {
+  CitizenAutocompleteField,
   CitizenNumericField,
   CitizenPhoneField,
-  CitizenSelectField,
   CitizenTextField,
   type SelectOption,
 } from '../../design-system/components/FormControls';
@@ -38,12 +41,19 @@ import { isValidBdPhone, isValidEmail, isValidNid, isValidPassport } from '../..
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function CompanyRosterPage() {
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [addOpen, setAddOpen] = useState(false);
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingCitizenId, setEditingCitizenId] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [fullNameEn, setFullNameEn] = useState('');
@@ -64,7 +74,8 @@ export function CompanyRosterPage() {
   };
 
   const resetDialogState = () => {
-    setAddOpen(false);
+    setDialogOpen(false);
+    setEditingCitizenId(null);
     setFullNameEn('');
     setFullNameBn('');
     setPassportNumber('');
@@ -76,14 +87,42 @@ export function CompanyRosterPage() {
     setFieldErrors({});
   };
 
+  const openAddDialog = () => {
+    setEditingCitizenId(null);
+    setFullNameEn('');
+    setFullNameBn('');
+    setPassportNumber('');
+    setNidNumber('');
+    setPhone('');
+    setEmail('');
+    setTradeCategory('');
+    setFormError(null);
+    setFieldErrors({});
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (row: CompanyRosterCitizen) => {
+    setEditingCitizenId(row.citizenId);
+    setFullNameEn(row.fullNameEn);
+    setFullNameBn(row.fullNameBn);
+    setPassportNumber(row.passportNumber);
+    setNidNumber(row.nidNumber);
+    setPhone(row.phone);
+    setEmail(row.email);
+    setTradeCategory(row.tradeCategory);
+    setFormError(null);
+    setFieldErrors({});
+    setDialogOpen(true);
+  };
+
   const rosterQuery = useQuery({
-    queryKey: ['company-roster', user?.companyId],
+    queryKey: citizenQueryKeys.companyRoster(queryScope),
     queryFn: ({ signal }) => citizenApi.listCompanyRoster(accessToken, signal),
     enabled: Boolean(accessToken),
   });
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets', language, user?.userId],
+    queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
     enabled: Boolean(accessToken),
   });
@@ -96,8 +135,8 @@ export function CompanyRosterPage() {
         createIdempotencyKey('roster')
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['company-roster'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
       resetDialogState();
     },
     onError: (err) => {
@@ -106,7 +145,27 @@ export function CompanyRosterPage() {
     },
   });
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const editMutation = useMutation({
+    mutationFn: (citizenId: string) =>
+      citizenApi.updateCompanyRosterCitizen(
+        accessToken,
+        citizenId,
+        { fullNameEn, fullNameBn, passportNumber, nidNumber, phone, email, tradeCategory },
+        createIdempotencyKey(`roster-edit-${citizenId}`)
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.companyRoster(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      setToastMessage(dict.company.citizenUpdatedToast);
+      resetDialogState();
+    },
+    onError: (err) => {
+      reportClientDiagnostic('CompanyRosterPage.editCitizen', err);
+      setFormError(formatUserFacingApiError(err, dict));
+    },
+  });
+
+  const handleDialogSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     const nextErrors: Record<string, string> = {};
@@ -132,8 +191,14 @@ export function CompanyRosterPage() {
     if (Object.keys(nextErrors).length > 0) {
       return;
     }
-    addMutation.mutate();
+    if (editingCitizenId) {
+      editMutation.mutate(editingCitizenId);
+    } else {
+      addMutation.mutate();
+    }
   };
+
+  const isSaving = addMutation.isPending || editMutation.isPending;
 
   const trades = useMemo(() => refQuery.data?.trades ?? [], [refQuery.data?.trades]);
 
@@ -219,14 +284,24 @@ export function CompanyRosterPage() {
         label: dict.common.actions,
         align: 'right',
         render: (row) => (
-          <Button
-            size="small"
-            variant="contained"
-            startIcon={<AddCircleOutlineIcon />}
-            onClick={() => navigate(`/portal/applications/new?citizenId=${encodeURIComponent(row.citizenId)}`)}
-          >
-            {dict.company.startAppForCitizen}
-          </Button>
+          <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<EditOutlinedIcon />}
+              onClick={() => openEditDialog(row)}
+            >
+              {dict.company.editCitizenBtn}
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddCircleOutlineIcon />}
+              onClick={() => navigate(`/portal/applications/new?citizenId=${encodeURIComponent(row.citizenId)}`)}
+            >
+              {dict.company.startAppForCitizen}
+            </Button>
+          </Stack>
         ),
       },
     ];
@@ -245,7 +320,7 @@ export function CompanyRosterPage() {
           <Button
             variant="contained"
             startIcon={<PersonAddAlt1OutlinedIcon />}
-            onClick={() => setAddOpen(true)}
+            onClick={openAddDialog}
           >
             {dict.company.addCitizenBtn}
           </Button>
@@ -275,13 +350,13 @@ export function CompanyRosterPage() {
           emptyTitle={dict.company.emptyRosterTitle}
           emptyDescription={dict.company.emptyRosterDesc}
           emptyAction={
-            <Button variant="contained" onClick={() => setAddOpen(true)}>
+            <Button variant="contained" onClick={openAddDialog}>
               {dict.company.addCitizenBtn}
             </Button>
           }
           renderMobileCard={(row) => (
             <Stack spacing={1.25}>
-              <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+              <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
                   {selectDisplayName(language, row.fullNameEn, row.fullNameBn)}
                 </Typography>
@@ -290,7 +365,15 @@ export function CompanyRosterPage() {
               <Typography variant="caption" color="text.secondary" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
                 {row.passportNumber} · {row.claimCode}
               </Typography>
-              <Box>
+              <Stack direction="row" spacing={1}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<EditOutlinedIcon />}
+                  onClick={() => openEditDialog(row)}
+                >
+                  {dict.company.editCitizenBtn}
+                </Button>
                 <Button
                   size="small"
                   variant="contained"
@@ -298,15 +381,17 @@ export function CompanyRosterPage() {
                 >
                   {dict.company.startAppForCitizen}
                 </Button>
-              </Box>
+              </Stack>
             </Stack>
           )}
         />
       )}
 
-      <Dialog open={addOpen} onClose={resetDialogState} maxWidth="sm" fullWidth>
-        <DialogTitle>{dict.company.addCitizenDialogTitle}</DialogTitle>
-        <Box component="form" onSubmit={handleAddSubmit} noValidate>
+      <Dialog open={dialogOpen} onClose={resetDialogState} maxWidth="sm" fullWidth>
+        <DialogTitle>
+          {editingCitizenId ? dict.company.editCitizenDialogTitle : dict.company.addCitizenDialogTitle}
+        </DialogTitle>
+        <Box component="form" onSubmit={handleDialogSubmit} noValidate>
           <DialogContent dividers>
             <Stack spacing={2}>
               {formError && <Alert severity="error">{formError}</Alert>}
@@ -375,10 +460,17 @@ export function CompanyRosterPage() {
                   clearFieldError('email');
                 }}
               />
-              <CitizenSelectField
+              <CitizenAutocompleteField
                 id="roster-trade"
                 label={dict.company.tradeCol}
+                placeholder={dict.reference.searchPlaceholder}
                 required
+                loading={refQuery.isLoading}
+                isUnavailable={Boolean(refQuery.error) || (!refQuery.isLoading && tradeOptions.length === 0)}
+                loadingText={dict.reference.loadingOptions}
+                noOptionsText={dict.reference.emptyOptions}
+                unavailableText={dict.reference.unavailableOptions}
+                invalidSavedValueText={dict.reference.invalidSavedValue}
                 value={tradeCategory}
                 options={tradeOptions}
                 errorText={fieldErrors.tradeCategory}
@@ -393,12 +485,19 @@ export function CompanyRosterPage() {
             <Button variant="outlined" onClick={resetDialogState}>
               {dict.common.cancel}
             </Button>
-            <Button type="submit" variant="contained" disabled={addMutation.isPending}>
-              {dict.company.addCitizenBtn}
+            <Button type="submit" variant="contained" disabled={isSaving}>
+              {editingCitizenId ? dict.company.saveCitizenBtn : dict.company.addCitizenBtn}
             </Button>
           </DialogActions>
         </Box>
       </Dialog>
+
+      <Snackbar
+        open={Boolean(toastMessage)}
+        autoHideDuration={3000}
+        onClose={() => setToastMessage(null)}
+        message={toastMessage}
+      />
     </Box>
   );
 }

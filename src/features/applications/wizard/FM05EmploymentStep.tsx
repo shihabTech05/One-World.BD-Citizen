@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Grid, Typography } from '@mui/material';
 import type { FM05EmploymentInfo, ReferenceDataset } from '../../../api/contracts/types';
 import {
+  CitizenAutocompleteField,
   CitizenNumericField,
   CitizenSelectField,
   CitizenTextField,
@@ -13,12 +14,16 @@ import { selectLocalizedText } from '../../../utilities/localizeRecord';
 export function FM05EmploymentStep({
   value,
   dataset,
+  referenceLoading = false,
+  referenceUnavailable = false,
   errors,
   disabled,
   onChange,
 }: {
   value: FM05EmploymentInfo;
   dataset: ReferenceDataset;
+  referenceLoading?: boolean;
+  referenceUnavailable?: boolean;
   errors: Record<string, string>;
   disabled: boolean;
   onChange: (next: FM05EmploymentInfo) => void;
@@ -86,11 +91,18 @@ export function FM05EmploymentStep({
           />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <CitizenSelectField
+          <CitizenAutocompleteField
             id="fm05_primary_trade"
             label={dict.wizard.fm05.trade}
+            placeholder={dict.reference.searchPlaceholder}
             required
             disabled={disabled}
+            loading={referenceLoading}
+            isUnavailable={referenceUnavailable || (!referenceLoading && tradeOptions.length === 0)}
+            loadingText={dict.reference.loadingOptions}
+            noOptionsText={dict.reference.emptyOptions}
+            unavailableText={dict.reference.unavailableOptions}
+            invalidSavedValueText={dict.reference.invalidSavedValue}
             value={value.fm05_primary_trade}
             options={tradeOptions}
             errorText={errors.fm05_primary_trade ? t(errors.fm05_primary_trade) : undefined}
@@ -137,11 +149,18 @@ export function FM05EmploymentStep({
           />
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <CitizenSelectField
+          <CitizenAutocompleteField
             id="fm05_serbia_employer_city"
             label={dict.wizard.fm05.employerCity}
+            placeholder={dict.reference.searchPlaceholder}
             required
             disabled={disabled}
+            loading={referenceLoading}
+            isUnavailable={referenceUnavailable || (!referenceLoading && cityOptions.length === 0)}
+            loadingText={dict.reference.loadingOptions}
+            noOptionsText={dict.reference.emptyOptions}
+            unavailableText={dict.reference.unavailableOptions}
+            invalidSavedValueText={dict.reference.invalidSavedValue}
             value={value.fm05_serbia_employer_city}
             options={cityOptions}
             errorText={

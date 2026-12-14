@@ -17,6 +17,7 @@ import { UploadFile as UploadFileIcon } from '@mui/icons-material';
 import { VisibilityOutlined as VisibilityOutlinedIcon } from '@mui/icons-material';
 import { DeleteOutlined as DeleteOutlineIcon } from '@mui/icons-material';
 import { DescriptionOutlined as DescriptionOutlinedIcon } from '@mui/icons-material';
+import { DownloadOutlined as DownloadOutlinedIcon } from '@mui/icons-material';
 import type {
   ApplicationDocument,
   AuthorizedDocumentPreview,
@@ -26,7 +27,7 @@ import type {
 } from '../../api/contracts/types';
 import {
   formatUserFacingApiError,
-  isSafeDocumentPreviewUrl,
+  isSafeRenderedDocumentBlobUrl,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
 import { useLocalization } from '../../localization/i18n';
@@ -66,9 +67,23 @@ export function DocumentPreviewDialog({
   const resolvedMime = (authorizedPreview?.mimeType ?? document.mimeType).toLowerCase();
   const resolvedName = authorizedPreview?.fileName ?? document.fileName;
   const safePreviewUrl =
-    previewUrl && isSafeDocumentPreviewUrl(previewUrl) ? previewUrl : null;
+    previewUrl && isSafeRenderedDocumentBlobUrl(previewUrl) ? previewUrl : null;
   const isImagePreview = Boolean(safePreviewUrl && resolvedMime.startsWith('image/'));
   const isPdfPreview = Boolean(safePreviewUrl && resolvedMime === 'application/pdf');
+  const canDownload = Boolean(safePreviewUrl && authorizedPreview?.downloadAllowed !== false);
+
+  const handleDownloadAuthorized = () => {
+    if (!safePreviewUrl || typeof window === 'undefined' || typeof window.document === 'undefined') {
+      return;
+    }
+    const link = window.document.createElement('a');
+    link.href = safePreviewUrl;
+    link.download = resolvedName;
+    link.rel = 'noopener noreferrer';
+    window.document.body.appendChild(link);
+    link.click();
+    window.document.body.removeChild(link);
+  };
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -169,9 +184,9 @@ export function DocumentPreviewDialog({
               </Typography>
             )}
             {!loading && !error && !safePreviewUrl && (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              <Alert severity="warning" sx={{ mt: 1.5, textAlign: 'left' }}>
                 {dict.wizard.fm06.previewUnavailableNotice}
-              </Typography>
+              </Alert>
             )}
           </Box>
 
@@ -187,6 +202,15 @@ export function DocumentPreviewDialog({
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
+        {canDownload && (
+          <Button
+            variant="outlined"
+            startIcon={<DownloadOutlinedIcon />}
+            onClick={handleDownloadAuthorized}
+          >
+            {dict.wizard.fm06.downloadAuthorizedBtn}
+          </Button>
+        )}
         <Button variant="contained" onClick={onClose}>
           {dict.common.close}
         </Button>
@@ -274,6 +298,7 @@ export function DocumentUploader({
         {slots.map((slot) => {
           const doc = documents.find((d) => d.slotCode === slot.slotCode);
           const isUploading = uploadingSlot === slot.slotCode;
+          const isAnyUploading = Boolean(uploadingSlot);
           const slotError =
             localErrorBySlot[slot.slotCode] ??
             (fieldErrors[slot.slotCode] ? t(fieldErrors[slot.slotCode]) : undefined);
@@ -356,12 +381,13 @@ export function DocumentUploader({
                         size="small"
                         variant={doc ? 'outlined' : 'contained'}
                         startIcon={<UploadFileIcon />}
-                        disabled={isUploading}
+                        disabled={isAnyUploading}
                       >
                         {doc ? dict.common.replace : dict.wizard.fm06.uploadBtn}
                         <input
                           type="file"
                           hidden
+                          disabled={isAnyUploading}
                           accept={slot.acceptedMimeTypes.join(',')}
                           onChange={(e) => handleFileChange(slot, e)}
                         />
@@ -374,7 +400,7 @@ export function DocumentUploader({
                         color="error"
                         variant="text"
                         startIcon={<DeleteOutlineIcon />}
-                        disabled={isUploading}
+                        disabled={isAnyUploading}
                         onClick={() => onRemove(doc.documentId)}
                       >
                         {dict.common.delete}

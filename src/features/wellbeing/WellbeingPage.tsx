@@ -17,6 +17,7 @@ import { CheckCircleOutlined as CheckCircleOutlineIcon } from '@mui/icons-materi
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
+import { citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useLocalization } from '../../localization/i18n';
 import { BRAND_ASSETS } from '../../app/configuration/env';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -32,7 +33,7 @@ export function WellbeingPage() {
   const { dict, language } = useLocalization();
 
   const { data: articles = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['public-wellbeing', language],
+    queryKey: citizenQueryKeys.publicWellbeing(language),
     queryFn: ({ signal }) => citizenApi.getWellbeingContent(signal, language),
   });
 

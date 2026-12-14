@@ -28,7 +28,7 @@ test('B01: concurrent requests cannot share data across bearer-token contexts', 
       await new Promise(resolve => setTimeout(resolve, 10));
       return new Response(JSON.stringify({ data: { marker: token } }), { status: 200 });
     }) as typeof fetch;
-    const common = { contract, baseUrlOverride: 'https://example.invalid', responseValidator: validateMarker };
+    const common = { contract, baseUrlOverride: 'https://api.oneworldbd.example', responseValidator: validateMarker };
     const [a, b] = await Promise.all([
       executeRemoteHttpRequest<{ marker: string }>({ ...common, accessToken: 'synthetic-a' }),
       executeRemoteHttpRequest<{ marker: string }>({ ...common, accessToken: 'synthetic-b' }),
@@ -55,7 +55,7 @@ test('B01: conflicting retries and distinct sessions reach the server separately
       return new Response(JSON.stringify({ data: { payload } }), { status: 200 });
     }) as typeof fetch;
     const mutation = { ...contract, method: 'POST' as const, requiresIdempotency: true };
-    const common = { contract: mutation, baseUrlOverride: 'https://example.invalid', idempotencyKey: 'synthetic-key', accessToken: 'synthetic-a', responseValidator: validatePayload };
+    const common = { contract: mutation, baseUrlOverride: 'https://api.oneworldbd.example', idempotencyKey: 'synthetic-key', accessToken: 'synthetic-a', responseValidator: validatePayload };
     const [a, b] = await Promise.all([
       executeRemoteHttpRequest<{ payload: string }>({ ...common, body: { revision: 1 } }),
       executeRemoteHttpRequest<{ payload: string }>({ ...common, body: { revision: 2 } }),
@@ -79,7 +79,7 @@ test('B01: separate response validators and void expectations cannot share resul
       await new Promise(resolve => setTimeout(resolve, 10));
       return new Response(JSON.stringify({ data: { marker: 'valid' } }), { status: 200 });
     }) as typeof fetch;
-    const common = { contract, baseUrlOverride: 'https://example.invalid', accessToken: 'synthetic-a' };
+    const common = { contract, baseUrlOverride: 'https://api.oneworldbd.example', accessToken: 'synthetic-a' };
     const otherValidator = (raw: unknown) => validateMarker(raw);
     await Promise.all([
       executeRemoteHttpRequest({ ...common, responseValidator: validateMarker }),

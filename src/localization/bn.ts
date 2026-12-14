@@ -312,6 +312,10 @@ export const bn: TranslationDictionary = {
     rosterSubtitle: 'আপনার কোম্পানির আওতায় নাগরিক নিবন্ধন করুন এবং স্বতন্ত্র আবেদন শুরু করুন।',
     addCitizenBtn: 'রোস্টারে নাগরিক যুক্ত করুন',
     addCitizenDialogTitle: 'অনুমোদিত রোস্টারে নাগরিক যুক্ত করুন',
+    editCitizenBtn: 'সম্পাদনা',
+    editCitizenDialogTitle: 'রোস্টার নাগরিকের তথ্য সম্পাদনা',
+    saveCitizenBtn: 'পরিবর্তন সংরক্ষণ করুন',
+    citizenUpdatedToast: 'রোস্টার নাগরিকের তথ্য হালনাগাদ হয়েছে।',
     claimCodeCol: 'ক্লেইম কোড',
     claimStatusCol: 'ক্লেইম অবস্থা',
     tradeCol: 'পেশা / ট্রেড',
@@ -444,7 +448,8 @@ export const bn: TranslationDictionary = {
       previewGrantExpires: 'অনুমোদিত প্রিভিউ মেয়াদ',
       previewRenderNotice: 'স্বল্পমেয়াদি অনুমোদিত প্রাইভেট গ্রান্ট থেকে সরাসরি প্রিভিউ প্রদর্শিত হচ্ছে।',
       previewUnavailableNotice:
-        'এই নমুনা রেকর্ডের জন্য বাইনারি প্রিভিউ স্ট্রিম উপলব্ধ নয়। সরাসরি ডকুমেন্ট প্রিভিউ দেখতে একটি ফাইল আপলোড করুন।',
+        'এই রেকর্ডের জন্য অনুমোদিত বাইনারি ফাইল বাইটস পাওয়া যায়নি। সরাসরি ডকুমেন্ট প্রিভিউ দেখতে একটি ফাইল আপলোড করুন।',
+      downloadAuthorizedBtn: 'অনুমোদিত কপি ডাউনলোড করুন',
     },
     fm07: {
       heading: 'FM07 — চূড়ান্ত পর্যালোচনা ও ঘোষণা',
@@ -608,5 +613,13 @@ export const bn: TranslationDictionary = {
     passwordMismatch: 'পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।',
     recoveryCodeFormat: '৬-অঙ্কের সংখ্যাভিত্তিক পুনরুদ্ধার কোড লিখুন।',
     otpFormat: '৬-অঙ্কের সংখ্যাভিত্তিক যাচাই কোড লিখুন।',
+  },
+  reference: {
+    loadingOptions: 'অনুমোদিত রেফারেন্স তালিকা লোড হচ্ছে...',
+    emptyOptions: 'কোনো মিলযুক্ত রেফারেন্স বিকল্প পাওয়া যায়নি।',
+    unavailableOptions: 'অনুমোদিত রেফারেন্স তালিকা বর্তমানে অনুপলব্ধ। সংযোগ সচল হলে পুনরায় চেষ্টা করুন।',
+    invalidSavedValue: 'সংরক্ষিত মানটি বর্তমান অনুমোদিত রেফারেন্স তালিকায় নেই। অনুগ্রহ করে বৈধ বিকল্প নির্বাচন করুন।',
+    searchPlaceholder: 'অনুসন্ধান করতে লিখুন...',
+    selectDivisionFirst: 'প্রথমে বিভাগ নির্বাচন করুন।',
   },
 };

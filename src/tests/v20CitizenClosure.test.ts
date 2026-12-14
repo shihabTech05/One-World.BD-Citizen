@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   B01_ACCEPTANCE_MATRIX,
-  CIT_D_DELIVERABLE_MATRIX,
-  V20_WORK_PACKAGE_MATRIX,
+  CIT_D_DEFECT_REGISTER,
+  CITIZEN_WORK_PACKAGE_MATRIX,
 } from '../api/contracts/acceptanceMatrix';
 import { CITIZEN_API_OPERATIONS } from '../api/contracts/operations';
 import {
@@ -159,38 +159,46 @@ test('V2.0 Step 8: API origin hardening, redirect blocking, and multipart FormDa
     )
   );
 
-  // Verify multipart FormData request omits JSON Content-Type and enforces redirect: 'error'
+  // Verify A04 stage request enforces redirect: 'error' and carries requestKey/expectedVersion on the wire
   const originalFetch = globalThis.fetch;
   let capturedInit: RequestInit | undefined;
   let capturedUrl = '';
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     capturedUrl = String(input);
     capturedInit = init;
-    return new Response(JSON.stringify({ data: { ok: true } }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({
+        data: {
+          stageId: 'stg-1',
+          uploadUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api/uploads/stg-1/bytes',
+          expiresAt: '2026-12-31T00:00:00Z',
+          maxBytes: 5_242_880,
+          requiredSha256: 'a'.repeat(64),
+        },
+      }),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
   }) as typeof fetch;
 
   try {
-    const formData = new FormData();
-    formData.append('file', new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'application/pdf' }), 'passport.pdf');
-    const result = await executeRemoteHttpRequest<{ ok: boolean }>({
+    const result = await executeRemoteHttpRequest<{ stageId: string }>({
       contract: CITIZEN_API_OPERATIONS.DOC_UPLOAD,
       baseUrlOverride: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
-      pathParams: { applicationId: 'app-1', slotCode: 'DOC_PASSPORT_BIO' },
       accessToken: 'eyJhbGciOiJIUzI1NiJ9.e30.sig',
-      body: formData,
+      body: { applicationId: 'app-1', slotCode: 'DOC_PASSPORT_BIO' },
       idempotencyKey: 'idem-v20-doc-1',
       expectedRevision: 1,
-      responseValidator: (raw) => raw as { ok: boolean },
+      responseValidator: (raw) => raw as { stageId: string },
     });
-    assert.deepEqual(result, { ok: true });
-    assert.equal(capturedUrl.endsWith('/cases/app-1/documents/DOC_PASSPORT_BIO'), true);
+    assert.equal(result.stageId, 'stg-1');
+    assert.equal(capturedUrl.endsWith('/uploads/stage'), true);
     assert.equal(capturedInit?.redirect, 'error', 'Authenticated requests must enforce redirect: error');
-    assert.equal(capturedInit?.body instanceof FormData, true);
-    const headers = capturedInit?.headers as Record<string, string>;
-    assert.equal(headers['Content-Type'], undefined, 'Multipart FormData must not hardcode application/json Content-Type');
+    const parsedWireBody = JSON.parse(String(capturedInit?.body ?? '{}')) as Record<string, unknown>;
+    assert.equal(parsedWireBody.requestKey, 'idem-v20-doc-1');
+    assert.equal(parsedWireBody.expectedVersion, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -259,7 +267,7 @@ test('V2.0 Step 9: Real binary private document upload, blob preview URL validat
 
 test('V2.0 Step 11: Exact FM02-FM07 calendar age, future passport issue date, finite numeric, and 0-byte file guards', () => {
   const emptyForm = createEmptyApplicationForm();
-  assert.equal(emptyForm.fm02.fm02_nationality, 'BD');
+  assert.equal(emptyForm.fm02.fm02_nationality, '');
 
   assert.equal(parseIsoCalendarDate('2025-02-30'), null);
   assert.ok(parseIsoCalendarDate('2000-02-29'));
@@ -281,6 +289,7 @@ test('V2.0 Step 11: Exact FM02-FM07 calendar age, future passport issue date, fi
     fm02_mother_name: 'Mother Name',
   });
   assert.equal(fm02Errors.fm02_date_of_birth, 'validation.ageRange');
+  assert.equal(fm02Errors.fm02_nationality, 'validation.required');
 
   const futureIssue = new Date();
   futureIssue.setFullYear(futureIssue.getFullYear() + 1);
@@ -330,30 +339,30 @@ test('V2.0 Step 11: Exact FM02-FM07 calendar age, future passport issue date, fi
 test('V2.0 Steps 12 & 15: 35 work packages, CIT-01..06, CIT-D01..17, and 36 operations reconciled honestly', () => {
   assert.equal(Object.keys(CITIZEN_API_OPERATIONS).length, 36);
   assert.equal(B01_ACCEPTANCE_MATRIX.length, 6);
-  assert.equal(V20_WORK_PACKAGE_MATRIX.length, 35);
-  assert.equal(CIT_D_DELIVERABLE_MATRIX.length, 17);
+  assert.equal(CITIZEN_WORK_PACKAGE_MATRIX.length, 35);
+  assert.equal(CIT_D_DEFECT_REGISTER.length, 17);
 
-  const phase01 = V20_WORK_PACKAGE_MATRIX.filter((wp) => wp.phase === 'PHASE_01');
-  const b02 = V20_WORK_PACKAGE_MATRIX.filter((wp) => wp.phase === 'PHASE_02_B02');
-  const b03 = V20_WORK_PACKAGE_MATRIX.filter((wp) => wp.phase === 'PHASE_02_B03');
+  const phase01 = CITIZEN_WORK_PACKAGE_MATRIX.filter((wp) => wp.phase === 'PHASE_01');
+  const b02 = CITIZEN_WORK_PACKAGE_MATRIX.filter((wp) => wp.phase === 'PHASE_02_B02');
+  const b03 = CITIZEN_WORK_PACKAGE_MATRIX.filter((wp) => wp.phase === 'PHASE_02_B03');
   assert.equal(phase01.length, 20);
   assert.equal(b02.length, 4);
   assert.equal(b03.length, 11);
 
-  const wpIds = new Set(V20_WORK_PACKAGE_MATRIX.map((wp) => wp.wpId));
+  const wpIds = new Set(CITIZEN_WORK_PACKAGE_MATRIX.map((wp) => wp.wpId));
   assert.equal(wpIds.size, 35);
 
-  const delivIds = CIT_D_DELIVERABLE_MATRIX.map((d) => d.deliverableId);
+  const defectIds = CIT_D_DEFECT_REGISTER.map((d) => d.defectId);
   for (let i = 1; i <= 17; i += 1) {
     const expectedId = `CIT-D${String(i).padStart(2, '0')}`;
-    assert.equal(delivIds.includes(expectedId as (typeof delivIds)[number]), true, `Missing ${expectedId}`);
+    assert.equal(defectIds.includes(expectedId as (typeof defectIds)[number]), true, `Missing ${expectedId}`);
   }
 
-  // Honesty check: no API-dependent deliverable falsely claims live hosted production release
-  for (const row of CIT_D_DELIVERABLE_MATRIX) {
-    assert.notEqual(row.releaseStatus, 'PRODUCTION_LIVE');
-    if (row.hostedAcceptance !== 'NOT_APPLICABLE_LOCAL_BUILD') {
-      assert.equal(row.releaseStatus, 'UNRELEASED_PENDING_HOSTED_BACKEND');
+  // Honesty check: no API-dependent deliverable falsely claims live hosted acceptance or production release
+  for (const row of CIT_D_DEFECT_REGISTER) {
+    assert.notEqual(row.hostedAcceptance, 'PASS');
+    if (row.hostedAcceptance === 'BLOCKED') {
+      assert.ok(row.remainingBlocker && row.remainingBlocker.length > 0, `${row.defectId} must document remainingBlocker`);
     }
   }
 });

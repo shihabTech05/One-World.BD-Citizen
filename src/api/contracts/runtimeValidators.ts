@@ -1,7 +1,13 @@
 import { ApiClientError } from '../client/httpClient';
+import {
+  APPROVED_PRODUCTION_SUPABASE_HOST,
+  isApprovedProductionHost,
+} from '../../app/configuration/env';
 import { normalizeLanguageCode } from '../../localization/i18next';
+import { isValidSha256Hex } from '../../utilities/crypto';
 import type { TranslationDictionary } from '../../localization/en';
 import type {
+  AccountAccessScope,
   AccountType,
   ApplicationDocument,
   ApplicationFormData,
@@ -25,6 +31,7 @@ import type {
   DocumentSlotDefinition,
   DocumentUploadStatus,
   EvidenceRequestItem,
+  FileGrantDescriptor,
   FM02PersonalInfo,
   FM03PassportInfo,
   FM04ContactAddressInfo,
@@ -39,8 +46,12 @@ import type {
   ReferenceGeoDivision,
   ReferenceGeoUpazila,
   ReferenceOption,
+  ReferenceSetKind,
+  ReferenceSetResponse,
   ReportStatus,
   SessionAccessProjection,
+  UploadBytesReceipt,
+  UploadStageDescriptor,
   VerificationReport,
 } from './types';
 
@@ -368,24 +379,57 @@ function decodeBase64UrlSegment(segment: string): string | null {
   }
 }
 
-/**
- * Extracts the authoritative numeric `exp` claim from a JWT access token without
- * fabricating or estimating a local fallback lifetime.
- */
-export function parseJwtExpiryIso(accessToken: string): string | null {
+function parseJwtPayloadObject(accessToken: string): Record<string, unknown> | null {
   const parts = accessToken.split('.');
   if (parts.length !== 3 || !parts[1]) return null;
   const decoded = decodeBase64UrlSegment(parts[1]);
   if (!decoded) return null;
   try {
-    const payload = JSON.parse(decoded) as Record<string, unknown>;
-    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= 0) {
-      return null;
-    }
-    return new Date(payload.exp * 1000).toISOString();
+    const payload = JSON.parse(decoded);
+    return isPlainObject(payload) ? payload : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Extracts the authoritative numeric `exp` claim from a JWT access token without
+ * fabricating or estimating a local fallback lifetime.
+ */
+export function parseJwtExpiryIso(accessToken: string): string | null {
+  const payload = parseJwtPayloadObject(accessToken);
+  if (!payload) return null;
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= 0) {
+    return null;
+  }
+  return new Date(payload.exp * 1000).toISOString();
+}
+
+/**
+ * Extracts the authoritative `session_id` (or `sid`) claim from a Managed Auth JWT.
+ * Returns `null` when absent — never fabricates a provider session ID.
+ */
+export function parseJwtSessionId(accessToken: string): string | null {
+  const payload = parseJwtPayloadObject(accessToken);
+  if (!payload) return null;
+  const candidate =
+    typeof payload.session_id === 'string'
+      ? payload.session_id
+      : typeof payload.sid === 'string'
+        ? payload.sid
+        : '';
+  const trimmed = candidate.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * Extracts the authoritative `sub` identity claim from a Managed Auth JWT.
+ */
+export function parseJwtSubjectId(accessToken: string): string | null {
+  const payload = parseJwtPayloadObject(accessToken);
+  if (!payload) return null;
+  const trimmed = typeof payload.sub === 'string' ? payload.sub.trim() : '';
+  return trimmed ? trimmed : null;
 }
 
 /**
@@ -409,7 +453,9 @@ export function validateCitizenPermissions(raw: unknown): CitizenPermission[] {
 
 const VALID_ACCESS_ACCOUNT_STATUSES = new Set<
   NonNullable<SessionAccessProjection['accountStatus']>
->(['ACTIVE', 'SUSPENDED', 'INACTIVE', 'REVOKED', 'LOCKED']);
+>(['ACTIVE', 'PRE_ENROLLMENT', 'PENDING_ACTIVATION', 'SUSPENDED', 'INACTIVE', 'REVOKED', 'LOCKED']);
+
+const VALID_ACCESS_SCOPES = new Set<AccountAccessScope>(['ACTIVATED', 'PRE_ENROLLMENT']);
 
 const VALID_COMPANY_ACCESS_STATUSES = new Set<CompanyAccessRecord['status']>([
   'ACTIVE',
@@ -560,6 +606,58 @@ export function validateSessionAccessProjection(
     isActive = raw.isActive;
   }
 
+  let accountActivated: boolean | undefined;
+  if (raw.accountActivated !== undefined && raw.accountActivated !== null) {
+    if (typeof raw.accountActivated !== 'boolean') {
+      throwUnexpectedResponse(
+        operationId,
+        'SessionAccessProjection accountActivated must be a boolean.'
+      );
+    }
+    accountActivated = raw.accountActivated;
+  }
+
+  let isPreEnrollment: boolean | undefined;
+  if (raw.isPreEnrollment !== undefined && raw.isPreEnrollment !== null) {
+    if (typeof raw.isPreEnrollment !== 'boolean') {
+      throwUnexpectedResponse(
+        operationId,
+        'SessionAccessProjection isPreEnrollment must be a boolean.'
+      );
+    }
+    isPreEnrollment = raw.isPreEnrollment;
+  }
+
+  let accessScope: AccountAccessScope | undefined;
+  if (raw.accessScope !== undefined && raw.accessScope !== null) {
+    if (typeof raw.accessScope !== 'string' || !raw.accessScope.trim()) {
+      throwUnexpectedResponse(
+        operationId,
+        'SessionAccessProjection accessScope must be a non-empty string.'
+      );
+    }
+    const upperScope = raw.accessScope.trim().toUpperCase();
+    if (!VALID_ACCESS_SCOPES.has(upperScope as AccountAccessScope)) {
+      throwUnexpectedResponse(
+        operationId,
+        `SessionAccessProjection has invalid accessScope "${upperScope}".`
+      );
+    }
+    accessScope = upperScope as AccountAccessScope;
+  }
+
+  let allowedActions: string[] | undefined;
+  if (raw.allowedActions !== undefined && raw.allowedActions !== null) {
+    allowedActions = validateNonEmptyUpperStringArray(
+      raw,
+      'allowedActions',
+      operationId,
+      'SessionAccessProjection'
+    );
+  }
+
+  const sessionIdRaw = optionalString(raw, 'sessionId', operationId, 'SessionAccessProjection');
+
   let accountType: AccountType | undefined;
   if (raw.accountType !== undefined && raw.accountType !== null) {
     if (typeof raw.accountType !== 'string') {
@@ -602,6 +700,11 @@ export function validateSessionAccessProjection(
     allowedWorkspaces,
     ...(accountStatus !== undefined ? { accountStatus } : {}),
     ...(isActive !== undefined ? { isActive } : {}),
+    ...(accountActivated !== undefined ? { accountActivated } : {}),
+    ...(isPreEnrollment !== undefined ? { isPreEnrollment } : {}),
+    ...(accessScope !== undefined ? { accessScope } : {}),
+    ...(allowedActions !== undefined ? { allowedActions } : {}),
+    ...(sessionIdRaw && sessionIdRaw.trim() ? { sessionId: sessionIdRaw.trim() } : {}),
     ...(accountType !== undefined ? { accountType } : {}),
     ...(permissions !== undefined ? { permissions } : {}),
     ...(companyIdRaw && companyIdRaw.trim() ? { companyId: companyIdRaw.trim() } : {}),
@@ -1325,6 +1428,203 @@ export function validateAuthorizedReportDownload(
   };
 }
 
+const VALID_REFERENCE_SET_KINDS = new Set<ReferenceSetKind>([
+  'divisions',
+  'districts',
+  'upazilas',
+  'nationalities',
+  'trades',
+  'serbiaCities',
+  'documentSlots',
+]);
+
+export function validateReferenceSetResponse(
+  raw: unknown,
+  operationId: string
+): ReferenceSetResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Reference set payload must be an object.');
+  }
+  const set = requireEnum(raw, 'set', VALID_REFERENCE_SET_KINDS, operationId, 'ReferenceSetResponse');
+  const locale = normalizeLanguageCode(
+    typeof raw.locale === 'string' ? raw.locale : 'en'
+  );
+  const parentId = optionalString(raw, 'parentId', operationId, 'ReferenceSetResponse');
+  if (!Array.isArray(raw.items)) {
+    throwUnexpectedResponse(operationId, 'ReferenceSetResponse is missing items array.');
+  }
+  const items = raw.items.map((item) =>
+    validateReferenceOption(item, operationId, `ReferenceSet(${set})`)
+  );
+  return {
+    set,
+    ...(parentId && parentId.trim() ? { parentId: parentId.trim() } : {}),
+    locale,
+    items,
+  };
+}
+
+export function isApprovedBinaryTransferUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return false;
+    const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (parsed.protocol !== 'https:' && !(isLocalHost && parsed.protocol === 'http:')) {
+      return false;
+    }
+    if (/\/functions\/v1\/owbd-api-(candidate|acceptance)(\/|$)/i.test(parsed.pathname)) {
+      return false;
+    }
+    if (/\.supabase\.co$/i.test(parsed.hostname)) {
+      return parsed.hostname.toLowerCase() === APPROVED_PRODUCTION_SUPABASE_HOST;
+    }
+    return isLocalHost || isApprovedProductionHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function validateUploadStageDescriptor(
+  raw: unknown,
+  operationId: string
+): UploadStageDescriptor {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A04 upload stage descriptor must be an object.');
+  }
+  const stageId = requireNonEmptyString(raw, 'stageId', operationId, 'UploadStageDescriptor');
+  const applicationId = requireNonEmptyString(raw, 'applicationId', operationId, 'UploadStageDescriptor');
+  const slotCode = requireEnum(raw, 'slotCode', VALID_DOCUMENT_SLOTS, operationId, 'UploadStageDescriptor');
+  const uploadUrl = requireNonEmptyString(raw, 'uploadUrl', operationId, 'UploadStageDescriptor');
+  if (!isApprovedBinaryTransferUrl(uploadUrl)) {
+    throwUnexpectedResponse(
+      operationId,
+      'A04 upload stage uploadUrl must target an approved HTTPS storage or API origin.'
+    );
+  }
+  const expiresAt = requireIsoTimestamp(raw, 'expiresAt', operationId, 'UploadStageDescriptor');
+  if (Date.parse(expiresAt) <= Date.now()) {
+    throwUnexpectedResponse(operationId, 'A04 upload stage descriptor is already expired.');
+  }
+  const maxBytes = requireFiniteNumber(raw, 'maxBytes', operationId, 'UploadStageDescriptor');
+  if (maxBytes <= 0) {
+    throwUnexpectedResponse(operationId, 'A04 upload stage maxBytes must be positive.');
+  }
+  const expectedSha256 = requireNonEmptyString(
+    raw,
+    'expectedSha256',
+    operationId,
+    'UploadStageDescriptor'
+  ).toLowerCase();
+  if (!isValidSha256Hex(expectedSha256)) {
+    throwUnexpectedResponse(
+      operationId,
+      'A04 upload stage expectedSha256 must be a valid 64-character hex digest.'
+    );
+  }
+  const mimeType = requireNonEmptyString(raw, 'mimeType', operationId, 'UploadStageDescriptor');
+
+  const requiredHeaders: Record<string, string> = {};
+  if (raw.requiredHeaders !== undefined && raw.requiredHeaders !== null) {
+    if (!isPlainObject(raw.requiredHeaders)) {
+      throwUnexpectedResponse(
+        operationId,
+        'A04 upload stage requiredHeaders must be a key-value map.'
+      );
+    }
+    for (const [k, v] of Object.entries(raw.requiredHeaders)) {
+      if (typeof v !== 'string') {
+        throwUnexpectedResponse(
+          operationId,
+          `A04 upload stage header "${k}" must be a string.`
+        );
+      }
+      requiredHeaders[k] = v;
+    }
+  }
+
+  return {
+    stageId,
+    applicationId,
+    slotCode,
+    uploadUrl,
+    expiresAt,
+    maxBytes,
+    expectedSha256,
+    mimeType,
+    requiredHeaders,
+  };
+}
+
+export function validateUploadBytesReceipt(
+  raw: unknown,
+  operationId: string
+): UploadBytesReceipt {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Staged upload bytes receipt must be an object.');
+  }
+  const stageId = requireNonEmptyString(raw, 'stageId', operationId, 'UploadBytesReceipt');
+  const bytesReceived = requireFiniteNumber(raw, 'bytesReceived', operationId, 'UploadBytesReceipt');
+  if (bytesReceived <= 0) {
+    throwUnexpectedResponse(operationId, 'UploadBytesReceipt bytesReceived must be > 0.');
+  }
+  const sha256 = requireNonEmptyString(raw, 'sha256', operationId, 'UploadBytesReceipt').toLowerCase();
+  if (!isValidSha256Hex(sha256)) {
+    throwUnexpectedResponse(operationId, 'UploadBytesReceipt sha256 must be a valid 64-hex digest.');
+  }
+  const etag = optionalString(raw, 'etag', operationId, 'UploadBytesReceipt');
+  return {
+    stageId,
+    bytesReceived,
+    sha256,
+    ...(etag ? { etag } : {}),
+  };
+}
+
+export function validateFileGrantDescriptor(
+  raw: unknown,
+  operationId: string
+): FileGrantDescriptor {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A50 file grant descriptor must be an object.');
+  }
+  const grantToken = requireNonEmptyString(raw, 'grantToken', operationId, 'FileGrantDescriptor');
+  const fileId = requireNonEmptyString(raw, 'fileId', operationId, 'FileGrantDescriptor');
+  const applicationId = requireNonEmptyString(raw, 'applicationId', operationId, 'FileGrantDescriptor');
+  const slotCode =
+    raw.slotCode !== undefined && raw.slotCode !== null
+      ? requireEnum(raw, 'slotCode', VALID_DOCUMENT_SLOTS, operationId, 'FileGrantDescriptor')
+      : undefined;
+  const fileName = requireNonEmptyString(raw, 'fileName', operationId, 'FileGrantDescriptor');
+  const mimeType = requireNonEmptyString(raw, 'mimeType', operationId, 'FileGrantDescriptor');
+  const fileSizeBytes = requireNonNegativeNumber(raw, 'fileSizeBytes', operationId, 'FileGrantDescriptor');
+  const expiresAt = requireIsoTimestamp(raw, 'expiresAt', operationId, 'FileGrantDescriptor');
+  if (Date.parse(expiresAt) <= Date.now()) {
+    throwUnexpectedResponse(operationId, 'A50 file grant is already expired.');
+  }
+  const downloadAllowed = requireBoolean(raw, 'downloadAllowed', operationId, 'FileGrantDescriptor');
+  const fetchUrl = requireNonEmptyString(raw, 'fetchUrl', operationId, 'FileGrantDescriptor');
+  if (!isApprovedBinaryTransferUrl(fetchUrl)) {
+    throwUnexpectedResponse(
+      operationId,
+      'A50 file grant fetchUrl must target an approved HTTPS storage or API origin.'
+    );
+  }
+  return {
+    grantToken,
+    fileId,
+    applicationId,
+    ...(slotCode ? { slotCode } : {}),
+    fileName,
+    mimeType,
+    fileSizeBytes,
+    expiresAt,
+    downloadAllowed,
+    fetchUrl,
+  };
+}
+
 export function isSafeDocumentPreviewUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
@@ -1334,6 +1634,20 @@ export function isSafeDocumentPreviewUrl(rawUrl: string): boolean {
       return false;
     }
     return parsed.protocol === 'https:' || parsed.protocol === 'blob:';
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeRenderedDocumentBlobUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    return parsed.protocol === 'blob:';
   } catch {
     return false;
   }
@@ -1362,6 +1676,18 @@ export function validateAuthorizedDocumentPreview(
     previewUrl = previewUrlRaw.trim();
   }
 
+  const grantToken = optionalString(raw, 'grantToken', operationId, 'AuthorizedDocumentPreview');
+  const downloadAllowed =
+    raw.downloadAllowed !== undefined && raw.downloadAllowed !== null
+      ? requireBoolean(raw, 'downloadAllowed', operationId, 'AuthorizedDocumentPreview')
+      : undefined;
+  const byteLength = optionalNonNegativeNumber(
+    raw,
+    'byteLength',
+    operationId,
+    'AuthorizedDocumentPreview'
+  );
+
   return {
     documentId: requireNonEmptyString(raw, 'documentId', operationId, 'AuthorizedDocumentPreview'),
     applicationId: requireNonEmptyString(raw, 'applicationId', operationId, 'AuthorizedDocumentPreview'),
@@ -1374,6 +1700,9 @@ export function validateAuthorizedDocumentPreview(
     uploadedAt: requireIsoTimestamp(raw, 'uploadedAt', operationId, 'AuthorizedDocumentPreview'),
     previewSummary: requireString(raw, 'previewSummary', operationId, 'AuthorizedDocumentPreview'),
     grantExpiresAt: requireIsoTimestamp(raw, 'grantExpiresAt', operationId, 'AuthorizedDocumentPreview'),
+    ...(grantToken ? { grantToken } : {}),
+    ...(downloadAllowed !== undefined ? { downloadAllowed } : {}),
+    ...(byteLength !== undefined ? { byteLength } : {}),
     ...(previewUrl ? { previewUrl } : {}),
   };
 }

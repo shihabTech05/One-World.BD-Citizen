@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AppBar,
   Badge,
@@ -36,20 +36,26 @@ import { LanguageSelector } from '../../design-system/components/LanguageSelecto
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { selectDisplayName } from '../../utilities/localizeRecord';
+import { buildQueryScope, citizenQueryKeys } from '../configuration/queryKeys';
 import { hasAccountPermission } from '../configuration/sessionRules';
 import { useAuth } from '../providers/AuthProvider';
 
 const SIDEBAR_WIDTH = DESIGN_TOKENS.spacing.sidebarWidth;
 
 export function PortalLayout() {
-  const { user, accessToken, signOut } = useAuth();
+  const { user, accessToken, sessionGeneration, signOut } = useAuth();
   const { dict, language } = useLocalization();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const { data: notifications = [] } = useQuery({
-    queryKey: ['notifications', user?.userId],
+    queryKey: citizenQueryKeys.notifications(queryScope),
     queryFn: ({ signal }) => citizenApi.listNotifications(accessToken, signal),
     enabled: Boolean(accessToken),
   });

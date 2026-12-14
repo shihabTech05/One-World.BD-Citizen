@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Alert,
   Box,
@@ -19,6 +19,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -43,18 +44,23 @@ function DetailField({ label, value }: { label: string; value: string }) {
 
 export function ApplicationDetailPage() {
   const { applicationId } = useParams<{ applicationId: string }>();
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const appQuery = useQuery({
-    queryKey: ['application-detail', applicationId],
+    queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
     enabled: Boolean(accessToken && applicationId),
   });
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets', language, user?.userId],
+    queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
     enabled: Boolean(accessToken),
   });

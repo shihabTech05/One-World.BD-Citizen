@@ -316,6 +316,10 @@ export const sr: TranslationDictionary = {
     rosterSubtitle: 'Региструјте грађане у оквиру ваше компаније и покрените појединачне пријаве.',
     addCitizenBtn: 'Додај грађанина у регистар',
     addCitizenDialogTitle: 'Додавање грађанина у овлашћени регистар',
+    editCitizenBtn: 'Измени',
+    editCitizenDialogTitle: 'Измена података грађанина у регистру',
+    saveCitizenBtn: 'Сачувај измене',
+    citizenUpdatedToast: 'Подаци грађанина у регистру су ажурирани.',
     claimCodeCol: 'Код за преузимање',
     claimStatusCol: 'Статус преузимања',
     tradeCol: 'Основно занимање',
@@ -448,7 +452,8 @@ export const sr: TranslationDictionary = {
       previewGrantExpires: 'Овлашћени преглед важи до',
       previewRenderNotice: 'Овлашћени преглед приказан путем краткорочног приватног одобрења.',
       previewUnavailableNotice:
-        'Бинарни ток прегледа није доступан за овај синтетички запис. Отпремите датотеку да бисте прегледали документ уживо.',
+        'Овлашћени бинарни подаци документа нису враћени за овај запис. Отпремите датотеку да бисте прегледали документ уживо.',
+      downloadAuthorizedBtn: 'Преузми овлашћену копију',
     },
     fm07: {
       heading: 'FM07 — Завршни преглед и изјава подносиоца',
@@ -614,5 +619,13 @@ export const sr: TranslationDictionary = {
     passwordMismatch: 'Потврда лозинке се не поклапа.',
     recoveryCodeFormat: 'Унесите шестоцифрени нумерички код за опоравак.',
     otpFormat: 'Унесите шестоцифрени нумерички верификациони код.',
+  },
+  reference: {
+    loadingOptions: 'Учитавање овлашћених шифарника...',
+    emptyOptions: 'Нема одговарајућих опција у шифарнику.',
+    unavailableOptions: 'Овлашћени шифарници тренутно нису доступни. Покушајте поново када веза буде активна.',
+    invalidSavedValue: 'Сачувана вредност више није у званичном шифарнику. Изаберите важећу опцију.',
+    searchPlaceholder: 'Укуцајте за претрагу...',
+    selectDivisionFirst: 'Прво изаберите област.',
   },
 };

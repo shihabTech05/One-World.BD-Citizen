@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -21,6 +21,7 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
@@ -29,21 +30,26 @@ import { PaymentSummaryCard, ReceiptViewer } from '../../design-system/component
 
 export function PaymentPage() {
   const { applicationId } = useParams<{ applicationId: string }>();
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict } = useLocalization();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const [actionError, setActionError] = useState<string | null>(null);
 
   const appQuery = useQuery({
-    queryKey: ['application-detail', applicationId],
+    queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
     enabled: Boolean(accessToken && applicationId),
   });
 
   const receiptQuery = useQuery({
-    queryKey: ['payment-receipt', applicationId],
+    queryKey: citizenQueryKeys.paymentReceipt(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal),
     enabled: Boolean(accessToken && applicationId && appQuery.data?.paymentStatus === 'PAID'),
   });
@@ -57,8 +63,10 @@ export function PaymentPage() {
       ),
     onSuccess: () => {
       setActionError(null);
-      queryClient.invalidateQueries({ queryKey: ['application-detail', applicationId] });
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({
+        queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
+      });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
     },
     onError: (err) => {
       reportClientDiagnostic('PaymentPage.createOrder', err);
@@ -79,11 +87,16 @@ export function PaymentPage() {
     },
     onSuccess: (updated) => {
       setActionError(null);
-      queryClient.setQueryData(['application-detail', applicationId], updated);
-      queryClient.invalidateQueries({ queryKey: ['payment-receipt', applicationId] });
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.setQueryData(
+        citizenQueryKeys.applicationDetail(queryScope, applicationId),
+        updated
+      );
+      queryClient.invalidateQueries({
+        queryKey: citizenQueryKeys.paymentReceipt(queryScope, applicationId),
+      });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) });
     },
     onError: (err) => {
       reportClientDiagnostic('PaymentPage.simulatePayment', err);

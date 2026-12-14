@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -30,6 +30,7 @@ import type {
   DocumentSlotCode,
   DocumentUploadPayload,
 } from '../../api/contracts/types';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import {
@@ -58,10 +59,15 @@ export function ApplicationWizardPage() {
   const { applicationId } = useParams<{ applicationId?: string }>();
   const [searchParams] = useSearchParams();
   const citizenRosterId = searchParams.get('citizenId') ?? undefined;
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
 
   const [activeStep, setActiveStep] = useState(0);
   const [draftApp, setDraftApp] = useState<CitizenApplication | null>(null);
@@ -76,15 +82,21 @@ export function ApplicationWizardPage() {
   const [correctionNote, setCorrectionNote] = useState('');
   const draftInitRequestedRef = useRef(false);
   const hydratedAppIdRef = useRef<string | null>(null);
+  const latestDraftRef = useRef<CitizenApplication | null>(null);
+  const docQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    latestDraftRef.current = draftApp;
+  }, [draftApp]);
 
   const refQuery = useQuery({
-    queryKey: ['reference-datasets', language, user?.userId],
+    queryKey: citizenQueryKeys.referenceDatasets(queryScope, language, Boolean(accessToken)),
     queryFn: ({ signal }) => citizenApi.getReferenceDatasets(signal, language, accessToken),
     enabled: Boolean(accessToken),
   });
 
   const existingAppQuery = useQuery({
-    queryKey: ['application-detail', applicationId],
+    queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
     enabled: Boolean(accessToken && applicationId),
   });
@@ -100,9 +112,12 @@ export function ApplicationWizardPage() {
       hydratedAppIdRef.current = created.applicationId;
       setDraftApp(created);
       setFormData(created.formData);
-      queryClient.setQueryData(['application-detail', created.applicationId], created);
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.setQueryData(
+        citizenQueryKeys.applicationDetail(queryScope, created.applicationId),
+        created
+      );
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
       navigate(`/portal/applications/${created.applicationId}/edit`, { replace: true });
     },
     onError: (err) => {
@@ -150,9 +165,12 @@ export function ApplicationWizardPage() {
       setRevisionConflict(false);
       setBannerError(null);
       setToastMessage(`${dict.wizard.draftSavedToast} (${dict.common.revisionLabel} ${updated.revision})`);
-      queryClient.setQueryData(['application-detail', updated.applicationId], updated);
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.setQueryData(
+        citizenQueryKeys.applicationDetail(queryScope, updated.applicationId),
+        updated
+      );
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
     },
     onError: handleApiError,
   });
@@ -169,8 +187,8 @@ export function ApplicationWizardPage() {
     },
     onSuccess: () => {
       setConfirmCancelOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
       navigate(user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual', {
         replace: true,
       });
@@ -203,10 +221,13 @@ export function ApplicationWizardPage() {
       const wasReopened = draftApp?.status === 'REOPENED_FOR_CORRECTION';
       setConfirmSubmitOpen(false);
       setDraftApp(submitted);
-      queryClient.setQueryData(['application-detail', submitted.applicationId], submitted);
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.setQueryData(
+        citizenQueryKeys.applicationDetail(queryScope, submitted.applicationId),
+        submitted
+      );
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applications(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboardSummary(queryScope) });
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) });
       navigate(
         wasReopened
           ? `/portal/applications/${submitted.applicationId}`
@@ -223,52 +244,70 @@ export function ApplicationWizardPage() {
     },
   });
 
-  const handleUploadDoc = async (
-    slotCode: DocumentSlotCode,
-    fileMeta: DocumentUploadPayload
-  ) => {
-    if (!draftApp) return;
-    setUploadingSlot(slotCode);
-    setBannerError(null);
-    try {
-      const updated = await citizenApi.uploadDocument(
-        accessToken,
-        draftApp.applicationId,
-        slotCode,
-        fileMeta,
-        draftApp.revision,
-        createIdempotencyKey(`doc-${slotCode}`)
-      );
-      setDraftApp(updated);
-      setStepErrors((prev) => {
-        const next = { ...prev };
-        delete next[slotCode];
-        return next;
-      });
-      queryClient.setQueryData(['application-detail', updated.applicationId], updated);
-    } catch (err) {
-      handleApiError(err);
-    } finally {
-      setUploadingSlot(null);
-    }
+  const enqueueDocOperation = (work: () => Promise<void>): Promise<void> => {
+    const next = docQueueRef.current.then(work, work);
+    docQueueRef.current = next.catch(() => {});
+    return next;
   };
 
-  const handleRemoveDoc = async (documentId: string) => {
-    if (!draftApp) return;
-    setBannerError(null);
-    try {
-      const updated = await citizenApi.removeDocument(
-        accessToken,
-        draftApp.applicationId,
-        documentId,
-        draftApp.revision
-      );
-      setDraftApp(updated);
-      queryClient.setQueryData(['application-detail', updated.applicationId], updated);
-    } catch (err) {
-      handleApiError(err);
-    }
-  };
+  const handleUploadDoc = (
+    slotCode: DocumentSlotCode,
+    fileMeta: DocumentUploadPayload
+  ) =>
+    enqueueDocOperation(async () => {
+      const currentDraft = latestDraftRef.current;
+      if (!currentDraft) return;
+      setUploadingSlot(slotCode);
+      setBannerError(null);
+      try {
+        const updated = await citizenApi.uploadDocument(
+          accessToken,
+          currentDraft.applicationId,
+          slotCode,
+          fileMeta,
+          currentDraft.revision,
+          createIdempotencyKey(`doc-${slotCode}`)
+        );
+        latestDraftRef.current = updated;
+        setDraftApp(updated);
+        setStepErrors((prev) => {
+          const next = { ...prev };
+          delete next[slotCode];
+          return next;
+        });
+        queryClient.setQueryData(
+          citizenQueryKeys.applicationDetail(queryScope, updated.applicationId),
+          updated
+        );
+      } catch (err) {
+        handleApiError(err);
+      } finally {
+        setUploadingSlot(null);
+      }
+    });
+
+  const handleRemoveDoc = (documentId: string) =>
+    enqueueDocOperation(async () => {
+      const currentDraft = latestDraftRef.current;
+      if (!currentDraft) return;
+      setBannerError(null);
+      try {
+        const updated = await citizenApi.removeDocument(
+          accessToken,
+          currentDraft.applicationId,
+          documentId,
+          currentDraft.revision
+        );
+        latestDraftRef.current = updated;
+        setDraftApp(updated);
+        queryClient.setQueryData(
+          citizenQueryKeys.applicationDetail(queryScope, updated.applicationId),
+          updated
+        );
+      } catch (err) {
+        handleApiError(err);
+      }
+    });
 
   const steps = [
     dict.wizard.stepFM02,
@@ -520,6 +559,8 @@ export function ApplicationWizardPage() {
             <FM02PersonalStep
               value={formData.fm02}
               nationalities={refQuery.data.nationalities}
+              referenceLoading={refQuery.isFetching}
+              referenceUnavailable={Boolean(refQuery.error)}
               errors={stepErrors}
               disabled={isReadOnly}
               onChange={(fm02) => setFormData((prev) => ({ ...prev, fm02 }))}
@@ -539,6 +580,8 @@ export function ApplicationWizardPage() {
             <FM04ContactAddressStep
               value={formData.fm04}
               dataset={refQuery.data}
+              referenceLoading={refQuery.isFetching}
+              referenceUnavailable={Boolean(refQuery.error)}
               errors={stepErrors}
               disabled={isReadOnly}
               onChange={(fm04) => setFormData((prev) => ({ ...prev, fm04 }))}
@@ -549,6 +592,8 @@ export function ApplicationWizardPage() {
             <FM05EmploymentStep
               value={formData.fm05}
               dataset={refQuery.data}
+              referenceLoading={refQuery.isFetching}
+              referenceUnavailable={Boolean(refQuery.error)}
               errors={stepErrors}
               disabled={isReadOnly}
               onChange={(fm05) => setFormData((prev) => ({ ...prev, fm05 }))}

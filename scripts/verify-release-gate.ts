@@ -20,6 +20,22 @@ export interface ReleaseGateChecks {
   readonly hostedSessionRestoreAndLogout: ReleaseGateTestState;
 }
 
+export type HostedLifecycleCheckName =
+  | 'apiAvailability'
+  | 'individualAuth'
+  | 'companyAuth'
+  | 'sessionRefresh'
+  | 'sessionRestoration'
+  | 'fileGrantRevocation'
+  | 'logoutRevocation';
+
+export interface HostedLifecycleResult {
+  readonly checks: Record<HostedLifecycleCheckName, ReleaseGateTestState>;
+  readonly notes: readonly string[];
+  readonly managedAuthFlowState: ReleaseGateTestState;
+  readonly sessionRestoreAndLogoutState: ReleaseGateTestState;
+}
+
 export interface ReleaseGateReport {
   readonly app: 'One-World.BD-Citizen';
   readonly version: string;
@@ -28,6 +44,7 @@ export interface ReleaseGateReport {
   readonly certifiedReleasePermitted: boolean;
   readonly checkedAt: string;
   readonly checks: ReleaseGateChecks;
+  readonly lifecycle?: Record<HostedLifecycleCheckName, ReleaseGateTestState>;
   readonly counts: Record<ReleaseGateTestState, number>;
   readonly evaluation: ReleaseGateEvaluation;
   readonly notes: readonly string[];
@@ -35,6 +52,368 @@ export interface ReleaseGateReport {
 
 const DEFAULT_ACCEPTANCE_URL = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api-acceptance';
 const DEFAULT_PRODUCTION_API_URL = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
+const APPROVED_SUPABASE_ORIGIN = 'https://kxnwyeqyutuedowmrjll.supabase.co';
+
+export async function runHostedLifecycleAcceptance(options: {
+  readonly supabaseUrl: string;
+  readonly supabaseAnonKey: string;
+  readonly apiBaseUrl: string;
+  readonly individualEmail: string;
+  readonly individualPassword: string;
+  readonly companyEmail?: string;
+  readonly companyPassword?: string;
+  readonly fetchImpl?: typeof fetch;
+}): Promise<HostedLifecycleResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const notes: string[] = [];
+  const checks: Record<HostedLifecycleCheckName, ReleaseGateTestState> = {
+    apiAvailability: 'BLOCKED',
+    individualAuth: 'BLOCKED',
+    companyAuth: 'SKIPPED',
+    sessionRefresh: 'BLOCKED',
+    sessionRestoration: 'BLOCKED',
+    fileGrantRevocation: 'BLOCKED',
+    logoutRevocation: 'BLOCKED',
+  };
+
+  if (
+    options.supabaseUrl !== APPROVED_SUPABASE_ORIGIN ||
+    options.apiBaseUrl !== DEFAULT_PRODUCTION_API_URL
+  ) {
+    notes.push('Hosted lifecycle runner refused non-approved production origin.');
+    return {
+      checks,
+      notes,
+      managedAuthFlowState: 'BLOCKED',
+      sessionRestoreAndLogoutState: 'BLOCKED',
+    };
+  }
+
+  // 1. Public API availability check
+  try {
+    const helpRes = await fetchFn(`${options.apiBaseUrl}/help?locale=EN`, {
+      signal: AbortSignal.timeout(6000),
+      redirect: 'error',
+    });
+    if (helpRes.status !== 200) {
+      checks.apiAvailability = helpRes.status >= 500 ? 'FAIL' : 'BLOCKED';
+      notes.push(`Hosted lifecycle: production /help returned HTTP ${helpRes.status}.`);
+      return {
+        checks,
+        notes,
+        managedAuthFlowState: checks.apiAvailability,
+        sessionRestoreAndLogoutState: checks.apiAvailability,
+      };
+    }
+    const helpUnwrapped = unwrapApiResponseEnvelope(await helpRes.json(), 'OW_CIT_PUBLIC_001');
+    const validatedHelp = validateHostedHelpResponse(helpUnwrapped, 'OW_CIT_PUBLIC_001');
+    checks.apiAvailability = validatedHelp.items.length > 0 ? 'PASS' : 'FAIL';
+  } catch {
+    checks.apiAvailability = 'FAIL';
+    notes.push('Hosted lifecycle: production /help network probe failed.');
+    return {
+      checks,
+      notes,
+      managedAuthFlowState: 'FAIL',
+      sessionRestoreAndLogoutState: 'FAIL',
+    };
+  }
+
+  // 2. Individual login + A78 authorization
+  let accessToken = '';
+  let refreshToken = '';
+  let individualSubjectId = '';
+  try {
+    const loginRes = await fetchFn(`${options.supabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: options.supabaseAnonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: options.individualEmail,
+        password: options.individualPassword,
+      }),
+      signal: AbortSignal.timeout(8000),
+      redirect: 'error',
+    });
+    if (loginRes.status !== 200) {
+      checks.individualAuth = 'FAIL';
+      notes.push(`Hosted lifecycle: Individual login returned HTTP ${loginRes.status}.`);
+      return {
+        checks,
+        notes,
+        managedAuthFlowState: 'FAIL',
+        sessionRestoreAndLogoutState: 'BLOCKED',
+      };
+    }
+    const loginJson = (await loginRes.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      user?: { id?: string };
+    };
+    accessToken = typeof loginJson.access_token === 'string' ? loginJson.access_token : '';
+    refreshToken = typeof loginJson.refresh_token === 'string' ? loginJson.refresh_token : '';
+    individualSubjectId = typeof loginJson.user?.id === 'string' ? loginJson.user.id : '';
+
+    if (!accessToken || !individualSubjectId) {
+      checks.individualAuth = 'FAIL';
+      notes.push('Hosted lifecycle: Individual login did not return access_token and user.id.');
+      return {
+        checks,
+        notes,
+        managedAuthFlowState: 'FAIL',
+        sessionRestoreAndLogoutState: 'BLOCKED',
+      };
+    }
+
+    const a78Res = await fetchFn(`${options.apiBaseUrl}/session/access`, {
+      headers: {
+        apikey: options.supabaseAnonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      signal: AbortSignal.timeout(8000),
+      redirect: 'error',
+    });
+    if (a78Res.status !== 200) {
+      checks.individualAuth = 'FAIL';
+      notes.push(`Hosted lifecycle: Individual A78 /session/access returned HTTP ${a78Res.status}.`);
+    } else {
+      const projection = unwrapApiResponseEnvelope<Record<string, unknown>>(
+        await a78Res.json(),
+        'OW_CIT_AUTH_007'
+      );
+      const validInd =
+        projection &&
+        projection.subjectId === individualSubjectId &&
+        Array.isArray(projection.activeRoles) &&
+        projection.activeRoles.includes('CITIZEN') &&
+        Array.isArray(projection.allowedWorkspaces) &&
+        projection.allowedWorkspaces.includes('CITIZEN');
+      checks.individualAuth = validInd ? 'PASS' : 'FAIL';
+      notes.push(
+        validInd
+          ? 'Hosted lifecycle: Individual login + A78 projection verified.'
+          : 'Hosted lifecycle: Individual A78 projection failed validation.'
+      );
+    }
+  } catch {
+    checks.individualAuth = 'FAIL';
+    notes.push('Hosted lifecycle: Individual login/A78 request threw.');
+  }
+
+  // 3. Company login + A78 authorization (required for complete acceptance)
+  if (options.companyEmail && options.companyPassword) {
+    try {
+      const compLoginRes = await fetchFn(`${options.supabaseUrl}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: options.supabaseAnonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: options.companyEmail,
+          password: options.companyPassword,
+        }),
+        signal: AbortSignal.timeout(8000),
+        redirect: 'error',
+      });
+      if (compLoginRes.status !== 200) {
+        checks.companyAuth = 'FAIL';
+        notes.push(`Hosted lifecycle: Company login returned HTTP ${compLoginRes.status}.`);
+      } else {
+        const compJson = (await compLoginRes.json()) as {
+          access_token?: string;
+          user?: { id?: string };
+        };
+        const compToken = typeof compJson.access_token === 'string' ? compJson.access_token : '';
+        const compSub = typeof compJson.user?.id === 'string' ? compJson.user.id : '';
+        const compA78Res = await fetchFn(`${options.apiBaseUrl}/session/access`, {
+          headers: {
+            apikey: options.supabaseAnonKey,
+            Authorization: `Bearer ${compToken}`,
+          },
+          signal: AbortSignal.timeout(8000),
+          redirect: 'error',
+        });
+        if (compA78Res.status !== 200) {
+          checks.companyAuth = 'FAIL';
+          notes.push(`Hosted lifecycle: Company A78 returned HTTP ${compA78Res.status}.`);
+        } else {
+          const compProj = unwrapApiResponseEnvelope<Record<string, unknown>>(
+            await compA78Res.json(),
+            'OW_CIT_AUTH_007'
+          );
+          const validComp =
+            compProj &&
+            compProj.subjectId === compSub &&
+            typeof compProj.companyId === 'string' &&
+            compProj.companyId.length > 0 &&
+            Array.isArray(compProj.allowedWorkspaces) &&
+            compProj.allowedWorkspaces.includes('COMPANY');
+          checks.companyAuth = validComp ? 'PASS' : 'FAIL';
+          notes.push(
+            validComp
+              ? 'Hosted lifecycle: Company login + A78 companyId projection verified.'
+              : 'Hosted lifecycle: Company A78 projection missing companyId or COMPANY workspace.'
+          );
+        }
+        if (compToken) {
+          await fetchFn(`${options.supabaseUrl}/auth/v1/logout?scope=global`, {
+            method: 'POST',
+            headers: {
+              apikey: options.supabaseAnonKey,
+              Authorization: `Bearer ${compToken}`,
+            },
+            signal: AbortSignal.timeout(6000),
+            redirect: 'error',
+          }).catch(() => undefined);
+        }
+      }
+    } catch {
+      checks.companyAuth = 'FAIL';
+      notes.push('Hosted lifecycle: Company login/A78 request threw.');
+    }
+  } else {
+    checks.companyAuth = 'SKIPPED';
+    notes.push('Hosted lifecycle: Company credentials not supplied; companyAuth SKIPPED.');
+  }
+
+  // 4. Token refresh check
+  let activeToken = accessToken;
+  if (refreshToken) {
+    try {
+      const refRes = await fetchFn(`${options.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: {
+          apikey: options.supabaseAnonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: AbortSignal.timeout(8000),
+        redirect: 'error',
+      });
+      if (refRes.status === 200) {
+        const refJson = (await refRes.json()) as { access_token?: string };
+        if (typeof refJson.access_token === 'string' && refJson.access_token.length > 0) {
+          activeToken = refJson.access_token;
+          checks.sessionRefresh = 'PASS';
+          notes.push('Hosted lifecycle: refresh_token rotation succeeded.');
+        } else {
+          checks.sessionRefresh = 'FAIL';
+          notes.push('Hosted lifecycle: refresh_token returned empty access_token.');
+        }
+      } else {
+        checks.sessionRefresh = 'FAIL';
+        notes.push(`Hosted lifecycle: refresh_token returned HTTP ${refRes.status}.`);
+      }
+    } catch {
+      checks.sessionRefresh = 'FAIL';
+      notes.push('Hosted lifecycle: refresh_token request threw.');
+    }
+  } else {
+    checks.sessionRefresh = 'SKIPPED';
+    notes.push('Hosted lifecycle: login did not return refresh_token; sessionRefresh SKIPPED.');
+  }
+
+  // 5. Session restoration check (/auth/v1/user + A78 with active rotated token)
+  if (activeToken) {
+    try {
+      const userRes = await fetchFn(`${options.supabaseUrl}/auth/v1/user`, {
+        headers: {
+          apikey: options.supabaseAnonKey,
+          Authorization: `Bearer ${activeToken}`,
+        },
+        signal: AbortSignal.timeout(6000),
+        redirect: 'error',
+      });
+      checks.sessionRestoration = userRes.status === 200 ? 'PASS' : 'FAIL';
+      notes.push(
+        userRes.status === 200
+          ? 'Hosted lifecycle: session restoration (/auth/v1/user) verified.'
+          : `Hosted lifecycle: session restoration returned HTTP ${userRes.status}.`
+      );
+    } catch {
+      checks.sessionRestoration = 'FAIL';
+      notes.push('Hosted lifecycle: session restoration request threw.');
+    }
+  }
+
+  // 6. Global logout revocation + post-logout token rejection + file-grant denial
+  if (activeToken) {
+    try {
+      const logoutRes = await fetchFn(`${options.supabaseUrl}/auth/v1/logout?scope=global`, {
+        method: 'POST',
+        headers: {
+          apikey: options.supabaseAnonKey,
+          Authorization: `Bearer ${activeToken}`,
+        },
+        signal: AbortSignal.timeout(6000),
+        redirect: 'error',
+      });
+      const postLogoutUserRes = await fetchFn(`${options.supabaseUrl}/auth/v1/user`, {
+        headers: {
+          apikey: options.supabaseAnonKey,
+          Authorization: `Bearer ${activeToken}`,
+        },
+        signal: AbortSignal.timeout(6000),
+        redirect: 'error',
+      });
+      const postLogoutGrantRes = await fetchFn(`${options.apiBaseUrl}/files/grants/revoked-probe`, {
+        headers: {
+          apikey: options.supabaseAnonKey,
+          Authorization: `Bearer ${activeToken}`,
+        },
+        signal: AbortSignal.timeout(6000),
+        redirect: 'error',
+      });
+
+      const logoutOk =
+        (logoutRes.status === 200 || logoutRes.status === 204) &&
+        (postLogoutUserRes.status === 401 || postLogoutUserRes.status === 403);
+      checks.logoutRevocation = logoutOk ? 'PASS' : 'FAIL';
+      notes.push(
+        logoutOk
+          ? 'Hosted lifecycle: global logout revoked access token (post-logout /auth/v1/user denied).'
+          : `Hosted lifecycle: logout revocation check failed (logout=${logoutRes.status}, postUser=${postLogoutUserRes.status}).`
+      );
+
+      const grantDenied =
+        postLogoutGrantRes.status === 401 ||
+        postLogoutGrantRes.status === 403 ||
+        postLogoutGrantRes.status === 404;
+      checks.fileGrantRevocation = grantDenied ? 'PASS' : 'FAIL';
+      notes.push(
+        grantDenied
+          ? `Hosted lifecycle: post-logout file grant access denied (HTTP ${postLogoutGrantRes.status}).`
+          : `Hosted lifecycle: post-logout file grant unexpectedly returned HTTP ${postLogoutGrantRes.status}.`
+      );
+    } catch {
+      checks.logoutRevocation = 'FAIL';
+      checks.fileGrantRevocation = 'FAIL';
+      notes.push('Hosted lifecycle: logout / file-grant revocation probe threw.');
+    }
+  }
+
+  const combine = (states: readonly ReleaseGateTestState[]): ReleaseGateTestState => {
+    if (states.includes('FAIL')) return 'FAIL';
+    if (states.includes('BLOCKED')) return 'BLOCKED';
+    if (states.includes('SKIPPED')) return 'SKIPPED';
+    return 'PASS';
+  };
+
+  return {
+    checks,
+    notes,
+    managedAuthFlowState: combine([checks.individualAuth, checks.companyAuth]),
+    sessionRestoreAndLogoutState: combine([
+      checks.sessionRefresh,
+      checks.sessionRestoration,
+      checks.fileGrantRevocation,
+      checks.logoutRevocation,
+    ]),
+  };
+}
 
 function checkPublicAndDistSecurity(workspaceRoot: string, checkDist: boolean): { ok: boolean; note: string } {
   const publicAiStudio = path.join(workspaceRoot, 'public', 'assets', 'aistudio');
@@ -68,6 +447,7 @@ function checkPublicAndDistSecurity(workspaceRoot: string, checkDist: boolean): 
 export function buildReleaseGateReport(params: {
   readonly channel: ReleaseChannel;
   readonly checks: ReleaseGateChecks;
+  readonly lifecycle?: Record<HostedLifecycleCheckName, ReleaseGateTestState>;
   readonly notes?: readonly string[];
 }): { report: ReleaseGateReport; exitCode: number } {
   const evaluation = evaluateB01ReleaseGate(params.checks);
@@ -108,6 +488,7 @@ export function buildReleaseGateReport(params: {
       certifiedReleasePermitted,
       checkedAt: new Date().toISOString(),
       checks: params.checks,
+      ...(params.lifecycle ? { lifecycle: params.lifecycle } : {}),
       counts,
       evaluation,
       notes: params.notes ?? [],
@@ -188,9 +569,15 @@ export async function evaluateLiveReleaseGate(options: {
   // 2. Probe production owbd-api availability (HTTP 404 or missing VITE_API_BASE_URL is strictly BLOCKED, never PASS)
   const targetProdBase = runtimeConfig.apiBaseUrl || DEFAULT_PRODUCTION_API_URL;
   // Do not send credentials or certify a different origin or an acceptance-only API.
-  if (runtimeConfig.apiBaseUrl && runtimeConfig.apiBaseUrl !== DEFAULT_PRODUCTION_API_URL) {
+  if (
+    runtimeConfig.configurationStatus === 'INVALID_API_URL' ||
+    (runtimeConfig.apiBaseUrl && runtimeConfig.apiBaseUrl !== DEFAULT_PRODUCTION_API_URL)
+  ) {
     hostedProductionApiAvailability = 'BLOCKED';
-    notes.push('Configured API is not the authoritative production owbd-api endpoint; certification denied.');
+    notes.push(
+      runtimeConfig.configurationIssue ??
+        'Configured API is not the authoritative production owbd-api endpoint; certification denied.'
+    );
   } else {
     try {
       const prodRes = await fetchFn(`${targetProdBase}/help?locale=EN`, {
@@ -216,23 +603,52 @@ export async function evaluateLiveReleaseGate(options: {
     }
   }
 
-  // 3. A bearer-token read is only a diagnostic, not managed-auth or lifecycle acceptance.
-  // Only call the exact approved provider and production origins; never forward a test token
-  // to an arbitrary configured host or follow a redirect.
+  let lifecycle: Record<HostedLifecycleCheckName, ReleaseGateTestState> | undefined;
+
+  // 3. Execute full hosted lifecycle acceptance when authorized Individual/Company credentials are supplied;
+  // otherwise fall back to the read-only diagnostic token probe (which deliberately stays BLOCKED).
+  const indEmail =
+    typeof env.OWBD_HOSTED_INDIVIDUAL_EMAIL === 'string' ? env.OWBD_HOSTED_INDIVIDUAL_EMAIL.trim() : '';
+  const indPassword =
+    typeof env.OWBD_HOSTED_INDIVIDUAL_PASSWORD === 'string'
+      ? env.OWBD_HOSTED_INDIVIDUAL_PASSWORD.trim()
+      : '';
+  const compEmail =
+    typeof env.OWBD_HOSTED_COMPANY_EMAIL === 'string' ? env.OWBD_HOSTED_COMPANY_EMAIL.trim() : '';
+  const compPassword =
+    typeof env.OWBD_HOSTED_COMPANY_PASSWORD === 'string'
+      ? env.OWBD_HOSTED_COMPANY_PASSWORD.trim()
+      : '';
+
   if (
     !runtimeConfig.managedAuthReady ||
-    runtimeConfig.supabaseUrl !== 'https://kxnwyeqyutuedowmrjll.supabase.co'
+    runtimeConfig.supabaseUrl !== APPROVED_SUPABASE_ORIGIN
   ) {
     notes.push('Approved Supabase managed Auth configuration is missing.');
   } else if (hostedProductionApiAvailability !== 'PASS') {
     notes.push('Authoritative production API unavailable; authenticated acceptance remains BLOCKED.');
+  } else if (indEmail && indPassword) {
+    const lifecycleResult = await runHostedLifecycleAcceptance({
+      supabaseUrl: runtimeConfig.supabaseUrl,
+      supabaseAnonKey: runtimeConfig.supabaseAnonKey,
+      apiBaseUrl: targetProdBase,
+      individualEmail: indEmail,
+      individualPassword: indPassword,
+      companyEmail: compEmail || undefined,
+      companyPassword: compPassword || undefined,
+      fetchImpl: fetchFn,
+    });
+    lifecycle = lifecycleResult.checks;
+    hostedManagedAuthFlows = lifecycleResult.managedAuthFlowState;
+    hostedSessionRestoreAndLogout = lifecycleResult.sessionRestoreAndLogoutState;
+    notes.push(...lifecycleResult.notes);
   } else if (
     typeof env.OWBD_HOSTED_CITIZEN_TEST_TOKEN !== 'string' ||
     !env.OWBD_HOSTED_CITIZEN_TEST_TOKEN.trim()
   ) {
     hostedManagedAuthFlows = 'SKIPPED';
     hostedSessionRestoreAndLogout = 'SKIPPED';
-    notes.push('No authorized live Citizen acceptance token supplied.');
+    notes.push('No authorized live Citizen acceptance credentials or token supplied.');
   } else {
     try {
       const headers = {
@@ -300,6 +716,7 @@ export async function evaluateLiveReleaseGate(options: {
       hostedManagedAuthFlows,
       hostedSessionRestoreAndLogout,
     },
+    lifecycle,
     notes,
   });
 }

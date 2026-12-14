@@ -1,4 +1,8 @@
-import { appConfig } from '../../app/configuration/env';
+import {
+  APPROVED_PRODUCTION_SUPABASE_HOST,
+  appConfig,
+  isApprovedProductionHost,
+} from '../../app/configuration/env';
 import type { AccountType, ApiErrorCode, ApiErrorShape } from '../contracts/types';
 import type { ApiOperationContract } from '../contracts/operations';
 
@@ -388,15 +392,26 @@ export function assertSafeRemoteRequestOrigin(
     });
   }
 
-  const isLocalDevHttp =
-    !appConfig.isProduction &&
-    parsed.protocol === 'http:' &&
-    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  const isLocalDevHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  const isLocalDevHttp = !appConfig.isProduction && parsed.protocol === 'http:' && isLocalDevHost;
 
   if (parsed.protocol !== 'https:' && !isLocalDevHttp) {
     throw new ApiClientError({
       code: 'BACKEND_UNCONFIGURED',
       message: 'Remote Citizen API requests require HTTPS.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  // Strictly block foreign Supabase project refs on all requests (never leak apikey or tokens).
+  if (
+    /\.supabase\.co$/i.test(parsed.hostname) &&
+    parsed.hostname.toLowerCase() !== APPROVED_PRODUCTION_SUPABASE_HOST
+  ) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Remote Citizen API requests cannot target an unapproved Supabase project ref.',
       operationId: options.operationId,
       statusCode: 503,
     });
@@ -408,6 +423,19 @@ export function assertSafeRemoteRequestOrigin(
     throw new ApiClientError({
       code: 'BACKEND_UNCONFIGURED',
       message: 'Authenticated Citizen API requests cannot target acceptance or candidate endpoints.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  if (
+    options.hasBearerToken &&
+    !isLocalDevHost &&
+    !isApprovedProductionHost(parsed.hostname)
+  ) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Authenticated Citizen bearer tokens may only be transmitted to approved One World.BD origins.',
       operationId: options.operationId,
       statusCode: 503,
     });
@@ -463,6 +491,91 @@ export function buildContractRequestHeaders(options: {
   return headers;
 }
 
+function isPlainJsonRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  if (typeof FormData !== 'undefined' && value instanceof FormData) return false;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return false;
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) return false;
+  return true;
+}
+
+/**
+ * Prepares wire-level transport for revision checks (`expectedVersion`) and idempotency
+ * (`requestKey`) so Supabase Edge Functions — whose CORS allowlist omits `If-Match` and
+ * `X-Idempotency-Key` — always receive authoritative mutation safety parameters on the wire.
+ */
+export function buildWireTransportPayload<TBody>(
+  contract: ApiOperationContract,
+  body: TBody | undefined,
+  query: Record<string, string | undefined> | undefined,
+  idempotencyKey: string | undefined,
+  expectedRevision: number | undefined
+): {
+  effectiveBody: unknown;
+  effectiveQuery: Record<string, string | undefined> | undefined;
+} {
+  const needsIdempotency = contract.requiresIdempotency && Boolean(idempotencyKey);
+  const needsRevision = contract.requiresRevisionCheck && expectedRevision !== undefined;
+
+  if (!needsIdempotency && !needsRevision) {
+    return { effectiveBody: body, effectiveQuery: query };
+  }
+
+  const isBinaryOrMultipart =
+    (typeof FormData !== 'undefined' && body instanceof FormData) ||
+    (typeof Blob !== 'undefined' && body instanceof Blob) ||
+    body instanceof Uint8Array ||
+    body instanceof ArrayBuffer;
+
+  if (isBinaryOrMultipart) {
+    const nextQuery: Record<string, string | undefined> = { ...(query ?? {}) };
+    if (needsIdempotency && idempotencyKey && !nextQuery.requestKey) {
+      nextQuery.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined && !nextQuery.expectedVersion) {
+      nextQuery.expectedVersion = String(expectedRevision);
+    }
+    return { effectiveBody: body, effectiveQuery: nextQuery };
+  }
+
+  if (contract.method === 'DELETE' && body === undefined) {
+    const nextQuery: Record<string, string | undefined> = { ...(query ?? {}) };
+    if (needsIdempotency && idempotencyKey && !nextQuery.requestKey) {
+      nextQuery.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined && !nextQuery.expectedVersion) {
+      nextQuery.expectedVersion = String(expectedRevision);
+    }
+    return { effectiveBody: undefined, effectiveQuery: nextQuery };
+  }
+
+  if (body === undefined && (contract.method === 'POST' || contract.method === 'PUT' || contract.method === 'PATCH')) {
+    const injected: Record<string, unknown> = {};
+    if (needsIdempotency && idempotencyKey) {
+      injected.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined) {
+      injected.expectedVersion = expectedRevision;
+    }
+    return { effectiveBody: injected, effectiveQuery: query };
+  }
+
+  if (isPlainJsonRecord(body)) {
+    const cloned: Record<string, unknown> = { ...body };
+    if (needsIdempotency && idempotencyKey && cloned.requestKey === undefined) {
+      cloned.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined && cloned.expectedVersion === undefined) {
+      cloned.expectedVersion = expectedRevision;
+    }
+    return { effectiveBody: cloned, effectiveQuery: query };
+  }
+
+  return { effectiveBody: body, effectiveQuery: query };
+}
+
 const inFlightRequests = new Map<string, Promise<unknown>>();
 const validatorIdentities = new WeakMap<Function, number>();
 let nextValidatorIdentity = 1;
@@ -509,6 +622,7 @@ async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
 async function performSingleHttpFetch<TResponse, TBody>(
   url: string,
   options: RequestOptions<TBody, TResponse>,
+  effectiveBody: unknown,
   headers: Record<string, string>,
   credentialsMode: RequestCredentials
 ): Promise<TResponse> {
@@ -517,13 +631,13 @@ async function performSingleHttpFetch<TResponse, TBody>(
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const isFormDataBody =
-        typeof FormData !== 'undefined' && options.body instanceof FormData;
+        typeof FormData !== 'undefined' && effectiveBody instanceof FormData;
       const serializedBody =
-        options.body === undefined
+        effectiveBody === undefined
           ? undefined
           : isFormDataBody
-            ? (options.body as FormData)
-            : JSON.stringify(options.body);
+            ? (effectiveBody as FormData)
+            : JSON.stringify(effectiveBody);
       const requireNoRedirect =
         options.contract.authRequired || Boolean(options.accessToken);
       const response = await fetch(url, {
@@ -714,18 +828,26 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     });
   }
 
+  const { effectiveBody, effectiveQuery } = buildWireTransportPayload(
+    options.contract,
+    options.body,
+    options.query,
+    options.idempotencyKey,
+    options.expectedRevision
+  );
+
   const resolvedPath = resolveEndpointPath(
     options.contract.authoritativePath ?? options.contract.path,
     options.pathParams,
-    options.query
+    effectiveQuery
   );
   const url = `${targetBaseUrl}${resolvedPath}`;
-  const isFormDataBody = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const isFormDataBody = typeof FormData !== 'undefined' && effectiveBody instanceof FormData;
 
   const headers = buildContractRequestHeaders({
     contract: options.contract,
     baseUrl: targetBaseUrl,
-    hasBody: options.body !== undefined,
+    hasBody: effectiveBody !== undefined,
     isMultipartBody: isFormDataBody,
     accessToken: options.accessToken,
     accountContext: options.accountContext,
@@ -754,7 +876,7 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
         options.accountContext ?? null,
         options.idempotencyKey ?? null,
         options.expectedRevision ?? null,
-        options.body === undefined ? null : JSON.stringify(options.body),
+        effectiveBody === undefined ? null : JSON.stringify(effectiveBody),
         Boolean(options.suppressSessionInvalidation),
         responseValidatorIdentity(options.responseValidator),
         Boolean(options.expectVoid),
@@ -765,7 +887,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     return inFlightRequests.get(dedupeKey) as Promise<TResponse>;
   }
 
-  const promise = performSingleHttpFetch<TResponse, TBody>(url, options, headers, credentialsMode);
+  const promise = performSingleHttpFetch<TResponse, TBody>(
+    url,
+    options,
+    effectiveBody,
+    headers,
+    credentialsMode
+  );
 
   if (dedupeKey) {
     inFlightRequests.set(dedupeKey, promise);

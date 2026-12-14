@@ -1,9 +1,15 @@
-import { appConfig } from '../../app/configuration/env';
+import {
+  APPROVED_PRODUCTION_SUPABASE_HOST,
+  appConfig,
+  isApprovedProductionHost,
+} from '../../app/configuration/env';
 import { normalizeLanguageCode } from '../../localization/i18next';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
 import {
   isPlainObject,
   parseJwtExpiryIso,
+  parseJwtSessionId,
+  parseJwtSubjectId,
   validateCitizenPermissions,
   validateSessionAccessProjection,
 } from '../contracts/runtimeValidators';
@@ -38,6 +44,7 @@ export interface SupabaseUserPayload {
 export interface SupabaseAuthTokenPayload {
   access_token?: string;
   refresh_token?: string;
+  session_id?: string;
   expires_in?: number;
   expires_at?: number;
   user?: SupabaseUserPayload;
@@ -115,9 +122,39 @@ function isStaffOnlyAccount(user: SupabaseUserPayload): boolean {
   return isStaffRoleName(role);
 }
 
+let localSessionGenerationCounter = 0;
+
+function resolveAuthoritativeSessionIdentity(
+  accessToken: string,
+  userId: string,
+  payloadSessionId?: string | null
+): {
+  sessionId: string;
+  managedSessionId: string | null;
+  subjectId: string;
+  sessionGenerationId: string;
+} {
+  const fromPayload =
+    typeof payloadSessionId === 'string' && payloadSessionId.trim()
+      ? payloadSessionId.trim()
+      : null;
+  const fromJwt = parseJwtSessionId(accessToken);
+  const managedSessionId = fromPayload ?? fromJwt ?? null;
+  const subjectId = parseJwtSubjectId(accessToken) ?? userId;
+  localSessionGenerationCounter += 1;
+  const sessionGenerationId = `gen-${localSessionGenerationCounter}`;
+  return {
+    // Prefer real authoritative managed session_id when issued; fall back to an explicit local generation id (never a fake `sb_*` provider id).
+    sessionId: managedSessionId ?? sessionGenerationId,
+    managedSessionId,
+    subjectId,
+    sessionGenerationId,
+  };
+}
+
 /**
  * Validates that authenticated bearer tokens are only ever sent to an approved
- * HTTPS production API origin (never to non-production `-candidate` or `-acceptance` functions).
+ * HTTPS production API origin (never to foreign Supabase refs or non-production `-candidate`/`-acceptance` functions).
  */
 export function assertAllowedProductionApiBaseUrl(
   baseUrl: string | undefined,
@@ -152,6 +189,14 @@ export function assertAllowedProductionApiBaseUrl(
     });
   }
   if (/\.supabase\.co$/i.test(parsed.hostname)) {
+    if (parsed.hostname.toLowerCase() !== APPROVED_PRODUCTION_SUPABASE_HOST) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Unapproved Supabase project ref cannot receive Citizen bearer tokens.',
+        operationId,
+        statusCode: 503,
+      });
+    }
     if (parsed.pathname !== '/functions/v1/owbd-api') {
       throw new ApiClientError({
         code: 'UNAVAILABLE',
@@ -164,6 +209,78 @@ export function assertAllowedProductionApiBaseUrl(
     throw new ApiClientError({
       code: 'UNAVAILABLE',
       message: 'Non-production acceptance or candidate origin cannot receive Citizen bearer tokens.',
+      operationId,
+      statusCode: 503,
+    });
+  } else if (!isApprovedProductionHost(parsed.hostname)) {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Unapproved API origin cannot receive Citizen bearer tokens.',
+      operationId,
+      statusCode: 503,
+    });
+  }
+  return normalized;
+}
+
+/**
+ * Validates that Supabase Managed Auth calls target only an approved HTTPS Supabase origin
+ * (or localhost in non-production) with no embedded credentials or subpath spoofing.
+ */
+export function assertAllowedSupabaseAuthUrl(
+  baseUrl: string | undefined,
+  operationId: string
+): string {
+  const normalized = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!normalized) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Supabase Managed Auth URL (VITE_SUPABASE_URL) is not configured.',
+      operationId,
+      statusCode: 503,
+    });
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Supabase Managed Auth URL is malformed.',
+      operationId,
+      statusCode: 503,
+    });
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Supabase Managed Auth URL must be a clean origin.',
+      operationId,
+      statusCode: 503,
+    });
+  }
+  const isLocalDevHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  const isLocalDevHttp = !appConfig.isProduction && parsed.protocol === 'http:' && isLocalDevHost;
+  if (parsed.protocol !== 'https:' && !isLocalDevHttp) {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Supabase Managed Auth URL must use HTTPS.',
+      operationId,
+      statusCode: 503,
+    });
+  }
+  if (parsed.pathname && parsed.pathname !== '/') {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Supabase Managed Auth URL must not contain a subpath.',
+      operationId,
+      statusCode: 503,
+    });
+  }
+  if (!isLocalDevHost && !isApprovedProductionHost(parsed.hostname)) {
+    throw new ApiClientError({
+      code: 'UNAVAILABLE',
+      message: 'Unapproved Supabase Auth origin cannot receive credentials or API keys.',
       operationId,
       statusCode: 503,
     });
@@ -209,6 +326,7 @@ function validateSupabaseTokenPayload(
   return {
     access_token: typeof raw.access_token === 'string' ? raw.access_token : undefined,
     refresh_token: typeof raw.refresh_token === 'string' ? raw.refresh_token : undefined,
+    session_id: typeof raw.session_id === 'string' ? raw.session_id : undefined,
     expires_in: typeof raw.expires_in === 'number' ? raw.expires_in : undefined,
     expires_at: typeof raw.expires_at === 'number' ? raw.expires_at : undefined,
     user: raw.user ? validateSupabaseUserPayload(raw.user, operationId) : undefined,
@@ -346,7 +464,11 @@ export function resolveAuthoritativeCitizenProfile(
     });
   }
 
-  if (projection.isActive === false || (projection.accountStatus && projection.accountStatus !== 'ACTIVE')) {
+  const TERMINAL_BLOCKED_STATUSES = new Set(['SUSPENDED', 'INACTIVE', 'REVOKED', 'LOCKED']);
+  if (
+    projection.isActive === false ||
+    (projection.accountStatus && TERMINAL_BLOCKED_STATUSES.has(projection.accountStatus))
+  ) {
     throw new ApiClientError({
       code: 'SESSION_REVOKED',
       message: 'Citizen account status is inactive, suspended, or revoked.',
@@ -488,10 +610,37 @@ export function resolveAuthoritativeCitizenProfile(
     typeof meta.preferredLanguage === 'string' ? meta.preferredLanguage : 'en'
   );
 
+  const isPreEnrollmentFromA78 =
+    projection.accountStatus === 'PRE_ENROLLMENT' ||
+    projection.accountStatus === 'PENDING_ACTIVATION' ||
+    projection.isPreEnrollment === true ||
+    projection.accessScope === 'PRE_ENROLLMENT' ||
+    projection.accountActivated === false;
+
+  // Authoritative A78 activation state strictly supersedes email_confirmed_at:
+  // a pre-enrollment or pending-activation account must NEVER be promoted to activated
+  // solely because the identity provider confirmed email/phone.
+  const authoritativeActivated =
+    projection.accountActivated !== undefined
+      ? projection.accountActivated
+      : isPreEnrollmentFromA78
+        ? false
+        : projection.accountStatus === 'ACTIVE'
+          ? true
+          : Boolean(user.email_confirmed_at || user.phone_confirmed_at);
+
+  const authoritativeAccessScope =
+    projection.accessScope ?? (authoritativeActivated ? 'ACTIVATED' : 'PRE_ENROLLMENT');
+  const authoritativeAccountStatus =
+    projection.accountStatus ?? (authoritativeActivated ? 'ACTIVE' : 'PRE_ENROLLMENT');
+
   const profile: AuthUserProfile = {
     userId: user.id,
     clientReference: projection.clientReference,
     accountType,
+    accountStatus: authoritativeAccountStatus,
+    accessScope: authoritativeAccessScope,
+    ...(projection.allowedActions !== undefined ? { allowedActions: projection.allowedActions } : {}),
     fullNameEn:
       typeof meta.fullNameEn === 'string' && meta.fullNameEn.trim()
         ? meta.fullNameEn.trim()
@@ -511,9 +660,7 @@ export function resolveAuthoritativeCitizenProfile(
           : '',
     emailVerified: Boolean(user.email_confirmed_at),
     phoneVerified: Boolean(user.phone_confirmed_at),
-    accountActivated: Boolean(
-      user.email_confirmed_at || user.phone_confirmed_at || projection.accountStatus === 'ACTIVE'
-    ),
+    accountActivated: authoritativeActivated,
     preferredLanguage,
     permissions: resolvedPermissions,
     companyId: accountType === 'COMPANY' ? authoritativeCompanyId : undefined,
@@ -576,8 +723,17 @@ export function buildSessionFromSupabaseAndA78(
     });
   }
 
+  const identity = resolveAuthoritativeSessionIdentity(
+    payload.access_token,
+    payload.user.id,
+    projection.sessionId ?? payload.session_id
+  );
+
   return {
-    sessionId: `sb_${payload.user.id.slice(0, 12)}_${Date.now().toString(36)}`,
+    sessionId: identity.sessionId,
+    managedSessionId: identity.managedSessionId,
+    subjectId: identity.subjectId,
+    sessionGenerationId: identity.sessionGenerationId,
     accessToken: payload.access_token,
     refreshToken: payload.refresh_token,
     expiresAt,
@@ -795,8 +951,17 @@ export function buildSessionFromSupabasePayload(
     });
   }
 
+  const identity = resolveAuthoritativeSessionIdentity(
+    payload.access_token,
+    payload.user.id,
+    payload.session_id
+  );
+
   return {
-    sessionId: `sb_${payload.user.id.slice(0, 12)}_${Date.now().toString(36)}`,
+    sessionId: identity.sessionId,
+    managedSessionId: identity.managedSessionId,
+    subjectId: identity.subjectId,
+    sessionGenerationId: identity.sessionGenerationId,
     accessToken: payload.access_token,
     refreshToken: payload.refresh_token,
     expiresAt,
@@ -920,7 +1085,11 @@ async function callSupabaseAuth(options: {
     });
   }
 
-  const url = `${appConfig.supabaseUrl}${options.path}`;
+  const safeSupabaseUrl = assertAllowedSupabaseAuthUrl(
+    appConfig.supabaseUrl,
+    options.contract.operationId
+  );
+  const url = `${safeSupabaseUrl}${options.path}`;
   const headers: Record<string, string> = {
     Accept: 'application/json',
     apikey: appConfig.supabaseAnonKey,
@@ -938,6 +1107,7 @@ async function callSupabaseAuth(options: {
       method: options.method,
       headers,
       credentials: 'omit',
+      redirect: 'error',
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
     });
@@ -1245,6 +1415,7 @@ export const managedAuthClient = {
     const user = validateSupabaseUserPayload(rawUser, operationId);
 
     let profile: AuthUserProfile;
+    let projectionSessionId: string | undefined;
     if (appConfig.apiBaseUrl) {
       const projection = await fetchAuthoritativeSessionAccess(
         accessToken,
@@ -1256,14 +1427,24 @@ export const managedAuthClient = {
         fetch,
         operationId
       );
+      projectionSessionId = projection.sessionId;
       profile = resolveAuthoritativeCitizenProfile(user, projection, operationId);
     } else {
       profile = mapSupabaseUserToCitizenProfile(user, operationId);
       assertAuthorizedCitizenAccount(user, profile, operationId);
     }
 
+    const identity = resolveAuthoritativeSessionIdentity(
+      accessToken,
+      user.id,
+      projectionSessionId
+    );
+
     return {
-      sessionId: `sb_${user.id.slice(0, 12)}`,
+      sessionId: identity.sessionId,
+      managedSessionId: identity.managedSessionId,
+      subjectId: identity.subjectId,
+      sessionGenerationId: identity.sessionGenerationId,
       accessToken,
       expiresAt: jwtExpiryIso,
       authTransport: 'MANAGED_SUPABASE',

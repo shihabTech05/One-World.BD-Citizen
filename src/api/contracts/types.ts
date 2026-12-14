@@ -62,12 +62,28 @@ export interface CompanyAccessRecord {
   readonly permissions?: readonly CitizenPermission[];
 }
 
+export type AccountAccessStatus =
+  | 'ACTIVE'
+  | 'PRE_ENROLLMENT'
+  | 'PENDING_ACTIVATION'
+  | 'SUSPENDED'
+  | 'INACTIVE'
+  | 'REVOKED'
+  | 'LOCKED';
+
+export type AccountAccessScope = 'ACTIVATED' | 'PRE_ENROLLMENT';
+
 export interface SessionAccessProjection {
   readonly subjectId: string;
   readonly activeRoles: readonly string[];
   readonly allowedWorkspaces: readonly string[];
-  readonly accountStatus?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE' | 'REVOKED' | 'LOCKED';
+  readonly accountStatus?: AccountAccessStatus;
   readonly isActive?: boolean;
+  readonly accountActivated?: boolean;
+  readonly isPreEnrollment?: boolean;
+  readonly accessScope?: AccountAccessScope;
+  readonly allowedActions?: readonly string[];
+  readonly sessionId?: string;
   readonly accountType?: AccountType;
   readonly permissions?: readonly CitizenPermission[];
   readonly companyId?: string;
@@ -80,6 +96,12 @@ export interface SessionAccessProjection {
 
 export interface AuthSession {
   readonly sessionId: string;
+  /** Authoritative backend/JWT `session_id` claim when present; null when absent (never fabricated). */
+  readonly managedSessionId?: string | null;
+  /** Authoritative identity subject (`sub` / user id). */
+  readonly subjectId?: string;
+  /** Local monotonically generated client session generation identifier (distinct from managedSessionId). */
+  readonly sessionGenerationId?: string;
   readonly accessToken: string;
   readonly refreshToken?: string;
   readonly expiresAt: string;
@@ -93,6 +115,9 @@ export interface AuthUserProfile {
   readonly userId: string;
   readonly clientReference?: string;
   readonly accountType: AccountType;
+  readonly accountStatus?: AccountAccessStatus;
+  readonly accessScope?: AccountAccessScope;
+  readonly allowedActions?: readonly string[];
   readonly fullNameEn: string;
   readonly fullNameBn: string;
   readonly email: string;
@@ -156,6 +181,16 @@ export interface CompanyRosterCitizen {
   readonly claimCode?: string;
   readonly activeApplicationCount: number;
   readonly addedAt: string;
+}
+
+export interface CompanyRosterCitizenUpdatePayload {
+  readonly fullNameEn: string;
+  readonly fullNameBn: string;
+  readonly passportNumber: string;
+  readonly nidNumber: string;
+  readonly phone: string;
+  readonly email: string;
+  readonly tradeCategory: string;
 }
 
 export interface FM02PersonalInfo {
@@ -298,6 +333,42 @@ export interface DocumentUploadPayload {
   readonly mimeType: string;
   readonly fileSizeBytes: number;
   readonly file?: Blob;
+  readonly sha256?: string;
+}
+
+/** A04: Authoritative upload staging descriptor returned by POST /uploads/stage. */
+export interface UploadStageDescriptor {
+  readonly stageId: string;
+  readonly applicationId: string;
+  readonly slotCode: DocumentSlotCode;
+  readonly uploadUrl: string;
+  readonly expiresAt: string;
+  readonly maxBytes: number;
+  readonly expectedSha256: string;
+  readonly mimeType: string;
+  readonly requiredHeaders: Readonly<Record<string, string>>;
+}
+
+/** Step 2: Receipt confirmed after uploading verified binary bytes to the staged upload URL. */
+export interface UploadBytesReceipt {
+  readonly stageId: string;
+  readonly bytesReceived: number;
+  readonly sha256: string;
+  readonly etag?: string;
+}
+
+/** A50: Authoritative scoped file-grant descriptor returned by POST /files/:fileId/grant. */
+export interface FileGrantDescriptor {
+  readonly grantToken: string;
+  readonly fileId: string;
+  readonly applicationId: string;
+  readonly slotCode?: DocumentSlotCode;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly expiresAt: string;
+  readonly downloadAllowed: boolean;
+  readonly fetchUrl: string;
 }
 
 export interface AuthorizedDocumentPreview {
@@ -312,6 +383,9 @@ export interface AuthorizedDocumentPreview {
   readonly uploadedAt: string;
   readonly previewSummary: string;
   readonly grantExpiresAt: string;
+  readonly grantToken?: string;
+  readonly downloadAllowed?: boolean;
+  readonly byteLength?: number;
   readonly previewUrl?: string;
 }
 
@@ -438,6 +512,28 @@ export interface ReferenceOption {
   readonly labelEn: string;
   readonly labelBn: string;
   readonly labelSr?: string;
+}
+
+export type ReferenceSetKind =
+  | 'divisions'
+  | 'districts'
+  | 'upazilas'
+  | 'nationalities'
+  | 'trades'
+  | 'serbiaCities'
+  | 'documentSlots';
+
+export interface ReferenceSetQuery {
+  readonly set: ReferenceSetKind;
+  readonly parentId?: string;
+  readonly locale?: LanguageCode;
+}
+
+export interface ReferenceSetResponse {
+  readonly set: ReferenceSetKind;
+  readonly parentId?: string;
+  readonly locale: LanguageCode;
+  readonly items: readonly ReferenceOption[];
 }
 
 export interface ReferenceDataset {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -26,26 +27,33 @@ import {
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function NotificationsPage() {
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<'ALL' | 'UNREAD'>('ALL');
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const notifQuery = useQuery({
-    queryKey: ['notifications', user?.userId],
+    queryKey: citizenQueryKeys.notifications(queryScope),
     queryFn: ({ signal }) => citizenApi.listNotifications(accessToken, signal),
     enabled: Boolean(accessToken),
   });
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => citizenApi.markNotificationRead(accessToken, id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) }),
   });
 
   const markAllMutation = useMutation({
     mutationFn: () => citizenApi.markAllNotificationsRead(accessToken),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) }),
   });
 
   const notifications = notifQuery.data ?? [];

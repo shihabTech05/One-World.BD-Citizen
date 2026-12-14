@@ -310,6 +310,10 @@ export const en = {
     rosterSubtitle: 'Register citizens within your company scope and initiate individual applications.',
     addCitizenBtn: 'Add Citizen to Roster',
     addCitizenDialogTitle: 'Add Citizen to Authorized Roster',
+    editCitizenBtn: 'Edit',
+    editCitizenDialogTitle: 'Edit Roster Citizen Details',
+    saveCitizenBtn: 'Save Changes',
+    citizenUpdatedToast: 'Roster citizen record updated.',
     claimCodeCol: 'Claim Code',
     claimStatusCol: 'Claim Status',
     tradeCol: 'Primary Trade',
@@ -442,7 +446,8 @@ export const en = {
       previewGrantExpires: 'Authorized preview valid until',
       previewRenderNotice: 'Authorized inline preview rendered from short-lived private grant.',
       previewUnavailableNotice:
-        'Binary preview stream is not available for this synthetic seed record. Upload a file to inspect the live document preview.',
+        'Authorized binary file bytes were not returned for this record. Upload a file to inspect the live document preview.',
+      downloadAuthorizedBtn: 'Download Authorized Copy',
     },
     fm07: {
       heading: 'FM07 — Final Review & Applicant Declaration',
@@ -608,6 +613,14 @@ export const en = {
     passwordMismatch: 'Password confirmation does not match.',
     recoveryCodeFormat: 'Enter the 6-digit numeric recovery code.',
     otpFormat: 'Enter the 6-digit numeric verification code.',
+  },
+  reference: {
+    loadingOptions: 'Loading authorized reference options...',
+    emptyOptions: 'No matching reference options available.',
+    unavailableOptions: 'Authorized reference options are currently unavailable. Retry when connected.',
+    invalidSavedValue: 'Saved value is no longer in the authoritative reference list. Select a valid option.',
+    searchPlaceholder: 'Type to search...',
+    selectDivisionFirst: 'Select a division first.',
   },
 } as const;
 

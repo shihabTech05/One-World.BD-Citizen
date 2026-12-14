@@ -1,16 +1,21 @@
 import { appConfig } from '../../app/configuration/env';
 import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
+import { computeFileSha256Hex } from '../../utilities/crypto';
 import { isValidPassport } from '../../utilities/validation';
 import {
+  assertSafeRemoteRequestOrigin,
   detectSessionInvalidationFromError,
   executeRemoteHttpRequest,
+  normalizeApiErrorEnvelope,
   notifySessionInvalidated,
   subscribeToSessionInvalidation,
+  unwrapApiResponseEnvelope,
   ApiClientError,
 } from '../client/httpClient';
 import { managedAuthClient } from '../client/managedAuthClient';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
 import {
+  isApprovedBinaryTransferUrl,
   validateAuthClaimRecoveryResponse,
   validateAuthRecoveryConfirmResponse,
   validateAuthRecoveryRequestResponse,
@@ -26,10 +31,14 @@ import {
   validateCompanyRosterCitizen,
   validateCompanyRosterList,
   validateDashboardSummary,
+  validateFileGrantDescriptor,
   validateNotificationItem,
   validateNotificationList,
   validatePaymentOrder,
   validateReferenceDataset,
+  validateReferenceSetResponse,
+  validateUploadBytesReceipt,
+  validateUploadStageDescriptor,
   validateVerificationReportList,
   validateVoidResponse,
   validateWellbeingArticles,
@@ -49,14 +58,19 @@ import type {
   AuthorizedReportDownload,
   CitizenApplication,
   CompanyRosterCitizen,
+  CompanyRosterCitizenUpdatePayload,
   DashboardSummary,
   DocumentSlotCode,
   DocumentUploadPayload,
+  FileGrantDescriptor,
   LanguageCode,
   NotificationItem,
   PaymentOrder,
   PublishedWellbeingArticle,
   ReferenceDataset,
+  ReferenceSetQuery,
+  ReferenceSetResponse,
+  UploadStageDescriptor,
   VerificationReport,
 } from '../contracts/types';
 import { devSandboxServer } from '../devSandbox/sandboxServer';
@@ -252,6 +266,38 @@ export const citizenApi = {
       query: { locale: (locale ?? 'en').toUpperCase() },
       signal,
       responseValidator: validateReferenceDataset,
+    });
+  },
+
+  async getReferenceSet(
+    query: ReferenceSetQuery,
+    accessToken?: string | null,
+    signal?: AbortSignal
+  ): Promise<ReferenceSetResponse> {
+    const locale = query.locale ?? 'en';
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+        () => devSandboxServer.getReferenceSet(accessToken, query.set, query.parentId, locale),
+        signal
+      );
+    }
+    const scopedSetContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+      path: '/reference/:set',
+      authoritativePath: null,
+    };
+    return executeRemoteHttpRequest<ReferenceSetResponse>({
+      contract: scopedSetContract,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { set: query.set },
+      query: {
+        parentId: query.parentId,
+        locale: locale.toUpperCase(),
+      },
+      signal,
+      responseValidator: validateReferenceSetResponse,
     });
   },
 
@@ -693,6 +739,35 @@ export const citizenApi = {
     });
   },
 
+  async updateCompanyRosterCitizen(
+    accessToken: string | null,
+    citizenId: string,
+    payload: CompanyRosterCitizenUpdatePayload,
+    idempotencyKey: string
+  ): Promise<CompanyRosterCitizen> {
+    if (SANDBOX_ENABLED) {
+      return runSandboxOperation(
+        CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
+        () => devSandboxServer.updateCompanyRosterCitizen(accessToken, citizenId, payload)
+      );
+    }
+    const updateContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.COMPANY_ADD_ROSTER_CITIZEN,
+      method: 'PATCH',
+      path: '/company/roster/:citizenId',
+      authoritativePath: null,
+    };
+    return executeRemoteHttpRequest<CompanyRosterCitizen>({
+      contract: updateContract,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken),
+      pathParams: { citizenId },
+      body: payload,
+      idempotencyKey,
+      responseValidator: validateCompanyRosterCitizen,
+    });
+  },
+
   async listApplications(
     accessToken: string | null,
     signal?: AbortSignal
@@ -808,48 +883,219 @@ export const citizenApi = {
     slotCode: DocumentSlotCode,
     fileMeta: DocumentUploadPayload,
     expectedRevision: number,
-    idempotencyKey: string
+    idempotencyKey: string,
+    options?: { baseUrlOverride?: string }
   ): Promise<CitizenApplication> {
-    if (SANDBOX_ENABLED) {
-      return runSandboxOperation(
-        CITIZEN_API_OPERATIONS.DOC_UPLOAD,
-        () =>
-          devSandboxServer.uploadDocument(
-            accessToken,
+    const operationId = CITIZEN_API_OPERATIONS.DOC_UPLOAD.operationId;
+    if (!fileMeta.file || fileMeta.file.size <= 0 || fileMeta.fileSizeBytes <= 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'A non-empty binary file is required for private document upload.',
+        operationId,
+        statusCode: 400,
+      });
+    }
+
+    const sha256 = await computeFileSha256Hex(fileMeta.file);
+
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(CITIZEN_API_OPERATIONS.DOC_UPLOAD, () => {
+        // Step 1 (A04): Stage upload descriptor
+        const rawStage = devSandboxServer.stageDocumentUpload(accessToken, {
+          applicationId,
+          slotCode,
+          fileName: fileMeta.fileName,
+          mimeType: fileMeta.mimeType,
+          fileSizeBytes: fileMeta.file!.size,
+          sha256,
+        });
+        const stage = validateUploadStageDescriptor(rawStage, operationId);
+        if (stage.expectedSha256 !== sha256 || fileMeta.file!.size > stage.maxBytes) {
+          throw new ApiClientError({
+            code: 'UNEXPECTED_RESPONSE',
+            message: 'Staged upload descriptor checksum or size limit does not match local file.',
+            operationId,
+            statusCode: 502,
+          });
+        }
+        // Step 2: Upload verified binary bytes
+        const rawReceipt = devSandboxServer.uploadStagedDocumentBytes(
+          accessToken,
+          stage.stageId,
+          fileMeta.file!,
+          sha256
+        );
+        const receipt = validateUploadBytesReceipt(rawReceipt, operationId);
+        if (receipt.sha256 !== sha256 || receipt.bytesReceived !== fileMeta.file!.size) {
+          throw new ApiClientError({
+            code: 'UNEXPECTED_RESPONSE',
+            message: 'Staged binary upload receipt did not confirm exact byte count and SHA-256.',
+            operationId,
+            statusCode: 502,
+          });
+        }
+        // Step 3 (A05): Attach staged upload to application with revision & idempotency
+        const attached = devSandboxServer.attachStagedDocument(
+          accessToken,
+          stage.stageId,
+          {
             applicationId,
             slotCode,
-            fileMeta,
-            expectedRevision
-          )
-      );
+            sha256,
+            expectedRevision,
+          },
+          idempotencyKey
+        );
+        return validateCitizenApplication(attached, operationId);
+      });
     }
 
-    let requestBody: FormData | Omit<DocumentUploadPayload, 'file'> = {
-      fileName: fileMeta.fileName,
-      mimeType: fileMeta.mimeType,
-      fileSizeBytes: fileMeta.fileSizeBytes,
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+
+    // Step 1 (A04): POST /uploads/stage
+    const stageContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+      method: 'POST',
+      path: '/uploads/stage',
+      authoritativePath: null,
+      requiresIdempotency: true,
+      requiresRevisionCheck: false,
     };
+    const stage = await executeRemoteHttpRequest<UploadStageDescriptor>({
+      contract: stageContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext,
+      body: {
+        applicationId,
+        slotCode,
+        fileName: fileMeta.fileName,
+        mimeType: fileMeta.mimeType,
+        fileSizeBytes: fileMeta.file.size,
+        sha256,
+      },
+      idempotencyKey: `${idempotencyKey}:stage`,
+      responseValidator: validateUploadStageDescriptor,
+    });
 
-    if (fileMeta.file && typeof FormData !== 'undefined') {
-      const formData = new FormData();
-      formData.append('file', fileMeta.file, fileMeta.fileName);
-      formData.append('slotCode', slotCode);
-      formData.append('fileName', fileMeta.fileName);
-      formData.append('mimeType', fileMeta.mimeType);
-      formData.append('fileSizeBytes', String(fileMeta.fileSizeBytes));
-      requestBody = formData;
+    if (
+      stage.applicationId !== applicationId ||
+      stage.slotCode !== slotCode ||
+      stage.expectedSha256 !== sha256 ||
+      fileMeta.file.size > stage.maxBytes
+    ) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A04 upload stage descriptor does not match target application, slot, size, or SHA-256.',
+        operationId,
+        statusCode: 502,
+      });
     }
 
-    return executeRemoteHttpRequest<CitizenApplication>({
-      contract: CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+    // Step 2: PUT raw binary bytes to approved stage.uploadUrl (redirect: 'error', no silent fallback)
+    if (!isApprovedBinaryTransferUrl(stage.uploadUrl)) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A04 upload target URL is not an approved HTTPS origin.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    const byteUploadHeaders: Record<string, string> = {
+      ...stage.requiredHeaders,
+      'Content-Type': fileMeta.mimeType,
+    };
+    if (accessToken && !byteUploadHeaders.Authorization) {
+      byteUploadHeaders.Authorization = `Bearer ${accessToken}`;
+    }
+    if (appConfig.supabaseAnonKey && !byteUploadHeaders.apikey) {
+      byteUploadHeaders.apikey = appConfig.supabaseAnonKey;
+    }
+
+    const putResponse = await fetch(stage.uploadUrl, {
+      method: 'PUT',
+      headers: byteUploadHeaders,
+      credentials: 'omit',
+      redirect: 'error',
+      body: fileMeta.file,
+    });
+    if (!putResponse.ok) {
+      let errBody: unknown = {};
+      try {
+        const text = await putResponse.text();
+        errBody = text ? JSON.parse(text) : {};
+      } catch {
+        // Ignore non-JSON storage error body
+      }
+      throw new ApiClientError(normalizeApiErrorEnvelope(errBody, putResponse.status, operationId));
+    }
+    const putText = await putResponse.text();
+    if (putText.trim()) {
+      let parsedReceipt: unknown;
+      try {
+        parsedReceipt = JSON.parse(putText);
+      } catch {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Binary upload endpoint returned non-JSON receipt.',
+          operationId,
+          statusCode: 502,
+        });
+      }
+      const unwrappedReceipt = unwrapApiResponseEnvelope<unknown>(parsedReceipt, operationId);
+      const receipt = validateUploadBytesReceipt(unwrappedReceipt, operationId);
+      if (
+        receipt.stageId !== stage.stageId ||
+        receipt.sha256 !== sha256 ||
+        receipt.bytesReceived !== fileMeta.file.size
+      ) {
+        throw new ApiClientError({
+          code: 'UNEXPECTED_RESPONSE',
+          message: 'Uploaded byte receipt failed integrity verification.',
+          operationId,
+          statusCode: 502,
+        });
+      }
+    }
+
+    // Step 3 (A05): POST /uploads/:stageId/attach with revision + idempotency
+    const attachContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+      method: 'POST',
+      path: '/uploads/:stageId/attach',
+      authoritativePath: null,
+      requiresIdempotency: true,
+      requiresRevisionCheck: true,
+    };
+    const attachedApp = await executeRemoteHttpRequest<CitizenApplication>({
+      contract: attachContract,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { applicationId, slotCode },
-      body: requestBody,
+      accountContext,
+      pathParams: { stageId: stage.stageId },
+      body: {
+        applicationId,
+        slotCode,
+        sha256,
+        fileName: fileMeta.fileName,
+        mimeType: fileMeta.mimeType,
+        fileSizeBytes: fileMeta.file.size,
+      },
       expectedRevision,
       idempotencyKey,
       responseValidator: validateCitizenApplication,
     });
+
+    const confirmed = attachedApp.documents.some((d) => d.slotCode === slotCode);
+    if (!confirmed) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A05 attach response did not confirm the attached document slot.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    return attachedApp;
   },
 
   async removeDocument(
@@ -874,7 +1120,8 @@ export const citizenApi = {
       contract: CITIZEN_API_OPERATIONS.DOC_REMOVE,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { applicationId, documentId },
+      pathParams: { documentId },
+      query: { applicationId },
       expectedRevision,
       responseValidator: validateCitizenApplication,
     });
@@ -884,23 +1131,161 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     documentId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { baseUrlOverride?: string }
   ): Promise<AuthorizedDocumentPreview> {
-    if (SANDBOX_ENABLED) {
+    const operationId = CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW.operationId;
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
         CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
-        () => devSandboxServer.getAuthorizedDocumentPreview(accessToken, applicationId, documentId),
+        () => {
+          const rawGrant = devSandboxServer.createFileGrant(accessToken, applicationId, documentId);
+          const grant = validateFileGrantDescriptor(rawGrant, operationId);
+          const { blob, document: doc } = devSandboxServer.fetchFileGrantBytes(
+            accessToken,
+            grant.grantToken
+          );
+          if (!blob || blob.size <= 0) {
+            throw new ApiClientError({
+              code: 'UNEXPECTED_RESPONSE',
+              message: 'Authorized document binary payload is empty.',
+              operationId,
+              statusCode: 502,
+            });
+          }
+          const previewUrl =
+            typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+              ? URL.createObjectURL(blob)
+              : undefined;
+          return validateAuthorizedDocumentPreview(
+            {
+              documentId: doc.documentId,
+              applicationId: grant.applicationId,
+              slotCode: doc.slotCode,
+              fileName: doc.fileName,
+              mimeType: doc.mimeType,
+              fileSizeBytes: doc.fileSizeBytes,
+              version: doc.version,
+              status: doc.status,
+              uploadedAt: doc.uploadedAt,
+              previewSummary: doc.previewSummary ?? `${doc.fileName} (${doc.mimeType})`,
+              grantExpiresAt: grant.expiresAt,
+              grantToken: grant.grantToken,
+              downloadAllowed: grant.downloadAllowed,
+              byteLength: blob.size,
+              ...(previewUrl ? { previewUrl } : {}),
+            },
+            operationId
+          );
+        },
         signal
       );
     }
-    return executeRemoteHttpRequest<AuthorizedDocumentPreview>({
+
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+
+    // Step 1 (A50): POST /files/:fileId/grant
+    const grant = await executeRemoteHttpRequest<FileGrantDescriptor>({
       contract: CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
+      baseUrlOverride: options?.baseUrlOverride,
       accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { applicationId, documentId },
+      accountContext,
+      pathParams: { fileId: documentId },
+      body: { applicationId },
       signal,
-      responseValidator: validateAuthorizedDocumentPreview,
+      responseValidator: validateFileGrantDescriptor,
     });
+
+    if (grant.fileId !== documentId || grant.applicationId !== applicationId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'A50 file grant scope does not match requested document or application.',
+        operationId,
+        statusCode: 403,
+      });
+    }
+
+    assertSafeRemoteRequestOrigin(grant.fetchUrl, {
+      authRequired: true,
+      hasBearerToken: Boolean(accessToken),
+      operationId,
+    });
+
+    // Step 2 (A71): GET authorized binary bytes from grant.fetchUrl
+    const fetchHeaders: Record<string, string> = {
+      Accept: grant.mimeType || '*/*',
+      'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
+    };
+    if (accessToken) {
+      fetchHeaders.Authorization = `Bearer ${accessToken}`;
+    }
+    if (appConfig.supabaseAnonKey) {
+      fetchHeaders.apikey = appConfig.supabaseAnonKey;
+    }
+
+    const byteRes = await fetch(grant.fetchUrl, {
+      method: 'GET',
+      headers: fetchHeaders,
+      credentials: 'omit',
+      redirect: 'error',
+      signal,
+    });
+    if (!byteRes.ok) {
+      let errBody: unknown = {};
+      try {
+        const errText = await byteRes.text();
+        errBody = errText ? JSON.parse(errText) : {};
+      } catch {
+        // Ignore non-JSON error
+      }
+      const normalized = normalizeApiErrorEnvelope(errBody, byteRes.status, operationId);
+      const invalidationReason = detectSessionInvalidationFromError(
+        CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
+        normalized
+      );
+      if (invalidationReason) {
+        notifySessionInvalidated(invalidationReason);
+      }
+      throw new ApiClientError(normalized);
+    }
+
+    const blob = await byteRes.blob();
+    if (!blob || blob.size <= 0) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A71 file grant endpoint returned an empty binary stream.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+
+    const typedBlob =
+      blob.type === grant.mimeType ? blob : new Blob([blob], { type: grant.mimeType });
+    const previewUrl =
+      typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(typedBlob)
+        : undefined;
+
+    return validateAuthorizedDocumentPreview(
+      {
+        documentId: grant.fileId,
+        applicationId: grant.applicationId,
+        slotCode: grant.slotCode ?? 'DOC_SUPPORTING',
+        fileName: grant.fileName,
+        mimeType: grant.mimeType,
+        fileSizeBytes: grant.fileSizeBytes || typedBlob.size,
+        version: 1,
+        status: 'UPLOADED',
+        uploadedAt: new Date().toISOString(),
+        previewSummary: `${grant.fileName} (${grant.mimeType})`,
+        grantExpiresAt: grant.expiresAt,
+        grantToken: grant.grantToken,
+        downloadAllowed: grant.downloadAllowed,
+        byteLength: typedBlob.size,
+        ...(previewUrl ? { previewUrl } : {}),
+      },
+      operationId
+    );
   },
 
   async submitApplication(

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Grid, Typography } from '@mui/material';
 import type { FM02PersonalInfo, ReferenceOption } from '../../../api/contracts/types';
 import {
+  CitizenAutocompleteField,
   CitizenDateField,
   CitizenNumericField,
   CitizenSelectField,
@@ -11,35 +12,25 @@ import {
 import { useLocalization } from '../../../localization/i18n';
 import { selectLocalizedText } from '../../../utilities/localizeRecord';
 
-const FALLBACK_NATIONALITIES: readonly ReferenceOption[] = [
-  {
-    code: 'BD',
-    labelEn: 'Bangladesh (Bangladeshi)',
-    labelBn: 'বাংলাদেশ (বাংলাদেশি)',
-    labelSr: 'Бангладеш (бангладешки)',
-  },
-];
-
 export function FM02PersonalStep({
   value,
   nationalities,
+  referenceLoading = false,
+  referenceUnavailable = false,
   errors,
   disabled,
   onChange,
 }: {
   value: FM02PersonalInfo;
   nationalities?: readonly ReferenceOption[];
+  referenceLoading?: boolean;
+  referenceUnavailable?: boolean;
   errors: Record<string, string>;
   disabled: boolean;
   onChange: (next: FM02PersonalInfo) => void;
 }) {
   const { dict, language, t } = useLocalization();
-  const nationalityOptionsRaw =
-    nationalities && nationalities.length > 0 ? nationalities : FALLBACK_NATIONALITIES;
-  const rawNat = value.fm02_nationality === 'Bangladeshi' ? 'BD' : value.fm02_nationality;
-  const selectedNationality = nationalityOptionsRaw.some((opt) => opt.code === rawNat)
-    ? rawNat
-    : 'BD';
+  const nationalityOptionsRaw = nationalities ?? [];
 
   const nationalitySelectOptions = useMemo<readonly SelectOption[]>(
     () =>
@@ -163,12 +154,19 @@ export function FM02PersonalStep({
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <CitizenSelectField
+          <CitizenAutocompleteField
             id="fm02_nationality"
             label={dict.wizard.fm02.nationality}
+            placeholder={dict.reference.searchPlaceholder}
             required
             disabled={disabled}
-            value={selectedNationality}
+            loading={referenceLoading}
+            isUnavailable={referenceUnavailable || (!referenceLoading && nationalitySelectOptions.length === 0)}
+            loadingText={dict.reference.loadingOptions}
+            noOptionsText={dict.reference.emptyOptions}
+            unavailableText={dict.reference.unavailableOptions}
+            invalidSavedValueText={dict.reference.invalidSavedValue}
+            value={value.fm02_nationality}
             options={nationalitySelectOptions}
             errorText={errors.fm02_nationality ? t(errors.fm02_nationality) : undefined}
             onValueChange={(v) => update('fm02_nationality', v)}

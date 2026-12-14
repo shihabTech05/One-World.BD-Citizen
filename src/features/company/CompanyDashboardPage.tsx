@@ -4,6 +4,7 @@ import { GroupsOutlined as GroupsOutlinedIcon } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import {
@@ -22,18 +23,23 @@ import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function CompanyDashboardPage() {
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const summaryQuery = useQuery({
-    queryKey: ['dashboard-summary', user?.userId],
+    queryKey: citizenQueryKeys.dashboardSummary(queryScope),
     queryFn: ({ signal }) => citizenApi.getDashboardSummary(accessToken, signal),
     enabled: Boolean(accessToken),
   });
 
   const appsQuery = useQuery({
-    queryKey: ['applications', user?.userId],
+    queryKey: citizenQueryKeys.applications(queryScope),
     queryFn: ({ signal }) => citizenApi.listApplications(accessToken, signal),
     enabled: Boolean(accessToken),
   });
