@@ -183,18 +183,26 @@ export function WizardStepRail({
   return (
     <>
       {/* Mobile & Tablet Compact Progress Bar */}
-      <Card variant="outlined" sx={{ display: { xs: 'block', lg: 'none' }, mb: 2.5 }}>
-        <CardContent sx={{ p: 2.25, '&:last-child': { pb: 2.25 } }}>
+      <Card variant="outlined" sx={{ display: { xs: 'block', lg: 'none' }, mb: 0.5 }}>
+        <CardContent sx={{ px: { xs: 1.5, sm: 2 }, py: { xs: 1.25, sm: 1.75 }, '&:last-child': { pb: { xs: 1.25, sm: 1.75 } } }}>
           <Stack
             direction="row"
-            spacing={1.5}
-            sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}
+            spacing={1}
+            sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
           >
-            <Box sx={{ minWidth: 0 }}>
-              <Typography variant="body2" color="primary.main" sx={{ fontWeight: 700 }}>
+            <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+              <Typography variant="body2" color="primary.main" sx={{ fontWeight: 700, fontSize: '0.875rem', lineHeight: 1.2 }}>
                 {toLocaleDigits(activeStep + 1, language)} / {toLocaleDigits(totalSteps, language)}
               </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
+              <Typography
+                variant="subtitle1"
+                sx={{
+                  fontWeight: 700,
+                  lineHeight: 1.25,
+                  fontSize: '0.9375rem',
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 {activeStepItem?.label}
               </Typography>
             </Box>
@@ -205,6 +213,7 @@ export function WizardStepRail({
               aria-expanded={mobileListOpen}
               endIcon={mobileListOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
               onClick={() => setMobileListOpen((prev) => !prev)}
+              sx={{ px: 1.25, flexShrink: 0 }}
             >
               {dict.wizard.stepsOverviewLabel}
             </Button>
@@ -214,13 +223,13 @@ export function WizardStepRail({
             value={progressValue}
             aria-label={dict.wizard.progressBarLabel}
             sx={{
-              height: 8,
-              borderRadius: 4,
+              height: 6,
+              borderRadius: 3,
               backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
             }}
           />
           <Collapse in={mobileListOpen}>
-            <Box sx={{ mt: 2, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
+            <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
               {renderStepItems(() => setMobileListOpen(false))}
             </Box>
           </Collapse>

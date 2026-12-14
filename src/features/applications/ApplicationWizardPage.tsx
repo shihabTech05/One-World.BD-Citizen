@@ -410,6 +410,7 @@ export function ApplicationWizardPage() {
   return (
     <Box>
       <PageHeader
+        compact
         title={dict.wizard.title}
         subtitle={
           draftApp
@@ -423,19 +424,8 @@ export function ApplicationWizardPage() {
         ]}
         actions={
           draftApp && (
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
               <StatusChip status={draftApp.status} />
-              {!isReadOnly && (
-                <Button
-                  variant="outlined"
-                  size="small"
-                  startIcon={<SaveOutlinedIcon />}
-                  disabled={saveDraftMutation.isPending}
-                  onClick={() => saveDraftMutation.mutate()}
-                >
-                  {dict.common.saveDraft}
-                </Button>
-              )}
               {draftApp.status === 'DRAFT' && (
                 <Button
                   variant="text"
@@ -452,7 +442,7 @@ export function ApplicationWizardPage() {
       />
 
       {draftApp?.submittedByCompanyName && (
-        <Alert severity="info" sx={{ mb: 2.5 }}>
+        <Alert severity="info" sx={{ mb: 2 }}>
           {dict.wizard.companyBehalfBanner}{' '}
           <strong>
             {selectDisplayName(
@@ -466,7 +456,7 @@ export function ApplicationWizardPage() {
       )}
 
       {isReopenedCorrection && (
-        <Alert severity="warning" sx={{ mb: 2.5 }}>
+        <Alert severity="warning" sx={{ mb: 2 }}>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
             {dict.wizard.reopenedBannerTitle}
           </Typography>
@@ -485,7 +475,7 @@ export function ApplicationWizardPage() {
       {isReadOnly && (
         <Alert
           severity="warning"
-          sx={{ mb: 2.5 }}
+          sx={{ mb: 2 }}
           action={
             <Button
               size="small"
@@ -503,7 +493,7 @@ export function ApplicationWizardPage() {
       {revisionConflict && (
         <Alert
           severity="error"
-          sx={{ mb: 2.5 }}
+          sx={{ mb: 2 }}
           action={
             <Button
               size="small"
@@ -522,7 +512,7 @@ export function ApplicationWizardPage() {
       )}
 
       {bannerError && (
-        <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setBannerError(null)}>
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setBannerError(null)}>
           {bannerError}
         </Alert>
       )}
@@ -530,7 +520,7 @@ export function ApplicationWizardPage() {
       {/* Two-Column Figma-Aligned Wizard Shell: Sticky Vertical Stepper + White Form Surface */}
       <Stack
         direction={{ xs: 'column', lg: 'row' }}
-        spacing={{ xs: 2.5, lg: 3.5 }}
+        spacing={{ xs: 1.75, lg: 3.5 }}
         sx={{ alignItems: 'stretch' }}
       >
         <WizardStepRail
@@ -553,7 +543,7 @@ export function ApplicationWizardPage() {
 
         {/* Active Step Body */}
         <Card variant="outlined" sx={{ flexGrow: 1, minWidth: 0 }}>
-          <CardContent sx={{ p: { xs: 2.5, sm: 4 }, '&:last-child': { pb: { xs: 2.5, sm: 4 } } }}>
+          <CardContent sx={{ p: { xs: 2, sm: 3.5, lg: 4 }, '&:last-child': { pb: { xs: 2, sm: 3.5, lg: 4 } } }}>
             {activeStep === 0 && (
               <FM02PersonalStep
                 value={formData.fm02}

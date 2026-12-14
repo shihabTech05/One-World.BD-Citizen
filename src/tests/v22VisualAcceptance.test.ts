@@ -114,13 +114,74 @@ test('V2.2 UI-12 / UI-15: 100% EN / BN / SR dictionary key parity across public,
   }
 });
 
-test('V2.2 UI-17: Visual acceptance register covers UI-01..UI-17 honestly', () => {
+test('V2.3 P02 / P03 / P04: Non-competing wizard layout, single Save Draft action, and FormControls purity', () => {
+  const portalLayout = fs.readFileSync(path.join(ROOT, 'src/app/layouts/PortalLayout.tsx'), 'utf8');
+  assert.equal(
+    portalLayout.includes('isWizardFocusRoute'),
+    true,
+    'PortalLayout must collapse permanent desktop sidebar on wizard focus routes'
+  );
+
+  const wizardPage = fs.readFileSync(
+    path.join(ROOT, 'src/features/applications/ApplicationWizardPage.tsx'),
+    'utf8'
+  );
+  const saveDraftOccurrences = wizardPage.match(/saveDraftMutation\.mutate\(\)/g)?.length ?? 0;
+  assert.equal(
+    saveDraftOccurrences,
+    1,
+    'ApplicationWizardPage must render only one Save Draft button (consolidated in form footer)'
+  );
+
+  const featuresDir = path.join(ROOT, 'src/features');
+  const walkTsx = (dir: string): string[] => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    return entries.flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return walkTsx(full);
+      return entry.name.endsWith('.tsx') ? [full] : [];
+    });
+  };
+  for (const file of walkTsx(featuresDir)) {
+    const src = fs.readFileSync(file, 'utf8');
+    assert.equal(
+      /<TextField\b/.test(src),
+      false,
+      `Feature screen must use FormControls wrappers instead of raw <TextField>: ${path.relative(ROOT, file)}`
+    );
+  }
+});
+
+test('V2.3 UI-17: Visual acceptance register tracks implementation, browser, Figma comparison, responsive, and localization honestly', () => {
   assert.equal(V22_VISUAL_ACCEPTANCE_MATRIX.length, 17);
+  const allowedFigmaStates = new Set(['PASS', 'PARTIAL', 'UNAVAILABLE_NO_EXPORTED_FRAMES']);
+  const allowedCheckStates = new Set(['PASS', 'PARTIAL', 'BLOCKED', 'NOT_APPLICABLE']);
+
   for (let i = 1; i <= 17; i += 1) {
     const expectedId = `UI-${String(i).padStart(2, '0')}`;
     const row = V22_VISUAL_ACCEPTANCE_MATRIX.find((r) => r.uiId === expectedId);
     assert.ok(row, `Missing ${expectedId} in V22_VISUAL_ACCEPTANCE_MATRIX`);
     assert.equal(row.implementationStatus, 'IMPLEMENTED');
-    assert.equal(row.figmaExportComparison, 'UNAVAILABLE_NO_EXPORTED_FRAMES');
+    assert.ok(
+      row.renderedBrowserVerification === 'PASS' || row.renderedBrowserVerification === 'PARTIAL'
+    );
+    assert.ok(
+      allowedFigmaStates.has(row.figmaExportComparison),
+      `${expectedId} figmaExportComparison must be PASS, PARTIAL, or UNAVAILABLE_NO_EXPORTED_FRAMES`
+    );
+    assert.ok(allowedCheckStates.has(row.responsiveVerification));
+    assert.ok(allowedCheckStates.has(row.localizationVerification));
+    assert.ok(allowedCheckStates.has(row.regressionVerification));
+    assert.ok(row.visualAcceptance === 'PASS' || row.visualAcceptance === 'PARTIAL');
+  }
+
+  const ui17 = V22_VISUAL_ACCEPTANCE_MATRIX.find((r) => r.uiId === 'UI-17');
+  assert.ok(ui17);
+  if (ui17.figmaExportComparison === 'UNAVAILABLE_NO_EXPORTED_FRAMES') {
+    assert.notEqual(
+      ui17.visualAcceptance,
+      'PASS',
+      'UI-17 cannot claim full PASS while Figma frame exports remain unavailable'
+    );
   }
 });

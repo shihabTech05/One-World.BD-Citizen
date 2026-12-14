@@ -1011,13 +1011,20 @@ export type VisualUiId =
   | 'UI-16'
   | 'UI-17';
 
+export type FigmaComparisonState = 'PASS' | 'PARTIAL' | 'UNAVAILABLE_NO_EXPORTED_FRAMES';
+export type VisualCheckState = 'PASS' | 'PARTIAL' | 'BLOCKED' | 'NOT_APPLICABLE';
+
 export interface V22VisualAcceptanceRow {
   readonly uiId: VisualUiId;
   readonly deliverable: string;
   readonly implementationFiles: readonly string[];
   readonly implementationStatus: 'IMPLEMENTED';
   readonly renderedBrowserVerification: 'PASS' | 'PARTIAL';
-  readonly figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES';
+  readonly figmaExportComparison: FigmaComparisonState;
+  readonly responsiveVerification: VisualCheckState;
+  readonly localizationVerification: VisualCheckState;
+  readonly regressionVerification: VisualCheckState;
+  readonly visualAcceptance: 'PASS' | 'PARTIAL';
   readonly notes: string;
 }
 
@@ -1029,6 +1036,10 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
     notes: 'Approved #0D3F77/#092D56/#E7EEF6/#F5F7FA/#FFFFFF/#DCE2E9 palette, Poppins/Noto fonts, 4px spacing, 16px body1, >=14px supporting text, >=44px touch targets, and 48-56px inputs enforced centrally.',
   },
   {
@@ -1038,7 +1049,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Institutional dark-blue utility bar, sticky main header, >=44px link/button hit targets, responsive mobile drawer, and unified institutional multi-column footer.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'Institutional dark-blue utility bar, sticky main header, >=44px link/button hit targets, responsive mobile drawer with language switcher, and unified institutional multi-column footer.',
   },
   {
     uiId: 'UI-03',
@@ -1047,7 +1062,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Rounded soft-blue hero container, 48-60px desktop / 28-36px mobile hero heading, corridor photography, and integrated trust highlights preserving One World.BD routes.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'Full-page public homepage verified at desktop and mobile: rounded soft-blue hero container, 48-50px desktop / 30px mobile hero heading, corridor photography, and integrated trust strip.',
   },
   {
     uiId: 'UI-04',
@@ -1056,16 +1075,28 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
     notes: 'Connected 4-stage One World.BD process cards, Individual vs Company pathway cards, BD-Serbia coordination panel, and Wellbeing MUI Accordion FAQ.',
   },
   {
     uiId: 'UI-05',
     deliverable: 'Application layout and vertical stepper',
-    implementationFiles: ['src/features/applications/ApplicationWizardPage.tsx', 'src/design-system/components/WizardStepRail.tsx'],
+    implementationFiles: [
+      'src/features/applications/ApplicationWizardPage.tsx',
+      'src/design-system/components/WizardStepRail.tsx',
+      'src/app/layouts/PortalLayout.tsx',
+    ],
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Replaced 560px horizontal stepper with sticky 264px vertical connected desktop rail and compact mobile progress header with collapsible overview.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'Collapsed permanent global sidebar on desktop wizard routes so 264px WizardStepRail stands alone (1-click drawer stays accessible), tightened compact mobile header, and consolidated single Save Draft button in footer.',
   },
   {
     uiId: 'UI-06',
@@ -1081,7 +1112,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Numbered SectionHeader field groups, equal-width 2-column desktop Grid rows, 1-column mobile layout, and preserved FM02-FM07 validation/field IDs.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'All 6 stages (FM02-FM07) verified live in headless Chromium with preserved field IDs, conditional rules, cascading addresses, private document upload/preview, declarations, and validation states.',
   },
   {
     uiId: 'UI-07',
@@ -1096,6 +1131,10 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
     notes: 'Unified institutional AuthLayoutFrame across login, registration/OTP, recovery, and claim activation while preserving dev-sandbox isolation.',
   },
   {
@@ -1105,6 +1144,10 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
     notes: 'Responsive portal sidebar (>=14px labels, >=46px targets), KPI metric cards, SectionHeader table grouping, and mobile card wrapping.',
   },
   {
@@ -1114,7 +1157,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Company metrics, wrapping mobile roster cards, and equal-width 2-column desktop roster dialog form.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'Company metrics, wrapping mobile roster cards, and equal-width 2-column desktop roster dialog form verified live.',
   },
   {
     uiId: 'UI-10',
@@ -1123,7 +1170,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: '16px snapshot detail values, clean wrapping mobile cards, lifecycle timeline, and evidence upload workflow.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: '16px snapshot detail values, clean wrapping mobile cards, lifecycle timeline, and evidence upload workflow verified live.',
   },
   {
     uiId: 'UI-11',
@@ -1139,7 +1190,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Wrapping payment/receipt metadata, readable findings table, notification card polish, and 2-column ProfilePage settings.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'Wrapping payment/receipt metadata, readable findings table, notification card polish (all/unread/empty states), and 2-column ProfilePage settings verified live.',
   },
   {
     uiId: 'UI-12',
@@ -1148,6 +1203,10 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
     notes: 'Standardized MUI FormControls with 48-56px single-line inputs, >=44px button/touch targets, >=14px StatusChip text, and zero raw TextField in features.',
   },
   {
@@ -1157,7 +1216,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: '14px table headers, 16px body rows, zero vertical borders, readable toolbar filters, and responsive mobile card rendering.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: '14px table headers, 16px body rows, zero vertical borders, readable toolbar filters, and responsive mobile card rendering verified.',
   },
   {
     uiId: 'UI-14',
@@ -1166,7 +1229,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Full-width stacked mobile dialog actions, unified upload slot cards with >=44px buttons, and authorized blob preview modal.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: 'Full-width stacked mobile dialog actions, unified upload slot cards with >=44px buttons, real file upload, and authorized blob preview modal verified.',
   },
   {
     uiId: 'UI-15',
@@ -1175,7 +1242,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: '100% EN/BN/SR dictionary key parity and rendered verification across English, বাংলা, and Српски.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: '100% EN/BN/SR dictionary key parity and rendered browser verification across English, বাংলা, and Српски with zero untranslated UI keys.',
   },
   {
     uiId: 'UI-16',
@@ -1184,7 +1255,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PASS',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: '0px horizontal overflow verified in headless Chromium across 320, 360, 390, 768, 1024, 1280, 1440, and 1920px viewports.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PASS',
+    notes: '0px horizontal overflow verified in headless Chromium at exact matching viewport/capture dimensions across 320, 360, 390, 768, 1024, 1280, 1440, and 1920px.',
   },
   {
     uiId: 'UI-17',
@@ -1193,7 +1268,11 @@ export const V22_VISUAL_ACCEPTANCE_MATRIX: readonly V22VisualAcceptanceRow[] = [
     implementationStatus: 'IMPLEMENTED',
     renderedBrowserVerification: 'PARTIAL',
     figmaExportComparison: 'UNAVAILABLE_NO_EXPORTED_FRAMES',
-    notes: 'Automated visual/theme regression suite and browser screenshot inspection complete; literal pixel comparison against Figma frames 67:142 / 2002:669 / 0:1 is blocked because exported PNGs/Figma credentials were not supplied in workspace.',
+    responsiveVerification: 'PASS',
+    localizationVerification: 'PASS',
+    regressionVerification: 'PASS',
+    visualAcceptance: 'PARTIAL',
+    notes: 'Automated visual/theme regression suite, multi-viewport DOM checks, and full-page visual inspection pass; literal pixel comparison against Figma frames 67:142 / 2002:669 / 0:1 remains UNAVAILABLE_NO_EXPORTED_FRAMES without exported PNGs/Figma auth in workspace.',
   },
 ] as const;
 

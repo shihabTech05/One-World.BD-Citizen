@@ -62,6 +62,9 @@ export function PortalLayout() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const isCompany = user?.accountType === 'COMPANY';
+  const isWizardFocusRoute = /^\/portal\/applications\/(?:new|[^/]+\/edit)\/?$/.test(
+    location.pathname
+  );
 
   const rawNavLinks: Array<{
     label: string;
@@ -202,12 +205,12 @@ export function PortalLayout() {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: 'background.default' }}>
-      {/* Desktop persistent sidebar */}
+      {/* Portal Navigation Drawer (collapsed to temporary toggle during wizard focus so stepper rail stands alone) */}
       <Box
         component="nav"
         aria-label={dict.nav.portalNavLabel}
         sx={{
-          width: { lg: SIDEBAR_WIDTH },
+          width: isWizardFocusRoute ? 0 : { lg: SIDEBAR_WIDTH },
           flexShrink: { lg: 0 },
         }}
       >
@@ -217,28 +220,30 @@ export function PortalLayout() {
           onClose={() => setMobileOpen(false)}
           ModalProps={{ keepMounted: true }}
           sx={{
-            display: { xs: 'block', lg: 'none' },
+            display: isWizardFocusRoute ? 'block' : { xs: 'block', lg: 'none' },
             '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, borderRight: '1px solid', borderColor: 'divider' },
           }}
         >
           {sidebarContent}
         </Drawer>
-        <Drawer
-          variant="permanent"
-          open
-          sx={{
-            display: { xs: 'none', lg: 'block' },
-            '& .MuiDrawer-paper': {
-              width: SIDEBAR_WIDTH,
-              boxSizing: 'border-box',
-              borderRight: '1px solid',
-              borderColor: 'divider',
-              backgroundColor: 'background.paper',
-            },
-          }}
-        >
-          {sidebarContent}
-        </Drawer>
+        {!isWizardFocusRoute && (
+          <Drawer
+            variant="permanent"
+            open
+            sx={{
+              display: { xs: 'none', lg: 'block' },
+              '& .MuiDrawer-paper': {
+                width: SIDEBAR_WIDTH,
+                boxSizing: 'border-box',
+                borderRight: '1px solid',
+                borderColor: 'divider',
+                backgroundColor: 'background.paper',
+              },
+            }}
+          >
+            {sidebarContent}
+          </Drawer>
+        )}
       </Box>
 
       {/* Main viewport */}
@@ -253,21 +258,32 @@ export function PortalLayout() {
             borderColor: 'divider',
           }}
         >
-          <Toolbar sx={{ minHeight: { xs: 60, md: 68 }, justifyContent: 'space-between', px: { xs: 0.75, sm: 2.5, md: 3.5 }, gap: { xs: 0.5, sm: 1.5 } }}>
+          <Toolbar sx={{ minHeight: { xs: 60, md: 68 }, justifyContent: 'space-between', px: { xs: 1.25, sm: 2.5, md: 3.5 }, gap: { xs: 0.5, sm: 1.5 } }}>
             <Stack direction="row" spacing={{ xs: 0.25, sm: 1.25 }} sx={{ alignItems: 'center', minWidth: 0, overflow: 'hidden' }}>
               <IconButton
                 onClick={() => setMobileOpen(true)}
                 aria-label={dict.nav.openPortalNavLabel}
-                sx={{ display: { xs: 'inline-flex', lg: 'none' }, flexShrink: 0 }}
+                sx={{
+                  display: isWizardFocusRoute ? 'inline-flex' : { xs: 'inline-flex', lg: 'none' },
+                  flexShrink: 0,
+                }}
               >
                 <MenuIcon />
               </IconButton>
-              <Box sx={{ display: { xs: 'inline-flex', lg: 'none' }, minWidth: 0, overflow: 'hidden' }}>
+              <Box
+                sx={{
+                  display: isWizardFocusRoute ? 'inline-flex' : { xs: 'inline-flex', lg: 'none' },
+                  minWidth: 0,
+                  overflow: 'hidden',
+                }}
+              >
                 <BrandIdentity variant="header" to="/" />
               </Box>
-              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', display: { xs: 'none', lg: 'block' } }}>
-                {dict.nav.portal}
-              </Typography>
+              {!isWizardFocusRoute && (
+                <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', display: { xs: 'none', lg: 'block' } }}>
+                  {dict.nav.portal}
+                </Typography>
+              )}
             </Stack>
 
             <Stack direction="row" spacing={{ xs: 0.25, sm: 1.25 }} sx={{ alignItems: 'center', flexShrink: 0 }}>
@@ -292,7 +308,17 @@ export function PortalLayout() {
           </Toolbar>
         </AppBar>
 
-        <Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, sm: 3, md: 4 }, maxWidth: 1280, width: '100%', mx: 'auto' }}>
+        <Box
+          component="main"
+          sx={{
+            flexGrow: 1,
+            minWidth: 0,
+            p: isWizardFocusRoute ? { xs: 1.5, sm: 2.5, md: 3.5 } : { xs: 2, sm: 3, md: 4 },
+            maxWidth: isWizardFocusRoute ? 1200 : 1280,
+            width: '100%',
+            mx: 'auto',
+          }}
+        >
           <Outlet />
         </Box>
       </Box>
