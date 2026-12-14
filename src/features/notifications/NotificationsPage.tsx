@@ -20,10 +20,6 @@ import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
 import { formatDateTime } from '../../utilities/format';
-import {
-  isSerbianMissingBackendTranslation,
-  selectLocalizedText,
-} from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function NotificationsPage() {
@@ -39,8 +35,8 @@ export function NotificationsPage() {
   );
 
   const notifQuery = useQuery({
-    queryKey: citizenQueryKeys.notifications(queryScope),
-    queryFn: ({ signal }) => citizenApi.listNotifications(accessToken, signal),
+    queryKey: citizenQueryKeys.notifications(queryScope, language),
+    queryFn: ({ signal }) => citizenApi.listNotifications(accessToken, signal, language),
     enabled: Boolean(accessToken),
   });
 
@@ -51,8 +47,8 @@ export function NotificationsPage() {
   });
 
   const markAllMutation = useMutation({
-    mutationFn: () => citizenApi.markAllNotificationsRead(accessToken),
-    onSuccess: () =>
+    mutationFn: () => citizenApi.markAllNotificationsRead(accessToken, language),
+    onSettled: () =>
       queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notifications(queryScope) }),
   });
 
@@ -78,7 +74,7 @@ export function NotificationsPage() {
             <Button
               variant="outlined"
               startIcon={<DoneAllIcon />}
-              disabled={markAllMutation.isPending}
+              disabled={markAllMutation.isPending || markReadMutation.isPending}
               onClick={() => markAllMutation.mutate()}
             >
               {dict.notifications.markAllRead}
@@ -102,6 +98,9 @@ export function NotificationsPage() {
         </Button>
       </Stack>
 
+      {(markReadMutation.error || markAllMutation.error) && (
+        <Alert severity="error" sx={{ mb: 2 }}>{formatUserFacingApiError(markReadMutation.error || markAllMutation.error, dict)}</Alert>
+      )}
       {notifQuery.isLoading ? (
         <LoadingSkeleton rows={4} />
       ) : notifQuery.error ? (
@@ -113,7 +112,7 @@ export function NotificationsPage() {
         <EmptyState title={dict.notifications.emptyTitle} description={dict.notifications.emptyDesc} />
       ) : (
         <Stack spacing={2}>
-          {filtered.some((item) => isSerbianMissingBackendTranslation(language, item.titleSr)) && (
+          {filtered.some((item) => item.englishFallback) && (
             <Alert severity="info">{dict.common.backendContentEnglishNotice}</Alert>
           )}
           <Card variant="outlined">
@@ -134,22 +133,14 @@ export function NotificationsPage() {
                     <Box sx={{ minWidth: 0 }}>
                       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                         <Typography variant="subtitle1" sx={{ fontWeight: item.read ? 600 : 700, fontSize: '1rem' }}>
-                          {selectLocalizedText(language, {
-                            en: item.titleEn,
-                            bn: item.titleBn,
-                            sr: item.titleSr,
-                          })}
+                          {item.title}
                         </Typography>
                         <Typography variant="caption" color="text.secondary" className="tabular-nums">
                           · {formatDateTime(item.createdAt, language, true)}
                         </Typography>
                       </Stack>
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                        {selectLocalizedText(language, {
-                          en: item.bodyEn,
-                          bn: item.bodyBn,
-                          sr: item.bodySr,
-                        })}
+                        {item.body}
                       </Typography>
                     </Box>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
@@ -157,6 +148,7 @@ export function NotificationsPage() {
                         <Button
                           size="small"
                           variant="text"
+                          disabled={markReadMutation.isPending || markAllMutation.isPending}
                           onClick={() => markReadMutation.mutate(item.notificationId)}
                         >
                           {dict.notifications.markRead}

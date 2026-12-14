@@ -1,6 +1,8 @@
 import { appConfig } from '../../app/configuration/env';
 import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import { computeFileSha256Hex } from '../../utilities/crypto';
+import { createIdempotencyKey } from '../../utilities/format';
+import { selectLocalizedText, isSerbianMissingBackendTranslation } from '../../utilities/localizeRecord';
 import { isValidPassport } from '../../utilities/validation';
 import {
   assertSafeRemoteRequestOrigin,
@@ -32,8 +34,8 @@ import {
   validateCompanyRosterList,
   validateDashboardSummary,
   validateFileGrantDescriptor,
-  validateNotificationItem,
-  validateNotificationList,
+  validateHostedNoticePage,
+  validateNoticeReadConfirmation,
   validatePaymentOrder,
   validateReferenceDataset,
   validateReferenceSetResponse,
@@ -64,7 +66,7 @@ import type {
   DocumentUploadPayload,
   FileGrantDescriptor,
   LanguageCode,
-  NotificationItem,
+  PortalNotification,
   PaymentOrder,
   PublishedWellbeingArticle,
   ReferenceDataset,
@@ -1498,58 +1500,84 @@ export const citizenApi = {
 
   async listNotifications(
     accessToken: string | null,
-    signal?: AbortSignal
-  ): Promise<NotificationItem[]> {
+    signal?: AbortSignal,
+    language: LanguageCode = 'en'
+  ): Promise<PortalNotification[]> {
     if (SANDBOX_ENABLED) {
-      return runSandboxOperation(
+      const items = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.NOTIF_LIST,
         () => devSandboxServer.listNotifications(accessToken),
         signal
       );
+      return items.map(item => ({
+        notificationId: item.notificationId, createdAt: item.createdAt, read: item.read,
+        title: selectLocalizedText(language, { en: item.titleEn, bn: item.titleBn, sr: item.titleSr }),
+        body: selectLocalizedText(language, { en: item.bodyEn, bn: item.bodyBn, sr: item.bodySr }),
+        englishFallback: isSerbianMissingBackendTranslation(language, item.titleSr) ||
+          isSerbianMissingBackendTranslation(language, item.bodySr),
+        actionPath: item.actionPath,
+      }));
     }
-    return executeRemoteHttpRequest<NotificationItem[]>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_LIST,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      signal,
-      responseValidator: validateNotificationList,
-    });
+    const contract = CITIZEN_API_OPERATIONS.NOTIF_LIST;
+    const items: PortalNotification[] = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    let expectedTotal: number | undefined;
+    do {
+      const page = await executeRemoteHttpRequest({
+        contract, accessToken,
+        accountContext: getRegisteredSessionAccountContext(accessToken),
+        query: { locale: language === 'bn' ? 'BN' : 'EN', limit: '50', cursor },
+        signal, responseValidator: validateHostedNoticePage,
+      });
+      const invalidPage = () => new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE', message: 'Notice snapshot is incomplete or inconsistent.',
+        operationId: contract.operationId, statusCode: 502,
+      });
+      expectedTotal ??= page.total;
+      if (page.total !== expectedTotal) throw invalidPage();
+      for (const item of page.items) {
+        if (seenIds.has(item.noticeId)) throw invalidPage();
+        seenIds.add(item.noticeId);
+        items.push({ notificationId: item.noticeId, createdAt: item.createdAt,
+          read: Boolean(item.readAt), title: item.title, body: item.body,
+          englishFallback: language === 'sr' });
+      }
+      cursor = page.nextCursor;
+      if (items.length > expectedTotal || (!cursor && items.length !== expectedTotal) ||
+          (cursor && (items.length >= expectedTotal || seenCursors.has(cursor)))) throw invalidPage();
+      if (cursor) seenCursors.add(cursor);
+    } while (cursor);
+    return items;
   },
 
-  async markNotificationRead(
-    accessToken: string | null,
-    notificationId: string
-  ): Promise<NotificationItem> {
+  async markNotificationRead(accessToken: string | null, notificationId: string): Promise<void> {
     if (SANDBOX_ENABLED) {
-      return runSandboxOperation(
-        CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
-        () => devSandboxServer.markNotificationRead(accessToken, notificationId)
-      );
-    }
-    return executeRemoteHttpRequest<NotificationItem>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { notificationId },
-      responseValidator: validateNotificationItem,
-    });
-  },
-
-  async markAllNotificationsRead(accessToken: string | null): Promise<void> {
-    if (SANDBOX_ENABLED) {
-      await runSandboxOperation(
-        CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
-        () => devSandboxServer.markAllNotificationsRead(accessToken)
-      );
+      await runSandboxOperation(CITIZEN_API_OPERATIONS.NOTIF_MARK_READ,
+        () => devSandboxServer.markNotificationRead(accessToken, notificationId));
       return;
     }
+    const requestKey = createIdempotencyKey('notice-read');
     await executeRemoteHttpRequest<void>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
-      accessToken,
+      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_READ, accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
-      expectVoid: true,
-      responseValidator: validateVoidResponse,
+      pathParams: { notificationId }, body: { requestKey }, idempotencyKey: requestKey,
+      responseValidator: (raw, operationId) => validateNoticeReadConfirmation(raw, operationId, notificationId),
     });
+  },
+
+  async markAllNotificationsRead(accessToken: string | null, language: LanguageCode = 'en'): Promise<void> {
+    if (SANDBOX_ENABLED) {
+      await runSandboxOperation(CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
+        () => devSandboxServer.markAllNotificationsRead(accessToken));
+      return;
+    }
+    // A66 is per notice; take a complete authorized snapshot before mutating it.
+    const snapshot = await citizenApi.listNotifications(accessToken, undefined, language);
+    for (const item of snapshot) {
+      if (!item.read) await citizenApi.markNotificationRead(accessToken, item.notificationId);
+    }
   },
 
   async updateProfile(

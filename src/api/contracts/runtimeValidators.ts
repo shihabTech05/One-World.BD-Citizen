@@ -2048,6 +2048,55 @@ export function validateCitizenApplicationList(
   return list.map((item) => validateCitizenApplication(item, operationId));
 }
 
+export interface HostedNotice {
+  readonly noticeId: string;
+  readonly type: string;
+  readonly title: string;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly readAt?: string;
+  readonly caseRef?: string;
+}
+
+export function validateHostedNotice(raw: unknown, operationId: string): HostedNotice {
+  if (!isPlainObject(raw)) throwUnexpectedResponse(operationId, 'NoticeView must be an object.');
+  const noticeId = requireNonEmptyString(raw, 'noticeId', operationId, 'NoticeView');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(noticeId)) {
+    throwUnexpectedResponse(operationId, 'NoticeView has invalid noticeId.');
+  }
+  return {
+    noticeId,
+    type: requireNonEmptyString(raw, 'type', operationId, 'NoticeView'),
+    title: requireNonEmptyString(raw, 'title', operationId, 'NoticeView'),
+    body: requireNonEmptyString(raw, 'body', operationId, 'NoticeView'),
+    createdAt: requireIsoTimestamp(raw, 'createdAt', operationId, 'NoticeView'),
+    readAt: optionalIsoTimestamp(raw, 'readAt', operationId, 'NoticeView'),
+    caseRef: optionalString(raw, 'caseRef', operationId, 'NoticeView'),
+  };
+}
+
+export function validateHostedNoticePage(raw: unknown, operationId: string): {
+  items: HostedNotice[]; total: number; nextCursor?: string;
+} {
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) {
+    throwUnexpectedResponse(operationId, 'Notice page must contain items.');
+  }
+  const total = requireNonNegativeNumber(raw, 'total', operationId, 'NoticePage');
+  const nextCursor = optionalString(raw, 'nextCursor', operationId, 'NoticePage');
+  if (!Number.isSafeInteger(total) || raw.items.length > 50 || raw.items.length > total ||
+      (nextCursor !== undefined && (!nextCursor || nextCursor.length > 4096 || raw.items.length === 0))) {
+    throwUnexpectedResponse(operationId, 'Invalid notice page or cursor.');
+  }
+  return { items: raw.items.map(item => validateHostedNotice(item, operationId)), total, nextCursor };
+}
+
+export function validateNoticeReadConfirmation(raw: unknown, operationId: string, expectedId: string): void {
+  const notice = validateHostedNotice(raw, operationId);
+  if (notice.noticeId !== expectedId || !notice.readAt) {
+    throwUnexpectedResponse(operationId, 'Server did not confirm the requested notice was read.');
+  }
+}
+
 export function validateNotificationItem(raw: unknown, operationId: string): NotificationItem {
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Notification payload must be an object.');

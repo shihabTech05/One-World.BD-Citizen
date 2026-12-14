@@ -99,8 +99,8 @@ export const citizenQueryKeys = {
   reports: (scope: ProtectedQueryScope) =>
     ['protected', ...serializeScope(scope), 'reports'] as const,
 
-  notifications: (scope: ProtectedQueryScope) =>
-    ['protected', ...serializeScope(scope), 'notifications'] as const,
+  notifications: (scope: ProtectedQueryScope, language?: LanguageCode) =>
+    ['protected', ...serializeScope(scope), 'notifications', ...(language ? [language] : [])] as const,
 
   // Public unauthenticated queries
   publicWellbeing: (language: LanguageCode) => ['public', 'wellbeing', language] as const,

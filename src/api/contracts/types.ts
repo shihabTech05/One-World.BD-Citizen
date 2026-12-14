@@ -473,6 +473,17 @@ export interface NotificationItem {
   readonly relatedApplicationId?: string;
 }
 
+/** Actual localized notice projection used by the portal (no fabricated translation or case ID). */
+export interface PortalNotification {
+  readonly notificationId: string;
+  readonly createdAt: string;
+  readonly read: boolean;
+  readonly title: string;
+  readonly body: string;
+  readonly englishFallback: boolean;
+  readonly actionPath?: string;
+}
+
 export interface DashboardSummary {
   readonly totalApplications: number;
   readonly activeCount: number;

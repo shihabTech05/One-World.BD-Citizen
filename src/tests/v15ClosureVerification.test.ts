@@ -14,6 +14,8 @@ import { CITIZEN_API_OPERATIONS, ALL_BACKEND_HANDOFF_GAPS } from '../api/contrac
 import {
   validateCitizenApplication,
   validateHostedHelpResponse,
+  validateHostedNoticePage,
+  validateNoticeReadConfirmation,
   validatePaymentOrder,
   validateReferenceDataset,
   validateVoidResponse,
@@ -313,7 +315,7 @@ test('V1.5 Fix 01: httpClient validates envelope meta/requestId and blocks HTTP 
     // Explicit expectVoid endpoint succeeds on HTTP 204 and JSON envelope {}
     globalThis.fetch = async () => new Response(null, { status: 204 });
     await executeRemoteHttpRequest<void>({
-      contract: CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ,
+      contract: CITIZEN_API_OPERATIONS.AUTH_LOGOUT,
       baseUrlOverride: 'https://api.example.test',
       expectVoid: true,
       responseValidator: validateVoidResponse,
@@ -620,4 +622,24 @@ test('A77 missing production API config cannot certify file grant revocation and
   ), (error: unknown) => error instanceof ApiClientError && error.shape.code === 'UNAVAILABLE');
   assert.equal(providerCalls, 1);
   assert.equal(networkCalls, 0);
+});
+
+
+test('A65/A66 exact Rev30 notice transport, strict page and acknowledgement validation', () => {
+  const list = CITIZEN_API_OPERATIONS.NOTIF_LIST;
+  const read = CITIZEN_API_OPERATIONS.NOTIF_MARK_READ;
+  assert.equal(list.path, '/me/notices');
+  assert.equal(read.path, '/me/notices/:notificationId/read');
+  assert.equal(read.method, 'POST');
+  assert.equal(read.requiresIdempotency, true);
+  assert.equal(CITIZEN_API_OPERATIONS.NOTIF_MARK_ALL_READ.path, read.path);
+  const id = '1b9d3510-7a88-46cb-a916-a3a3de19e8d8';
+  const notice = { noticeId: id, type: 'PAYMENT', title: 'Payment', body: 'Confirmed', createdAt: '2026-12-14T00:00:00Z' };
+  assert.equal(validateHostedNoticePage({ items: [notice], total: 1 }, 'A65').items[0].noticeId, id);
+  assert.throws(() => validateHostedNoticePage({ items: [notice], total: 0 }, 'A65'));
+  assert.throws(() => validateHostedNoticePage({ items: [], total: 1, nextCursor: 'x' }, 'A65'));
+  assert.throws(() => validateNoticeReadConfirmation(notice, 'A66', id));
+  const readNotice = { ...notice, readAt: '2026-12-14T00:01:00Z' };
+  assert.doesNotThrow(() => validateNoticeReadConfirmation(readNotice, 'A66', id));
+  assert.throws(() => validateNoticeReadConfirmation(readNotice, 'A66', 'different'));
 });
