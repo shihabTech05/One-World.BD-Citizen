@@ -213,3 +213,31 @@ jobs:
           done
           echo "::error::Published certified release metadata or compiled entry missing/mismatched."
           exit 1
+
+  # This isolated PR diagnostic is not a certified production release gate.
+  # No credentials are printed, uploaded or passed to a non-authoritative origin.
+  hosted_candidate_diagnostic:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual restricted candidate managed acceptance diagnostic
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
+          OWBD_DIAGNOSTIC_REPORT: ${{ runner.temp }}/candidate-diagnostic.json
+        run: node scripts/diagnose-hosted-candidate.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restricted-candidate-diagnostic
+          path: ${{ runner.temp }}/candidate-diagnostic.json
