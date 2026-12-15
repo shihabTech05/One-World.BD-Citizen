@@ -229,11 +229,10 @@ export async function runHostedLifecycleAcceptance(options: {
         };
         const compToken = typeof compJson.access_token === 'string' ? compJson.access_token : '';
         const compSub = typeof compJson.user?.id === 'string' ? compJson.user.id : '';
+        if (!compToken || !compSub) throw new Error('Missing managed company identity');
+        const companyHeaders = { apikey: options.supabaseAnonKey, Authorization: `Bearer ${compToken}`, 'x-owbd-context': 'COMPANY' };
         const compA78Res = await fetchFn(`${options.apiBaseUrl}/session/access`, {
-          headers: {
-            apikey: options.supabaseAnonKey,
-            Authorization: `Bearer ${compToken}`,
-          },
+          headers: companyHeaders,
           signal: AbortSignal.timeout(8000),
           redirect: 'error',
         });
@@ -245,19 +244,38 @@ export async function runHostedLifecycleAcceptance(options: {
             await compA78Res.json(),
             'OW_CIT_AUTH_007'
           );
-          const validComp =
+          // R3 A78 establishes context and actor, not a companyId. OW13-A02
+          // returns the actual company identity under the SAME managed subject.
+          const validContext =
             compProj &&
             compProj.subjectId === compSub &&
-            typeof compProj.companyId === 'string' &&
-            compProj.companyId.length > 0 &&
-            Array.isArray(compProj.allowedWorkspaces) &&
-            compProj.allowedWorkspaces.includes('COMPANY');
-          checks.companyAuth = validComp ? 'PASS' : 'FAIL';
-          notes.push(
-            validComp
-              ? 'Hosted lifecycle: Company login + A78 companyId projection verified.'
-              : 'Hosted lifecycle: Company A78 projection missing companyId or COMPANY workspace.'
-          );
+            compProj.effectiveContext === 'COMPANY' &&
+            Array.isArray(compProj.allowedContexts) &&
+            compProj.allowedContexts.includes('COMPANY') &&
+            JSON.stringify(compProj.activeRoles) === '["COMPANY_REPRESENTATIVE"]' &&
+            JSON.stringify(compProj.allowedWorkspaces) === '["COMPANY"]' &&
+            Array.isArray(compProj.officeIds) && compProj.officeIds.length === 0 &&
+            Array.isArray(compProj.allowedActions) &&
+            compProj.allowedActions.includes('OW13-A02');
+          let validCompany = false;
+          if (validContext) {
+            const companyRes = await fetchFn(options.apiBaseUrl+'/company?locale=EN', {
+              headers: companyHeaders, signal: AbortSignal.timeout(8000), redirect: 'error',
+            });
+            if (companyRes.status === 200) {
+              const profile = unwrapApiResponseEnvelope<Record<string, unknown>>(await companyRes.json(), 'OW_CIT_AUTH_007');
+              const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+              validCompany = typeof profile.companyId === 'string' && id.test(profile.companyId) &&
+                typeof profile.profileVersionId === 'string' && id.test(profile.profileVersionId) &&
+                typeof profile.revision === 'number' && Number.isSafeInteger(profile.revision) && profile.revision >= 1 &&
+                (profile.status === 'ACTIVE' || profile.status === 'DRAFT') &&
+                Array.isArray(profile.allowedActions) && profile.allowedActions.includes('OW13-A02');
+            }
+          }
+          checks.companyAuth = validContext && validCompany ? 'PASS' : 'FAIL';
+          notes.push(checks.companyAuth === 'PASS'
+            ? 'Hosted lifecycle: A78 company scope and same-subject OW13-A02 profile verified.'
+            : 'Hosted lifecycle: canonical company context or profile verification failed.');
         }
         if (compToken) {
           await fetchFn(`${options.supabaseUrl}/auth/v1/logout?scope=global`, {
@@ -328,12 +346,18 @@ export async function runHostedLifecycleAcceptance(options: {
         signal: AbortSignal.timeout(6000),
         redirect: 'error',
       });
-      checks.sessionRestoration = userRes.status === 200 ? 'PASS' : 'FAIL';
-      notes.push(
-        userRes.status === 200
-          ? 'Hosted lifecycle: session restoration (/auth/v1/user) verified.'
-          : `Hosted lifecycle: session restoration returned HTTP ${userRes.status}.`
-      );
+      const restoredUser = userRes.status === 200 ? await userRes.json() : null;
+      const accessRes = await fetchFn(options.apiBaseUrl+'/session/access', {
+        headers: {apikey: options.supabaseAnonKey, Authorization: 'Bearer '+activeToken, 'x-owbd-context': 'INDIVIDUAL'},
+        signal: AbortSignal.timeout(6000), redirect: 'error',
+      });
+      const restored = accessRes.status === 200
+        ? unwrapApiResponseEnvelope<Record<string, unknown>>(await accessRes.json(), 'OW_CIT_AUTH_007') : null;
+      const restoredOk = restoredUser?.id === individualSubjectId && restored?.subjectId === individualSubjectId &&
+        Array.isArray(restored.activeRoles) && restored.activeRoles.includes('CITIZEN') &&
+        Array.isArray(restored.allowedWorkspaces) && restored.allowedWorkspaces.includes('CITIZEN');
+      checks.sessionRestoration = restoredOk ? 'PASS' : 'FAIL';
+      notes.push(restoredOk ? 'Hosted lifecycle: restored provider identity and A78 citizen scope match.' : 'Hosted lifecycle: restored identity or A78 scope mismatch.');
     } catch {
       checks.sessionRestoration = 'FAIL';
       notes.push('Hosted lifecycle: session restoration request threw.');

@@ -376,6 +376,7 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
         if (loggedOut) return new Response('{}', {status:401});
         const auth = new Headers(init?.headers).get('Authorization') ?? '';
         const isComp = auth.includes('tok-comp');
+        if (isComp) assert.equal(new Headers(init?.headers).get('x-owbd-context'), 'COMPANY');
         return new Response(
           JSON.stringify({
             data: isComp
@@ -383,7 +384,10 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
                   subjectId: 'sub-comp',
                   activeRoles: ['COMPANY_REPRESENTATIVE'],
                   allowedWorkspaces: ['COMPANY'],
-                  companyId: 'comp-1',
+                  effectiveContext: 'COMPANY',
+                  allowedContexts: ['INDIVIDUAL','COMPANY'],
+                  officeIds: [],
+                  allowedActions: ['OW13-A02','A78'],
                 }
               : {
                   subjectId: 'sub-ind',
@@ -403,6 +407,11 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
       }
       if (url.endsWith('/auth/v1/user')) {
         return new Response(JSON.stringify({ id: 'sub-ind' }), { status: loggedOut ? 401 : 200 });
+      }
+      if (url.endsWith('/company?locale=EN')) {
+        assert.equal(new Headers(init?.headers).get('x-owbd-context'), 'COMPANY');
+        assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer tok-comp-1');
+        return data({companyId:'33333333-3333-4333-8333-333333333333',profileVersionId:'44444444-4444-4444-8444-444444444444',revision:1,status:'ACTIVE',allowedActions:['OW13-A02']});
       }
       if (url.endsWith('/me/cases?locale=EN&limit=20')) return data({items:[{caseId}]});
       if (url.endsWith('/cases/'+caseId+'?locale=EN')) return data({caseId,documents:[{fileId,mimeType:'application/pdf',sizeBytes:bytes.length,sha256}]});
