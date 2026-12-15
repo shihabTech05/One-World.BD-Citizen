@@ -286,7 +286,7 @@ export function createInitialSandboxRoster(): CompanyRosterCitizen[] {
 }
 
 export function createInitialSandboxApplications(): CitizenApplication[] {
-  return [
+  const applications: CitizenApplication[] = [
     {
       applicationId: 'app-ind-2026-001',
       applicationCode: 'OWBD-2026-10421',
@@ -1284,6 +1284,41 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
       allowedActions: ['VIEW_RECEIPT', 'CORRECT_REOPENED'],
     },
   ];
+
+  // Sandbox personas are synthetic acceptance fixtures. Keep their canonical FM03/FM04
+  // field values complete so the same submission guards used by the production UI apply.
+  return applications.map((application) => {
+    const names = application.formData.fm02.fm02_full_name_en.trim().split(/\s+/).filter(Boolean);
+    const givenNames = names.length > 1 ? names.slice(0, -1).join(' ') : (names[0] ?? 'Synthetic');
+    const surname = names.length > 1 ? names[names.length - 1] : 'Applicant';
+    return {
+      ...application,
+      formData: {
+        ...application.formData,
+        fm02: {
+          ...application.formData.fm02,
+          fm03_given_names: application.formData.fm02.fm03_given_names || givenNames,
+          fm03_surname: application.formData.fm02.fm03_surname || surname,
+          fm03_birth_surname: application.formData.fm02.fm03_birth_surname || surname,
+          fm03_birth_place: application.formData.fm02.fm03_birth_place || 'Dhaka',
+          fm03_birth_country_code: application.formData.fm02.fm03_birth_country_code || 'BGD',
+          fm03_birth_nationality_code: application.formData.fm02.fm03_birth_nationality_code || 'BGD',
+          fm03_current_nationalities:
+            application.formData.fm02.fm03_current_nationalities?.length
+              ? application.formData.fm02.fm03_current_nationalities
+              : ['BGD'],
+        },
+        fm03: {
+          ...application.formData.fm03,
+          fm03_issuing_country_code: application.formData.fm03.fm03_issuing_country_code || 'BGD',
+        },
+        fm05: {
+          ...application.formData.fm05,
+          fm04_salary_currency: application.formData.fm05.fm04_salary_currency || 'EUR',
+        },
+      },
+    };
+  });
 }
 
 export function createInitialSandboxNotifications(): NotificationItem[] {
@@ -1342,3 +1377,4 @@ export function createInitialSandboxNotifications(): NotificationItem[] {
     },
   ];
 }
+

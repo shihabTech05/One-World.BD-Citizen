@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -318,6 +319,13 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
   const prodApi = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
   const supaOrigin = 'https://kxnwyeqyutuedowmrjll.supabase.co';
   let loggedOut = false;
+  let revoked = false;
+  const caseId = '11111111-1111-4111-8111-111111111111';
+  const fileId = '22222222-2222-4222-8222-222222222222';
+  const grantUrl = prodApi+'/files/grants/'+'a'.repeat(64);
+  const bytes = new TextEncoder().encode('%PDF-test-fixture');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const data = (value: unknown) => new Response(JSON.stringify({data:value}), {status:200});
 
   const positiveResult = await runHostedLifecycleAcceptance({
     supabaseUrl: supaOrigin,
@@ -362,11 +370,17 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
         );
       }
       if (url.includes('grant_type=refresh_token')) {
-        return new Response(JSON.stringify({ access_token: 'tok-ind-rotated' }), { status: 200 });
+        const input = JSON.parse(String(init?.body ?? '{}'));
+        assert.equal(input.refresh_token, loggedOut ? 'ref-ind-rotated' : 'ref-ind-1');
+        return loggedOut
+          ? new Response(JSON.stringify({error_code:'refresh_token_not_found'}),{status:400})
+          : new Response(JSON.stringify({access_token:'tok-ind-rotated',refresh_token:'ref-ind-rotated'}),{status:200});
       }
       if (url.endsWith('/session/access')) {
+        if (loggedOut) return new Response('{}', {status:401});
         const auth = new Headers(init?.headers).get('Authorization') ?? '';
         const isComp = auth.includes('tok-comp');
+        if (isComp) assert.equal(new Headers(init?.headers).get('x-owbd-context'), 'COMPANY');
         return new Response(
           JSON.stringify({
             data: isComp
@@ -374,7 +388,10 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
                   subjectId: 'sub-comp',
                   activeRoles: ['COMPANY_REPRESENTATIVE'],
                   allowedWorkspaces: ['COMPANY'],
-                  companyId: 'comp-1',
+                  effectiveContext: 'COMPANY',
+                  allowedContexts: ['INDIVIDUAL','COMPANY'],
+                  officeIds: [],
+                  allowedActions: ['OW13-A02','A78'],
                 }
               : {
                   subjectId: 'sub-ind',
@@ -393,11 +410,20 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
         return new Response(null, { status: 204 });
       }
       if (url.endsWith('/auth/v1/user')) {
-        return new Response(JSON.stringify({ id: 'sub-ind' }), { status: loggedOut ? 401 : 200 });
+        // Provider JWT lookup can remain valid until expiry, even after logout.
+        return new Response(JSON.stringify({ id: 'sub-ind' }), { status: 200 });
       }
-      if (url.includes('/files/grants/')) {
-        return new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED' } }), { status: 401 });
+      if (url.endsWith('/company?locale=EN')) {
+        assert.equal(new Headers(init?.headers).get('x-owbd-context'), 'COMPANY');
+        assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer tok-comp-1');
+        return data({companyId:'33333333-3333-4333-8333-333333333333',profileVersionId:'44444444-4444-4444-8444-444444444444',revision:1,status:'ACTIVE',allowedActions:['OW13-A02']});
       }
+      if (url.endsWith('/me/cases?locale=EN&limit=20')) return data({items:[{caseId}]});
+      if (url.endsWith('/cases/'+caseId+'?locale=EN')) return data({caseId,documents:[{fileId,mimeType:'application/pdf',sizeBytes:bytes.length,sha256}]});
+      if (url.endsWith('/files/'+fileId+'/grant')) return data({grantUrl,fileId,mimeType:'application/pdf'});
+      if (url.endsWith('/session/revoke-file-grants')) { revoked=true; return data({accepted:true}); }
+      if (url === grantUrl) return revoked || loggedOut ? new Response('{}',{status:404}) : new Response(bytes,{status:200,headers:{'Content-Type':'application/pdf'}});
+
       return new Response('{}', { status: 404 });
     },
   });
@@ -406,8 +432,10 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
   assert.equal(positiveResult.sessionRestoreAndLogoutState, 'PASS');
   assert.equal(positiveResult.checks.companyAuth, 'PASS');
   assert.equal(positiveResult.checks.logoutRevocation, 'PASS');
+  assert.equal(positiveResult.checks.fileGrantRevocation, 'PASS');
+  assert.equal(revoked, true);
 
-  // Negative: post-logout token still accepted by /auth/v1/user must FAIL logoutRevocation
+  // Negative: no positive file proof or A77 acceptance, and a still-valid logged-out token, must FAIL.
   const unrevokedResult = await runHostedLifecycleAcceptance({
     supabaseUrl: supaOrigin,
     supabaseAnonKey: 'anon-pub-key',

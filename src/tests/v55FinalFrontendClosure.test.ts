@@ -63,7 +63,7 @@ test('V5.5 — CompanyRosterPage renders masked passport fallback, live authorit
   const src = readSrc('src/features/company/CompanyRosterPage.tsx');
 
   // Masked passport displayed on both desktop table and mobile card
-  const maskedMatches = src.match(/row\.passportMasked \|\| row\.passportNumber \|\| '—'/g) ?? [];
+  const maskedMatches = src.match(/maskPassportNumber\(row\.passportNumber, row\.passportMasked\)/g) ?? [];
   assert.ok(
     maskedMatches.length >= 2,
     `Expected masked passport display in both desktop table and mobile card, found ${maskedMatches.length}`
@@ -76,7 +76,12 @@ test('V5.5 — CompanyRosterPage renders masked passport fallback, live authorit
   );
   assert.ok(
     src.includes('citizenApi.createCompanyRosterCitizen('),
-    'CompanyRosterPage must call createCompanyRosterCitizen so returned OW13-A04 DRAFT case is cached'
+    'CompanyRosterPage must call createCompanyRosterCitizen so the returned OW13-A04 DRAFT case is available'
+  );
+  assert.ok(
+    src.includes('citizenQueryKeys.applicationDetail(queryScope, result.case.applicationId)') &&
+      src.includes('queryClient.setQueryData('),
+    'CompanyRosterPage must cache the returned OW13-A04 DRAFT case for immediate detail navigation'
   );
   assert.ok(
     src.includes('dict.company.noLinkedCasesYet') && src.includes('dict.company.resetCasesPage'),
@@ -241,9 +246,8 @@ test('V5.5 — ApplicationsListPage, ApplicationDetailPage, and EvidenceResponse
   );
   assert.ok(
     evidenceSrc.includes('appQuery.refetch();') &&
-      evidenceSrc.includes('refQuery.refetch();') &&
       evidenceSrc.includes('requestsQuery.refetch();'),
-    'EvidenceResponsePage ErrorState onRetry must refetch appQuery, refQuery, and requestsQuery'
+    'EvidenceResponsePage ErrorState onRetry must refetch its application and request queries'
   );
 });
 
@@ -269,15 +273,15 @@ test('V5.5 — Consolidated 5-dimension register integrity (no fabricated hosted
   assert.equal(localVer, 22);
   assert.equal(
     contractRec,
-    21,
-    '21/22 stories contract-reconciled; only US-IND-03 honestly PARTIAL (backend A62 Trade/Serbia City catalogs)'
+    20,
+    '20/22 stories contract-reconciled; US-IND-03 and US-COMP-02 remain honestly PARTIAL pending authoritative backend catalog and roster routes'
   );
   assert.equal(hostedVer, 0, 'Hosted verification must stay honest 0 until live verification');
   assert.equal(prodVer, 0, 'Production verification must stay honest 0 until live verification');
 
   const usComp02 = CANONICAL_CITIZEN_USER_STORIES.find((s) => s.storyId === 'US-COMP-02');
-  assert.equal(usComp02?.productionVerificationStatus.contractReconciled, true);
-  assert.equal(usComp02?.productionVerificationStatus.currentStage, 'CONTRACT_RECONCILED');
+  assert.equal(usComp02?.productionVerificationStatus.contractReconciled, 'PARTIAL');
+  assert.equal(usComp02?.productionVerificationStatus.currentStage, 'OUTSTANDING');
 
   const usInd03 = CANONICAL_CITIZEN_USER_STORIES.find((s) => s.storyId === 'US-IND-03');
   assert.equal(usInd03?.productionVerificationStatus.contractReconciled, 'PARTIAL');
@@ -315,3 +319,4 @@ test('V5.5 — Consolidated 5-dimension register integrity (no fabricated hosted
     'public/assets/aistudio must not exist'
   );
 });
+

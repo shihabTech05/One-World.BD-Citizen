@@ -81,10 +81,7 @@ test('V4.6 Batch C, D, F, I: UI-backend parity fixes (Claim required email & ARI
   assert.ok(sr.company.citizenAddedToast.length > 0);
 
   const rosterSrc = readWorkspaceFile('src/features/company/CompanyRosterPage.tsx');
-  assert.match(
-    rosterSrc,
-    /\{row\.passportMasked \|\| row\.passportNumber \|\| '—'\}\s*·\s*\{row\.claimCode\s*\?\?\s*'—'\}/
-  );
+  assert.match(rosterSrc, /maskPassportNumber\(row\.passportNumber, row\.passportMasked\)\s*\}\s*·\s*\{row\.claimCode\s*\?\?\s*'—'\}/);
   assert.match(rosterSrc, /setToastMessage\(dict\.company\.citizenAddedToast\)/);
   assert.match(rosterSrc, /citizenQueryKeys\.applications\(queryScope\)/);
 
@@ -492,3 +489,4 @@ test('V4.6/V5.4 Honest Contract Accounting: 36 operations (32 standalone + 4 com
   );
   assert.equal(CIT_D_DEFECT_REGISTER.length, 17);
 });
+

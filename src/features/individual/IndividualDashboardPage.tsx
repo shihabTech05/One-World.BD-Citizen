@@ -82,14 +82,14 @@ export function IndividualDashboardPage() {
     {
       id: 'payment',
       label: dict.common.payment,
-      render: (row) => <StatusChip status={row.paymentStatus} />,
+      render: (row) => {row.paymentStatus ? <StatusChip status={row.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>},
     },
     {
       id: 'updated',
       label: dict.common.updated,
       render: (row) => (
         <Typography variant="body2" color="text.secondary" className="tabular-nums" sx={{ whiteSpace: 'nowrap' }}>
-          {formatDateTime(row.updatedAt, language)}
+          {row.updatedAt ? formatDateTime(row.updatedAt, language) : '—'}
         </Typography>
       ),
     },
@@ -299,7 +299,7 @@ export function IndividualDashboardPage() {
                     {row.formData.fm05.fm05_serbia_employer_name || '—'}
                   </Typography>
                   <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <StatusChip status={row.paymentStatus} />
+                    {row.paymentStatus ? <StatusChip status={row.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>}
                     <Button
                       size="small"
                       variant={row.status === 'REOPENED_FOR_CORRECTION' ? 'contained' : 'outlined'}

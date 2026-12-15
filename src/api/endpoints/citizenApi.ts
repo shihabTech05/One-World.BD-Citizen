@@ -23,7 +23,6 @@ import {
   clearStableDraftRequestKey,
   getOrCreateStableDraftRequestKey,
   isCanonicalDraftSectionId,
-  normalizeCaseViewToApplicationInput,
   resolvePublishedNoticeVersion,
   serializeCanonicalFM08Fields,
 } from '../contracts/canonicalFieldMapper';
@@ -64,6 +63,8 @@ import {
   validateReleasedReportProjection,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
+  validateRequestResponseUploadStageDescriptor,
+  validateRequestResponseUploadAttachmentView,
   validateVerificationReportList,
   validateVoidResponse,
   validateWellbeingArticles,
@@ -120,6 +121,8 @@ import {
   type ReleasedReportProjection,
   type SimulatedPaymentOptions,
   type UploadStageDescriptor,
+  type RequestResponseUploadStageDescriptor,
+  type UploadAttachmentView,
   type VerificationReport,
 } from '../contracts/types';
 import { devSandboxServer } from '../devSandbox/sandboxServer';
@@ -1309,8 +1312,8 @@ export const citizenApi = {
    * { expectedVersion, authorityConfirmed: true, authorityNoticeVersion, requestKey }
    * with ZERO additional top-level personal fields, requires an explicit authoritative
    * company revision (never defaults to 1), validates { citizen: CitizenView, case: CaseView },
-   * and transfers collected applicant details via canonical A02 PATCH /cases/{caseId}/draft
-   * (FM02–FM05) when a newly created DRAFT case is returned.
+   * and transfers collected applicant details via editable canonical A02 sections
+   * (FM03–FM05; FM02 service selection is server-fixed) when a newly created DRAFT case is returned.
    */
   async createCompanyRosterCitizen(
     accessToken: string | null,
@@ -1379,7 +1382,7 @@ export const citizenApi = {
       responseValidator: (raw, opId) => validateCompanyCitizenCreateResponse(raw, opId),
     });
 
-    // Transfer collected applicant details via canonical A02 PATCH /cases/{caseId}/draft (FM02-FM05)
+    // Transfer collected applicant details via editable canonical A02 sections (FM03-FM05; FM02 is server-fixed)
     // whenever OW13-A04 returns a newly created DRAFT case and applicant fields were supplied.
     const hasApplicantFields = Boolean(
       payload.fullNameEn.trim() ||
@@ -1699,7 +1702,7 @@ export const citizenApi = {
       if (!isCanonicalDraftSectionId(section)) {
         throw new ApiClientError({
           code: 'VALIDATION_ERROR',
-          message: `Invalid draft formId "${section}". Only canonical sections FM02, FM03, FM04, and FM05 are permitted on A02.`,
+          message: `Invalid draft formId "${section}". Only client-editable canonical sections FM03, FM04, and FM05 are permitted on A02; FM02 is fixed by the server.`,
           operationId,
           statusCode: 400,
           fieldErrors: { formId: 'validation.required' },
@@ -1737,6 +1740,9 @@ export const citizenApi = {
           ? { contactRoute: options.contactRoute }
           : {}),
       });
+      if (Object.keys(draftBody.fields).length === 0 && !draftBody.contactRoute) {
+        continue;
+      }
       try {
         const updated = await executeRemoteHttpRequest<CitizenApplication>({
           contract: CITIZEN_API_OPERATIONS.APP_SAVE_DRAFT,
@@ -1747,14 +1753,7 @@ export const citizenApi = {
           body: draftBody,
           expectedRevision: commandRevision,
           idempotencyKey: requestKey,
-          responseValidator: (raw, opId) =>
-            validateCitizenApplication(
-              normalizeCaseViewToApplicationInput(raw, {
-                ownerAccountType: accountContext ?? 'INDIVIDUAL',
-                formData,
-              }),
-              opId
-            ),
+          responseValidator: validateCitizenApplication,
         });
         clearStableDraftRequestKey(applicationId, formId, commandRevision);
         currentRevision = updated.revision;
@@ -1768,7 +1767,12 @@ export const citizenApi = {
       }
     }
 
-    return latestApp!;
+    return latestApp ?? citizenApi.getApplicationDetail(
+      accessToken,
+      applicationId,
+      undefined,
+      { baseUrlOverride: options?.baseUrlOverride }
+    );
   },
 
   async cancelDraft(
@@ -2017,6 +2021,130 @@ export const citizenApi = {
     return attachedApp;
   },
 
+  async uploadEvidenceResponseDocument(
+    accessToken: string | null,
+    requestId: string,
+    expectedVersion: number,
+    file: File,
+    options?: { baseUrlOverride?: string }
+  ): Promise<UploadAttachmentView> {
+    const operationId = CITIZEN_API_OPERATIONS.DOC_UPLOAD.operationId;
+    if (!file || file.size < 1 || !file.name.trim() || !file.type.trim()) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Choose a non-empty file with a browser-provided file name and MIME type.',
+        operationId,
+        statusCode: 400,
+      });
+    }
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'A current request version is required to stage evidence.',
+        operationId,
+        statusCode: 400,
+      });
+    }
+    const sha256 = await computeFileSha256Hex(file);
+    const accountContext = getRegisteredSessionAccountContext(accessToken);
+    const stageKey = createIdempotencyKey('evidence-stage');
+    const stageContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+      method: 'POST',
+      path: '/uploads/stage',
+      authoritativePath: '/uploads/stage',
+      requiresIdempotency: true,
+      requiresRevisionCheck: true,
+    };
+    const stage = await executeRemoteHttpRequest<RequestResponseUploadStageDescriptor>({
+      contract: stageContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext,
+      body: {
+        parentType: 'REQUEST_RESPONSE',
+        parentId: requestId,
+        expectedVersion,
+        fieldId: 'F-0474',
+        filename: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        sha256,
+      },
+      expectedRevision: expectedVersion,
+      idempotencyKey: stageKey,
+      responseValidator: validateRequestResponseUploadStageDescriptor,
+    });
+    if (file.size > stage.maxBytes || stage.requiredHeaders.contentType !== file.type) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A04 stage content type or file size does not match the selected evidence file.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    if (!isApprovedBinaryTransferUrl(stage.uploadUrl)) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A04 upload target URL is not an approved HTTPS origin.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+
+    const uploadResponse = await fetch(stage.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': stage.requiredHeaders.contentType },
+      credentials: 'omit',
+      redirect: 'error',
+      body: file,
+    });
+    if (!uploadResponse.ok) {
+      let errorBody: unknown = {};
+      try {
+        const rawText = await uploadResponse.text();
+        errorBody = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        // A non-JSON storage error is reported through the standard HTTP envelope.
+      }
+      throw new ApiClientError(normalizeApiErrorEnvelope(errorBody, uploadResponse.status, operationId));
+    }
+
+    const attachContract: ApiOperationContract = {
+      ...CITIZEN_API_OPERATIONS.DOC_UPLOAD,
+      method: 'POST',
+      path: '/uploads/:stageId/attach',
+      authoritativePath: '/uploads/:stageId/attach',
+      requiresIdempotency: true,
+      requiresRevisionCheck: true,
+    };
+    const attached = await executeRemoteHttpRequest<UploadAttachmentView>({
+      contract: attachContract,
+      baseUrlOverride: options?.baseUrlOverride,
+      accessToken,
+      accountContext,
+      pathParams: { stageId: stage.stageId },
+      expectedRevision: expectedVersion,
+      idempotencyKey: createIdempotencyKey('evidence-attach'),
+      responseValidator: validateRequestResponseUploadAttachmentView,
+    });
+    if (
+      attached.fieldId !== 'F-0474' ||
+      attached.filename !== file.name ||
+      attached.mimeType !== file.type ||
+      attached.sizeBytes !== file.size ||
+      attached.sha256 !== sha256
+    ) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A05 FileView does not confirm the exact request-scoped evidence file.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    return attached;
+  },
+
   async removeDocument(
     accessToken: string | null,
     applicationId: string,
@@ -2219,7 +2347,6 @@ export const citizenApi = {
       baseUrlOverride?: string;
       consentVersion?: string;
       consentAccepted?: boolean;
-      correctionNote?: string;
     }
   ): Promise<CitizenApplication> {
     const operationId = CITIZEN_API_OPERATIONS.APP_SUBMIT.operationId;
@@ -2256,7 +2383,6 @@ export const citizenApi = {
       );
     }
     const accountContext = getRegisteredSessionAccountContext(accessToken);
-    const trimmedCorrectionNote = options?.correctionNote?.trim();
     return executeRemoteHttpRequest<CitizenApplication>({
       contract: CITIZEN_API_OPERATIONS.APP_SUBMIT,
       baseUrlOverride: options?.baseUrlOverride,
@@ -2266,18 +2392,10 @@ export const citizenApi = {
       body: {
         consentVersion,
         consentAccepted: true,
-        ...(trimmedCorrectionNote ? { correctionNote: trimmedCorrectionNote } : {}),
       },
       expectedRevision,
       idempotencyKey,
-      responseValidator: (raw, opId) =>
-        validateCitizenApplication(
-          normalizeCaseViewToApplicationInput(raw, {
-            ownerAccountType: accountContext ?? 'INDIVIDUAL',
-            formData,
-          }),
-          opId
-        ),
+      responseValidator: validateCitizenApplication,
     });
   },
 
@@ -2469,7 +2587,7 @@ export const citizenApi = {
         fieldErrors: { responseNote: 'validation.requiredMin3' },
       });
     }
-    const requestVersion = options?.expectedVersion ?? expectedRevision;
+    const requestVersion = expectedRevision;
     if (!Number.isSafeInteger(requestVersion) || requestVersion < 1) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
@@ -2504,11 +2622,20 @@ export const citizenApi = {
       };
     }
 
-    const fields = serializeCanonicalFM08Fields({
-      responseNote,
-      replacementSlotDocuments: options?.replacementSlotDocuments,
-      extraFields: options?.fields,
-    });
+    let fields: Record<string, unknown>;
+    try {
+      fields = serializeCanonicalFM08Fields({
+        responseNote,
+        responseDocumentId: options?.responseDocumentId,
+      });
+    } catch {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Evidence response does not match the canonical FM08 field contract.',
+        operationId,
+        statusCode: 400,
+      });
+    }
 
     const parsed = await executeRemoteHttpRequest<
       | { kind: 'REQUEST_VIEW'; view: EvidenceRequestResponseView }
@@ -2531,15 +2658,27 @@ export const citizenApi = {
           'requestId' in raw &&
           !('formData' in raw)
         ) {
-          return {
-            kind: 'REQUEST_VIEW' as const,
-            view: validateEvidenceRequestResponseView(raw, opId, requestId),
-          };
+          const view = validateEvidenceRequestResponseView(raw, opId, requestId);
+          if (view.applicationId !== applicationId || view.status === 'OPEN') {
+            throw new ApiClientError({
+              code: 'UNEXPECTED_RESPONSE',
+              message: 'A27 response does not confirm the requested case and submitted evidence.',
+              operationId: opId,
+              statusCode: 502,
+            });
+          }
+          return { kind: 'REQUEST_VIEW' as const, view };
         }
-        return {
-          kind: 'FULL_APP' as const,
-          app: validateCitizenApplication(raw, opId),
-        };
+        const app = validateCitizenApplication(raw, opId);
+        if (app.applicationId !== applicationId) {
+          throw new ApiClientError({
+            code: 'UNEXPECTED_RESPONSE',
+            message: 'A27 response belongs to another case.',
+            operationId: opId,
+            statusCode: 502,
+          });
+        }
+        return { kind: 'FULL_APP' as const, app };
       },
     });
 
@@ -2563,10 +2702,15 @@ export const citizenApi = {
       undefined,
       { baseUrlOverride: options?.baseUrlOverride }
     );
-    return {
-      ...parsed.view,
-      updatedCase: refreshedCase,
-    };
+    if (refreshedCase.applicationId !== applicationId) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'A17 refresh returned another case.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+    return { ...parsed.view, updatedCase: refreshedCase };
   },
 
   async respondToEvidenceRequest(
@@ -2614,6 +2758,28 @@ export const citizenApi = {
       );
     const consentVersion = (options?.consentVersion ?? CONSENT_NOTICE_VERSION).trim();
 
+    const submittedCorrectionNote = correctionNote?.trim() ?? '';
+    const existingComments = (formData.fm05.fm05_application_comments ?? '').trim();
+    const mergedComments = [existingComments, submittedCorrectionNote]
+      .filter((value, index, all) => value && all.indexOf(value) === index)
+      .join('\n');
+    if (mergedComments.length > 2000) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Correction comments exceed the canonical 2,000-character limit.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { fm05_application_comments: 'validation.maxLength' },
+      });
+    }
+    const correctionFormData: ApplicationFormData = {
+      ...formData,
+      fm05: {
+        ...formData.fm05,
+        fm05_application_comments: mergedComments || formData.fm05.fm05_application_comments,
+      },
+    };
+
     if (consentAccepted !== true || !consentVersion) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
@@ -2639,8 +2805,8 @@ export const citizenApi = {
       );
     }
     // Citizen reopened-correction resubmission executes strictly through canonical Citizen endpoints:
-    // A02 PATCH /cases/:applicationId/draft (FM02-FM05 only, never FM07) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
-    // Never invokes Admin-only A56/A57 routes and preserves correctionNote rather than silently dropping it.
+    // A02 PATCH /cases/:applicationId/draft (FM03-FM05 only; FM02 is server-fixed, never FM07) -> A07 GET /cases/:applicationId/preview -> A08 POST /cases/:applicationId/finalize
+    // Never invokes Admin-only A56/A57 routes. The correction note is saved through canonical FM05 field F-0267.
     const editableSections =
       options?.formIds && options.formIds.length > 0
         ? options.formIds
@@ -2649,11 +2815,13 @@ export const citizenApi = {
     await citizenApi.saveDraft(
       accessToken,
       applicationId,
-      formData,
+      correctionFormData,
       expectedRevision,
       {
         baseUrlOverride: options?.baseUrlOverride,
-        formIds: editableSections,
+        formIds: submittedCorrectionNote && !editableSections.includes('FM05')
+          ? [...editableSections, 'FM05']
+          : editableSections,
       }
     );
     const previewApp = await citizenApi.getApplicationPreview(
@@ -2665,14 +2833,13 @@ export const citizenApi = {
     return citizenApi.submitApplication(
       accessToken,
       applicationId,
-      formData,
+      correctionFormData,
       previewApp.revision,
       idempotencyKey,
       {
         baseUrlOverride: options?.baseUrlOverride,
         consentVersion,
         consentAccepted: true,
-        ...(correctionNote?.trim() ? { correctionNote: correctionNote.trim() } : {}),
       }
     );
   },
@@ -3026,3 +3193,4 @@ export const citizenApi = {
     return { ...hosted.user, preferredLanguage: language === 'BN' ? 'bn' : 'en' };
   },
 };
+

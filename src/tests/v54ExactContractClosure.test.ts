@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiClientError } from '../api/client/httpClient';
 import {
+  buildCanonicalA02DraftBody,
   clearAllStableDraftRequestKeys,
+  normalizeCaseViewToApplicationInput,
   resolvePublishedNoticeVersion,
+  serializeCanonicalFM08Fields,
 } from '../api/contracts/canonicalFieldMapper';
 import {
   validateAuthClaimRecoveryResponse,
@@ -11,6 +14,7 @@ import {
   validateCompanyCitizenDetailResponse,
   validateCompanyCitizenPage,
   validateEvidenceRequestResponseView,
+  validateCitizenApplication,
 } from '../api/contracts/runtimeValidators';
 import {
   citizenApi,
@@ -18,6 +22,7 @@ import {
   registerSessionAccountContext,
 } from '../api/endpoints/citizenApi';
 import { devSandboxServer } from '../api/devSandbox/sandboxServer';
+import { createEmptyApplicationForm } from '../utilities/validation';
 import type { CitizenApplication, CompanyRosterCitizenCreatePayload } from '../api/contracts/types';
 
 const PROD_BASE_URL = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
@@ -40,6 +45,22 @@ function makeEnvelope(data: unknown, status = 200): Response {
       headers: { 'Content-Type': 'application/json' },
     }
   );
+}
+
+function makeCaseView(caseId: string, reference: string, revision: number) {
+  const versionSuffix = String(revision).padStart(12, '0');
+  return {
+    caseId,
+    reference,
+    applicationVersionId: `00000000-0000-4000-8000-${versionSuffix}`,
+    revision,
+    entryChannel: 'CITIZEN',
+    status: 'DRAFT',
+    fields: {},
+    documents: [],
+    allowedActions: ['A02'],
+    current: true,
+  };
 }
 
 function makeSampleApp(overrides?: Partial<CitizenApplication>): CitizenApplication {
@@ -161,9 +182,10 @@ test('V5.4 Batch C (A18): exact { clientRef, requestKey } wire body and zero fab
   }
 });
 
-test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-only, upazila stripping, revision chaining, stable retry requestKey, and CaseView adaptation', async () => {
+test('V5.4 Batch D (A02): canonical FM03-FM05 mutations only (FM02 server-fixed), no FM07, contactRoute FM03-only, upazila stripping, revision chaining, stable retry requestKey, and CaseView adaptation', async () => {
   clearAllStableDraftRequestKeys();
   const sampleApp = makeSampleApp({ revision: 2 });
+  sampleApp.formData.fm05.fm05_application_comments = 'Synthetic canonical draft comment';
   sampleApp.formData.fm04.fm04_present_upazila = 'Dhanmondi';
   sampleApp.formData.fm04.fm04_permanent_upazila = 'Sadar';
   sampleApp.formData.fm04.fm04_same_as_present = true;
@@ -186,15 +208,8 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       body,
     });
     rev += 1;
-    // Canonical backend CaseView projection (uses caseId + version instead of full CitizenApplication)
-    return makeEnvelope({
-      caseId: sampleApp.applicationId,
-      caseCode: sampleApp.applicationCode,
-      status: 'DRAFT',
-      version: rev,
-      createdAt: sampleApp.createdAt,
-      updatedAt: '2026-12-14T10:15:00.000Z',
-    });
+    // Match the installed SQL CaseView response instead of a legacy caseCode/version fixture.
+    return makeEnvelope(makeCaseView(sampleApp.applicationId, sampleApp.applicationCode, rev));
   }) as typeof fetch;
 
   try {
@@ -205,30 +220,30 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       2,
       { baseUrlOverride: PROD_BASE_URL, contactRoute: 'EMAIL' }
     );
-    assert.equal(saved.revision, 6);
+    assert.equal(saved.revision, 5);
     assert.deepEqual(
       calls.map((c) => c.body.formId),
-      ['FM02', 'FM03', 'FM04', 'FM05'],
-      'Default A02 saveDraft must strictly dispatch FM02..FM05 and never FM07'
+      ['FM03', 'FM04', 'FM05'],
+      'Default A02 saveDraft must dispatch only client-editable canonical sections and never FM02 or FM07'
     );
     assert.deepEqual(
       calls.map((c) => c.body.expectedVersion),
-      [2, 3, 4, 5],
+      [2, 3, 4],
       'Each canonical section PATCH must chain the returned revision'
     );
 
     // contactRoute allowed strictly on FM03
-    assert.equal(calls[0].body.contactRoute, undefined);
-    assert.equal(calls[1].body.contactRoute, 'EMAIL');
+    assert.equal(calls[0].body.contactRoute, 'EMAIL');
+    assert.equal(calls[1].body.contactRoute, undefined);
     assert.equal(calls[2].body.contactRoute, undefined);
-    assert.equal(calls[3].body.contactRoute, undefined);
 
-    // Excluded UI-only FM04 keys must be stripped
-    const fm04Fields = calls[2].body.fields as Record<string, unknown>;
-    assert.equal('fm04_present_upazila' in fm04Fields, false);
-    assert.equal('fm04_permanent_upazila' in fm04Fields, false);
-    assert.equal('fm04_same_as_present' in fm04Fields, false);
-    assert.equal(fm04Fields.fm04_permanent_division, sampleApp.formData.fm04.fm04_present_division);
+    // Excluded workspace aliases must not leak; address values use exact canonical FieldMap IDs.
+    const fm03Fields = calls[0].body.fields as Record<string, unknown>;
+    assert.equal('fm04_present_upazila' in fm03Fields, false);
+    assert.equal('fm04_permanent_upazila' in fm03Fields, false);
+    assert.equal('fm04_same_as_present' in fm03Fields, false);
+    assert.equal(fm03Fields['F-0330'], sampleApp.formData.fm04.fm04_present_division);
+    assert.equal('fm04_permanent_division' in fm03Fields, false);
 
     // Negative: FM07 MUST be rejected before network dispatch
     await assert.rejects(
@@ -251,12 +266,12 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
           sampleApp.applicationId,
           sampleApp.formData,
           6,
-          { baseUrlOverride: PROD_BASE_URL, formId: 'FM02', contactRoute: 'SMS' }
+          { baseUrlOverride: PROD_BASE_URL, formId: 'FM02', contactRoute: 'SMS' as never }
         ),
       (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
     );
 
-    // Stable UUID requestKey persisted across lost-response network retry
+    // FM02 rejects without dispatch; editable FM03 retries reuse the same UUID requestKey.
     const retryKeys: string[] = [];
     let attempt = 0;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -266,14 +281,7 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
       if (attempt === 1) {
         throw new TypeError('Simulated lost response network drop');
       }
-      return makeEnvelope({
-        caseId: sampleApp.applicationId,
-        caseCode: sampleApp.applicationCode,
-        status: 'DRAFT',
-        version: 7,
-        createdAt: sampleApp.createdAt,
-        updatedAt: '2026-12-14T10:20:00.000Z',
-      });
+      return makeEnvelope(makeCaseView(sampleApp.applicationId, sampleApp.applicationCode, 7));
     }) as typeof fetch;
 
     await assert.rejects(() =>
@@ -282,12 +290,19 @@ test('V5.4 Batch D (A02): canonical FM02-FM05 only (no FM07), contactRoute FM03-
         formId: 'FM02',
       })
     );
+    assert.equal(retryKeys.length, 0, 'FM02 must be rejected before network dispatch');
+    await assert.rejects(() =>
+      citizenApi.saveDraft('tok-v54-a02', sampleApp.applicationId, sampleApp.formData, 6, {
+        baseUrlOverride: PROD_BASE_URL,
+        formId: 'FM03',
+      })
+    );
     const recovered = await citizenApi.saveDraft(
       'tok-v54-a02',
       sampleApp.applicationId,
       sampleApp.formData,
       6,
-      { baseUrlOverride: PROD_BASE_URL, formId: 'FM02' }
+      { baseUrlOverride: PROD_BASE_URL, formId: 'FM03' }
     );
     assert.equal(recovered.revision, 7);
     assert.equal(retryKeys.length, 2);
@@ -383,7 +398,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
       UUID_KEY_1,
       {
         baseUrlOverride: PROD_BASE_URL,
-        replacementSlotDocuments: ['doc-passport-v2'],
+        responseDocumentId: '33333333-3333-4333-8333-333333333333',
       }
     );
 
@@ -398,8 +413,8 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
     assert.equal(calls[0].body?.expectedVersion, 1);
     assert.equal(calls[0].body?.requestKey, UUID_KEY_1);
     assert.deepEqual(calls[0].body?.fields, {
-      applicantResponseNote: 'Uploaded clear passport bio page.',
-      replacementSlotDocuments: ['doc-passport-v2'],
+      'F-0473': 'Uploaded clear passport bio page.',
+      'F-0474': '33333333-3333-4333-8333-333333333333',
     });
     assert.equal(calls[1].method, 'GET');
     assert.ok(calls[1].url.endsWith(`/cases/${sampleApp.applicationId}`));
@@ -420,7 +435,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
   }
 });
 
-test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citizens + FM02-FM05 draft transfer, Page<CitizenRow>, { citizen, cases: Page<CaseRow> }, and fail-closed PATCH', async () => {
+test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citizens + editable canonical draft transfer, Page<CitizenRow>, { citizen, cases: Page<CaseRow> }, and fail-closed PATCH', async () => {
   const origFetch = globalThis.fetch;
   const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null; headers: Headers }> = [];
   let caseRev = 1;
@@ -449,28 +464,18 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
           createdAt: '2026-12-14T11:00:00.000Z',
         },
         case: {
-          caseId: 'case-ow13-01',
-          caseCode: 'OWBD-2026-OW1301',
+          ...makeCaseView('case-ow13-01', 'OWBD-2026-OW1301', 1),
           companyId: 'comp-dhaka-01',
           citizenId: 'cit-ow13-01',
-          status: 'DRAFT',
-          version: 1,
-          createdAt: '2026-12-14T11:00:00.000Z',
-          updatedAt: '2026-12-14T11:00:00.000Z',
         },
       });
     }
     if (method === 'PATCH' && url.endsWith('/cases/case-ow13-01/draft')) {
       caseRev += 1;
       return makeEnvelope({
-        caseId: 'case-ow13-01',
-        caseCode: 'OWBD-2026-OW1301',
+        ...makeCaseView('case-ow13-01', 'OWBD-2026-OW1301', caseRev),
         companyId: 'comp-dhaka-01',
         citizenId: 'cit-ow13-01',
-        status: 'DRAFT',
-        version: caseRev,
-        createdAt: '2026-12-14T11:00:00.000Z',
-        updatedAt: '2026-12-14T11:01:00.000Z',
       });
     }
     if (method === 'GET' && url.includes('/company/citizens/cit-ow13-01')) {
@@ -546,7 +551,7 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     );
     assert.equal(calls.length, 0);
 
-    // H01 Positive: strict 4-field POST /company/citizens + canonical FM02-FM05 draft transfer
+    // H01 Positive: strict 4-field POST /company/citizens + editable canonical FM03 draft transfer
     const created = await citizenApi.createCompanyRosterCitizen(
       'tok-v54-comp',
       rosterPayload,
@@ -555,7 +560,7 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     );
     assert.equal(created.citizen.citizenId, 'cit-ow13-01');
     assert.equal(created.case?.applicationId, 'case-ow13-01');
-    assert.equal(created.case?.revision, 5);
+    assert.equal(created.case?.revision, 2);
 
     // Verify POST /company/citizens body contains STRICTLY the 4 exact OW13-A04 keys (ZERO personal fields!)
     assert.equal(calls[0].method, 'POST');
@@ -572,11 +577,11 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     assert.equal(calls[0].body?.authorityNoticeVersion, 'v3');
     assert.equal(calls[0].body?.requestKey, UUID_KEY_1);
 
-    // Verify canonical FM02-FM05 draft transfer occurred on the new DRAFT case
-    const transferCalls = calls.slice(1, 5);
+    // Identity, passport and contact aliases must be transferred only through canonical FM03.
+    const transferCalls = calls.filter((call) => call.method === 'PATCH' && call.url.endsWith('/draft'));
     assert.deepEqual(
       transferCalls.map((c) => c.body?.formId),
-      ['FM02', 'FM03', 'FM04', 'FM05']
+      ['FM03']
     );
 
     // H02: OW13-A05 paginated list with locale, search, status, sort, limit, cursor & masked row
@@ -592,7 +597,7 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     assert.equal(page.total, 3);
     assert.equal(page.nextCursor, 'cursor-cit-p2');
     assert.equal(page.items[0].passportMasked, 'A****5678');
-    const listUrl = calls[5].url;
+    const listUrl = calls.find((call) => call.method === 'GET' && call.url.includes('/company/citizens?'))!.url;
     assert.ok(listUrl.includes('locale=BN'));
     assert.ok(listUrl.includes('search=OWBD'));
     assert.ok(listUrl.includes('status=PRE_ENROLLMENT'));
@@ -616,8 +621,9 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     assert.equal(detail.cases.items.length, 1);
     assert.equal(detail.cases.total, 2);
     assert.equal(detail.cases.nextCursor, 'cursor-case-p2');
-    assert.ok(calls[6].url.includes('casesCursor=cursor-case-p1'));
-    assert.ok(calls[6].url.includes('casesLimit=5'));
+    const detailUrl = calls.find((call) => call.method === 'GET' && call.url.includes('/company/citizens/cit-ow13-01'))!.url;
+    assert.ok(detailUrl.includes('casesCursor=cursor-case-p1'));
+    assert.ok(detailUrl.includes('casesLimit=5'));
 
     // H04: remote roster PATCH stays fail-closed (503 UNAVAILABLE) with 0 extra network calls
     const countBeforePatch = calls.length;
@@ -669,3 +675,254 @@ test('V5.4 Batch H (OW13-A04, A05, A06, H04): strict 4-field POST /company/citiz
     clearSessionAccountContext('tok-v54-comp');
   }
 });
+
+test('FM08 A27 emits only F-0473 and one request-scoped F-0474 file ID, then reads the case back', async () => {
+  const fileId = '33333333-3333-4333-8333-333333333333';
+  assert.deepEqual(serializeCanonicalFM08Fields({ responseNote: 'Information response' }), {
+    'F-0473': 'Information response',
+  });
+  assert.deepEqual(serializeCanonicalFM08Fields({
+    responseNote: 'Information response', responseDocumentId: fileId,
+  }), {
+    'F-0473': 'Information response',
+    'F-0474': fileId,
+  });
+  assert.throws(() => serializeCanonicalFM08Fields({
+    responseNote: 'Information response', responseDocumentId: 'not-a-uuid',
+  }));
+  assert.throws(() => serializeCanonicalFM08Fields({ responseNote: 'x'.repeat(2001) }));
+
+  const sampleApp = makeSampleApp();
+  const originalFetch = globalThis.fetch;
+  let submitBody: Record<string, unknown> | undefined;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/me/requests/request-fm08/response')) {
+      submitBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return makeEnvelope({
+        requestId: 'request-fm08',
+        caseId: sampleApp.applicationId,
+        status: 'SUBMITTED',
+        version: 2,
+      });
+    }
+    if (url.pathname.endsWith(`/cases/${sampleApp.applicationId}`) && init?.method === 'GET') {
+      return makeEnvelope({
+        caseId: sampleApp.applicationId,
+        reference: sampleApp.applicationCode,
+        applicationVersionId: '44444444-4444-4444-8444-444444444444',
+        revision: 4,
+        status: 'EVIDENCE_REQUESTED',
+        fields: {},
+        documents: [],
+        allowedActions: ['A27'],
+      });
+    }
+    return makeEnvelope({}, 404);
+  }) as typeof fetch;
+  try {
+    const updated = await citizenApi.submitEvidenceRequestResponse(
+      'tok-valid-fm08',
+      sampleApp.applicationId,
+      'request-fm08',
+      'Information response',
+      3,
+      UUID_KEY_1,
+      { baseUrlOverride: PROD_BASE_URL, responseDocumentId: fileId }
+    );
+    assert.equal(updated.updatedCase?.applicationId, sampleApp.applicationId);
+    assert.equal(calls, 2);
+    assert.deepEqual(submitBody, {
+      fields: { 'F-0473': 'Information response', 'F-0474': fileId },
+      expectedVersion: 3,
+      requestKey: UUID_KEY_1,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A04/A05 evidence upload is bound to REQUEST_RESPONSE and returns the authoritative parent version', async () => {
+  const stageUrl = 'https://kxnwyeqyutuedowmrjll.supabase.co/storage/v1/object/upload/private/evidence/stage-01';
+  const originalFetch = globalThis.fetch;
+  const captured: Array<{ url: string; method: string; body?: Record<string, unknown>; headers?: Headers }> = [];
+  const file = new File(['hello'], 'evidence.pdf', { type: 'application/pdf' });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const headers = new Headers(init?.headers);
+    const rawBody = init?.body;
+    const body = typeof rawBody === 'string' ? JSON.parse(rawBody) as Record<string, unknown> : undefined;
+    captured.push({ url, method, body, headers });
+    if (url.endsWith('/uploads/stage')) {
+      return makeEnvelope({
+        stageId: 'stage-01',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        uploadUrl: stageUrl,
+        maxBytes: 100,
+        requiredHeaders: { contentType: 'application/pdf' },
+      });
+    }
+    if (url === stageUrl) return new Response(null, { status: 200 });
+    if (url.endsWith('/uploads/stage-01/attach')) {
+      return makeEnvelope({
+        fileId: '66666666-6666-4666-8666-666666666666',
+        linkId: '77777777-7777-4777-8777-777777777777',
+        fieldId: 'F-0474',
+        filename: 'evidence.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 5,
+        sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+        status: 'ATTACHED',
+        version: 1,
+        allowedActions: ['UNLINK'],
+        parentVersion: 4,
+      });
+    }
+    return makeEnvelope({}, 404);
+  }) as typeof fetch;
+  try {
+    const attachment = await citizenApi.uploadEvidenceResponseDocument(
+      'tok-request-response-upload',
+      'request-01',
+      3,
+      file,
+      { baseUrlOverride: PROD_BASE_URL }
+    );
+    assert.equal(attachment.fieldId, 'F-0474');
+    assert.equal(attachment.parentVersion, 4);
+    assert.equal(captured.length, 3);
+    assert.deepEqual(captured[0].body, {
+      parentType: 'REQUEST_RESPONSE',
+      parentId: 'request-01',
+      expectedVersion: 3,
+      fieldId: 'F-0474',
+      filename: 'evidence.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 5,
+      sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+      requestKey: captured[0].body?.requestKey,
+    });
+    assert.match(String(captured[0].body?.requestKey), /^[0-9a-f-]{36}$/i);
+    assert.deepEqual(captured[2].body, {
+      expectedVersion: 3,
+      requestKey: captured[2].body?.requestKey,
+    });
+    assert.match(String(captured[2].body?.requestKey), /^[0-9a-f-]{36}$/i);
+    assert.equal(captured[1].headers?.get('content-type'), 'application/pdf');
+    assert.equal(captured[1].headers?.has('authorization'), false);
+    assert.equal(captured[1].headers?.has('apikey'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A02 canonical field groups and CaseView normalization keep server-only facts absent', () => {
+  const formData = createEmptyApplicationForm();
+  formData.fm02.fm03_given_names = 'Kamrul Hasan';
+  formData.fm02.fm03_surname = 'Rahman';
+  formData.fm02.fm03_current_nationalities = ['BGD', 'SRB'];
+  formData.fm03.fm03_passport_type = 'DIPLOMATIC';
+  formData.fm04.fm03_contact_route = 'EMAIL';
+  formData.fm05.fm05_serbia_employer_name = 'Belgrade Works';
+  formData.fm05.fm04_salary_currency = 'RSD';
+  formData.fm05.fm05_expected_monthly_salary_eur = '125000.50';
+  formData.fm05.fm05_application_comments = 'Synthetic test comment';
+
+  assert.throws(() => buildCanonicalA02DraftBody({ formId: 'FM02', formData }));
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM03', formData, contactRoute: 'EMAIL' }), {
+    formId: 'FM03',
+    fields: {
+      'F-0005': 'Kamrul Hasan',
+      'F-0003': 'Rahman',
+      'F-0010': ['BGD', 'SRB'],
+      'F-0016': 'DIPLOMATIC',
+    },
+    contactRoute: 'EMAIL',
+  });
+  const fm04 = buildCanonicalA02DraftBody({ formId: 'FM04', formData });
+  assert.equal(fm04.fields['F-0091'], 'Belgrade Works');
+  assert.equal(fm04.fields['F-0111'], '125000.50');
+  assert.equal(fm04.fields['F-0799'], 'RSD');
+  assert.equal(fm04.fields['R7X01'], undefined);
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM05', formData }).fields, {
+    'F-0267': 'Synthetic test comment',
+  });
+
+  // CaseView values are a baseline only: edited values win, and clearing an
+  // existing value serializes SQL null rather than an invalid empty string.
+  const edited = createEmptyApplicationForm();
+  edited.fm02.fm03_given_names = 'Edited name';
+  edited.fm02.fm03_current_nationalities = [];
+  edited.fm03.fm03_passport_type = '';
+  edited.fm04.fm04_mobile_number = '';
+  edited.fm05.fm05_serbia_employer_name = '';
+  edited.fm05.fm05_expected_monthly_salary_eur = '';
+  edited.fm05.fm04_salary_currency = '';
+  edited.fm05.fm05_application_comments = '';
+  edited.canonicalDraftFields = {
+    FM03: {
+      'F-0005': 'Original name',
+      'F-0010': ['BD', 'RS'],
+      'F-0016': 'ORDINARY',
+      'F-0068': '+8801712345678',
+    },
+    FM04: {
+      'F-0091': 'Original employer',
+      'F-0111': '125000',
+      'F-0799': 'RSD',
+    },
+    FM05: { 'F-0267': 'Original comment' },
+  };
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM03', formData: edited }).fields, {
+    'F-0005': 'Edited name',
+    'F-0010': [],
+    'F-0016': null,
+    'F-0068': null,
+  });
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM04', formData: edited }).fields, {
+    'F-0091': null,
+    'F-0111': null,
+    'F-0799': null,
+  });
+  assert.deepEqual(buildCanonicalA02DraftBody({ formId: 'FM05', formData: edited }).fields, {
+    'F-0267': null,
+  });
+  assert.throws(() => {
+    edited.fm05.fm05_expected_monthly_salary_eur = '0';
+    edited.fm05.fm04_salary_currency = 'RSD';
+    buildCanonicalA02DraftBody({ formId: 'FM04', formData: edited });
+  });
+  assert.throws(() => {
+    edited.fm05.fm05_expected_monthly_salary_eur = '1.234';
+    buildCanonicalA02DraftBody({ formId: 'FM04', formData: edited });
+  });
+
+  const raw = {
+    caseId: 'case-canonical-01',
+    reference: 'OWBD-CAN-0001',
+    applicationVersionId: '55555555-5555-4555-8555-555555555555',
+    revision: 2,
+    status: 'DRAFT',
+    fields: {},
+    documents: [],
+    allowedActions: ['A02'],
+  };
+  const normalized = normalizeCaseViewToApplicationInput(raw) as Record<string, unknown>;
+  assert.equal('ownerAccountType' in normalized, false);
+  assert.equal('ownerUserId' in normalized, false);
+  assert.equal('paymentStatus' in normalized, false);
+  assert.equal('isLocked' in normalized, false);
+  assert.equal('createdAt' in normalized, false);
+  assert.equal('updatedAt' in normalized, false);
+  const validated = validateCitizenApplication(raw, 'A17');
+  assert.equal(validated.applicationId, 'case-canonical-01');
+  assert.equal(validated.projectionPartial, true);
+  assert.equal(validated.ownerAccountType, undefined);
+  assert.equal(validated.paymentStatus, undefined);
+  assert.equal(validated.isLocked, undefined);
+  assert.equal(validated.createdAt, undefined);
+});
+

@@ -176,7 +176,7 @@ export function DocumentPreviewDialog({
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
               {formatFileSize(document.fileSizeBytes, language)} · {dict.wizard.fm06.versionLabel}{' '}
-              {toLocaleDigits(document.version, language)} · {formatDateTime(document.uploadedAt, language, true)}
+              {toLocaleDigits(document.version, language)} · {document.uploadedAt ? formatDateTime(document.uploadedAt, language, true) : '—'}
             </Typography>
             {authorizedPreview?.grantExpiresAt && (
               <Typography variant="caption" color="primary.main" sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}>

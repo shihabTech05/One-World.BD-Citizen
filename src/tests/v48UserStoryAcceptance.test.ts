@@ -576,11 +576,15 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
       { baseUrlOverride: PROD_API_URL }
     );
     assert.equal(corrRemote.status, 'BD_OFFICE_INTAKE');
-    // 1 A27 POST + 4 canonical A02 PATCHes (FM02-FM05, never FM07) + 1 A07 GET + 1 A08 POST = 7
-    assert.equal(remoteDispatches.length, 7);
+    // 1 A27 POST + 3 editable canonical A02 PATCHes (FM03-FM05; FM02 is server-fixed) + A07 + A08 = 6
+    assert.equal(remoteDispatches.length, 6);
     assert.deepEqual(
       remoteDispatches.slice(1).map((c) => c.method),
-      ['PATCH', 'PATCH', 'PATCH', 'PATCH', 'GET', 'POST']
+      ['PATCH', 'PATCH', 'PATCH', 'GET', 'POST']
+    );
+    assert.deepEqual(
+      remoteDispatches.slice(1, 4).map((c) => c.body?.formId),
+      ['FM03', 'FM04', 'FM05']
     );
     assert.equal(remoteDispatches.some((c) => c.url.includes('/admin/corrections/')), false);
   } finally {
@@ -761,3 +765,4 @@ test('V4.8 US-SEC-01 & US-SEC-02 (Origin Allowlist, Secret Rejection, Error Sani
   );
   assert.match(cliOut, /"certifiedReleasePermitted":\s*false/);
 });
+

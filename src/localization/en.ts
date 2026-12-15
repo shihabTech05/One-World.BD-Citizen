@@ -415,6 +415,13 @@ export const en = {
       birthReg: 'Birth Registration Number (Optional)',
       identitySection: 'Identity & Family Details',
       civilSection: 'Civil Registration & National ID',
+      givenNames: "Given Names (as on Passport)",
+      surname: "Surname (as on Passport)",
+      birthSurname: "Surname at Birth (if different)",
+      birthPlace: "Place of Birth",
+      birthCountry: "Country of Birth",
+      birthNationality: "Nationality at Birth",
+      currentNationalities: "Current Nationalities (up to 5)",
     },
     fm03: {
       heading: 'FM03 — Passport & Travel History',
@@ -428,6 +435,10 @@ export const en = {
       placeOfIssue: 'Place of Issue',
       priorTravel: 'Prior travel to Serbia or Schengen Area?',
       priorTravelDetails: 'Prior Travel Details (Dates & Purpose)',
+      typeDiplomatic: "Diplomatic",
+      typeService: "Service",
+      typeOther: "Other",
+      issuingCountry: "Issuing Country",
     },
     fm04: {
       heading: 'FM04 — Contact & Bangladesh Address',
@@ -445,6 +456,10 @@ export const en = {
       addressLine: 'House / Road / Village',
       postalCode: 'Postal Code (4 digits)',
       contactSection: 'Primary Contact & Emergency',
+      contactRoute: "Preferred Contact Route",
+      contactByPhone: "Phone",
+      contactByEmail: "Email",
+      addressCountry: "Country of Address",
     },
     fm05: {
       heading: 'FM05 — Education, Trade & Serbia Employer',
@@ -465,6 +480,15 @@ export const en = {
       salaryEur: 'Expected Monthly Salary (EUR)',
       backgroundSection: 'Education & Trade Background',
       employerSection: 'Serbia Employer & Offer Details',
+      employerRegistrationNo: "Employer Registration Number",
+      employerTaxId: "Employer Tax ID",
+      employerAddress: "Employer Registered Address",
+      employerContactName: "Employer Contact Name",
+      employerContactPhone: "Employer Contact Phone",
+      employerContactEmail: "Employer Contact Email",
+      salaryAmount: "Expected Monthly Salary",
+      salaryCurrency: "Salary Currency",
+      comments: "Application Comments",
     },
     fm06: {
       heading: 'FM06 — Supporting Document Uploads',
@@ -567,6 +591,8 @@ export const en = {
     dueBy: 'Response Due By',
     officePrompt: 'Office Request Details',
     requiredSlotsHeading: 'Required Replacement Document Slots',
+    attachRequestDocument: 'Attach one evidence file directly to this request.',
+    responseFileRequired: 'Upload the requested evidence file before submitting your response.',
     responseNoteLabel: 'Applicant Explanation / Clarification Note',
     responseNotePlaceholder:
       'Explain the replacement document uploaded or clarify any discrepancy noted by the office...',
@@ -650,12 +676,14 @@ export const en = {
     issueDateFuture: 'Passport issue date cannot be in the future.',
     passportSixMonths: 'Passport must have at least 6 months of validity remaining.',
     priorTravelDetailsRequired: 'Provide details of prior travel to Serbia or Schengen countries.',
-    phoneFormat: 'Enter a valid Bangladesh mobile number (e.g., +8801712345678 or 01712345678).',
+    phoneFormat: 'Enter a valid phone number in international format, such as +8801712345678.',
     emailFormat: 'Enter a valid email address.',
     emailExists: 'An account with this email already exists.',
     postalCodeFormat: 'Enter a valid 4-digit Bangladesh postal code.',
     experienceRange: 'Enter experience years between 0 and 45.',
-    salaryMinimum: 'Enter expected monthly salary in EUR (minimum 400).',
+    salaryMinimum: 'Salary must be greater than zero.',
+    salaryFormat: 'Enter a positive decimal amount with up to two decimal places.',
+    maxLength: 'This field exceeds the maximum permitted length.',
     documentRequired: 'Upload a valid file for this required document slot.',
     declarationRequired: 'You must accept this declaration before submitting.',
     invalidFileType: 'Unsupported file format. Upload PDF, JPG, or PNG.',
@@ -684,3 +712,4 @@ type DeepString<T> = {
 };
 
 export type TranslationDictionary = DeepString<typeof en>;
+

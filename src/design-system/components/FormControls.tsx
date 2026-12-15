@@ -532,6 +532,7 @@ export interface CitizenNumericFieldProps
   maxLength?: number;
   min?: number;
   max?: number;
+  step?: number;
   labelPlacement?: 'floating' | 'top';
   startIcon?: React.ReactNode;
 }
@@ -547,6 +548,7 @@ export function CitizenNumericField({
   maxLength,
   min,
   max,
+  step,
   labelPlacement = 'floating',
   startIcon,
   fullWidth = true,
@@ -591,6 +593,7 @@ export function CitizenNumericField({
           ...(maxLength ? { maxLength } : {}),
           ...(min !== undefined ? { min } : {}),
           ...(max !== undefined ? { max } : {}),
+          ...(step !== undefined ? { step } : {}),
         },
       }}
       sx={isTop ? [TOP_LABELED_INPUT_SX, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])] : sx}

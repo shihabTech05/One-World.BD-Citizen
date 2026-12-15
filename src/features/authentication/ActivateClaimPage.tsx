@@ -9,12 +9,6 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import {
-  BadgeOutlined as BadgeOutlinedIcon,
-  EmailOutlined as EmailOutlinedIcon,
-  KeyOutlined as KeyOutlinedIcon,
-  PinOutlined as PinOutlinedIcon,
-} from '@mui/icons-material';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import {
@@ -43,6 +37,7 @@ export function ActivateClaimPage({
   onSwitchMode,
 }: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
+  const formId = 'owbd-claim-activation-form';
   const { session, setAuthenticatedSession } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -169,7 +164,6 @@ export function ActivateClaimPage({
           },
         });
       }
-      onClose?.();
       if (result.claimedApplicationId) {
         navigate(`/portal/applications/${result.claimedApplicationId}`, { replace: true });
       } else {
@@ -241,14 +235,6 @@ export function ActivateClaimPage({
     }
   };
 
-  const activateFormId = 'owbd-activate-form';
-  const labelPlacement = embeddedInModal ? 'top' : 'floating';
-  const isSubmitReady = Boolean(
-    claimCode.trim() &&
-      (!appConfig.useDevSandbox ||
-        (passportNumber.trim() && email.trim() && /^\d{6}$/.test(otpCode.trim())))
-  );
-
   const content = (
     <>
       {apiMisconfigured && (
@@ -280,13 +266,11 @@ export function ActivateClaimPage({
         </Alert>
       )}
 
-      <Box component="form" id={activateFormId} onSubmit={handleSubmit} noValidate>
-        <Stack spacing={2.25}>
+      <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
+        <Stack spacing={2.5}>
           <CitizenTextField
             id="claim-code"
             label={dict.auth.claimCodeLabel}
-            labelPlacement={labelPlacement}
-            startIcon={embeddedInModal ? <KeyOutlinedIcon fontSize="small" /> : undefined}
             placeholder={appConfig.useDevSandbox ? 'CLM-YYYY-XXXX' : 'Opaque activation token'}
             required
             uppercase={appConfig.useDevSandbox}
@@ -301,8 +285,6 @@ export function ActivateClaimPage({
           <CitizenTextField
             id="claim-passport"
             label={dict.auth.passportLabel}
-            labelPlacement={labelPlacement}
-            startIcon={embeddedInModal ? <BadgeOutlinedIcon fontSize="small" /> : undefined}
             placeholder="A00000000"
             required
             uppercase
@@ -317,8 +299,6 @@ export function ActivateClaimPage({
           <CitizenTextField
             id="claim-email"
             label={dict.auth.emailLabel}
-            labelPlacement={labelPlacement}
-            startIcon={embeddedInModal ? <EmailOutlinedIcon fontSize="small" /> : undefined}
             type="email"
             required
             placeholder="name@example.com"
@@ -333,8 +313,6 @@ export function ActivateClaimPage({
           <CitizenNumericField
             id="claim-otp"
             label={dict.auth.otpLabel}
-            labelPlacement={labelPlacement}
-            startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
             required
             digitsOnly
             maxLength={6}
@@ -410,8 +388,6 @@ export function ActivateClaimPage({
               <CitizenTextField
                 id="claim-recovery-ref"
                 label={dict.auth.claimRecoveryRefLabel}
-                labelPlacement={labelPlacement}
-                startIcon={embeddedInModal ? <KeyOutlinedIcon fontSize="small" /> : undefined}
                 placeholder="CLM-YYYY-XXXX"
                 required
                 uppercase
@@ -424,8 +400,6 @@ export function ActivateClaimPage({
               <CitizenTextField
                 id="claim-recovery-passport"
                 label={`${dict.auth.passportLabel} (${dict.common.optional})`}
-                labelPlacement={labelPlacement}
-                startIcon={embeddedInModal ? <BadgeOutlinedIcon fontSize="small" /> : undefined}
                 placeholder="A00000000"
                 uppercase
                 value={recoveryPassport}
@@ -457,7 +431,7 @@ export function ActivateClaimPage({
             onClick={() => onSwitchMode('login')}
             variant="body2"
             underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
           >
             {dict.common.back} · {dict.nav.signIn}
           </MuiLink>
@@ -480,11 +454,11 @@ export function ActivateClaimPage({
     return (
       <AuthModalShell
         title={dict.auth.activateTitle}
-        titleId="owbd-auth-modal-title"
-        formId={activateFormId}
+        titleId="owbd-claim-modal-title"
+        formId={formId}
         submitLabel={submitting ? dict.common.loading : dict.auth.activateBtn}
         submitDisabled={submitting || apiMisconfigured}
-        submitReady={isSubmitReady}
+        submitReady={Boolean(claimCode.trim())}
         onBack={onBack}
         onClose={onClose}
       >
@@ -499,3 +473,4 @@ export function ActivateClaimPage({
     </AuthLayoutFrame>
   );
 }
+

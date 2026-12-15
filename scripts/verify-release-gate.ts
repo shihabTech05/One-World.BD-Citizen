@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -228,11 +229,10 @@ export async function runHostedLifecycleAcceptance(options: {
         };
         const compToken = typeof compJson.access_token === 'string' ? compJson.access_token : '';
         const compSub = typeof compJson.user?.id === 'string' ? compJson.user.id : '';
+        if (!compToken || !compSub) throw new Error('Missing managed company identity');
+        const companyHeaders = { apikey: options.supabaseAnonKey, Authorization: `Bearer ${compToken}`, 'x-owbd-context': 'COMPANY' };
         const compA78Res = await fetchFn(`${options.apiBaseUrl}/session/access`, {
-          headers: {
-            apikey: options.supabaseAnonKey,
-            Authorization: `Bearer ${compToken}`,
-          },
+          headers: companyHeaders,
           signal: AbortSignal.timeout(8000),
           redirect: 'error',
         });
@@ -244,19 +244,38 @@ export async function runHostedLifecycleAcceptance(options: {
             await compA78Res.json(),
             'OW_CIT_AUTH_007'
           );
-          const validComp =
+          // R3 A78 establishes context and actor, not a companyId. OW13-A02
+          // returns the actual company identity under the SAME managed subject.
+          const validContext =
             compProj &&
             compProj.subjectId === compSub &&
-            typeof compProj.companyId === 'string' &&
-            compProj.companyId.length > 0 &&
-            Array.isArray(compProj.allowedWorkspaces) &&
-            compProj.allowedWorkspaces.includes('COMPANY');
-          checks.companyAuth = validComp ? 'PASS' : 'FAIL';
-          notes.push(
-            validComp
-              ? 'Hosted lifecycle: Company login + A78 companyId projection verified.'
-              : 'Hosted lifecycle: Company A78 projection missing companyId or COMPANY workspace.'
-          );
+            compProj.effectiveContext === 'COMPANY' &&
+            Array.isArray(compProj.allowedContexts) &&
+            compProj.allowedContexts.includes('COMPANY') &&
+            JSON.stringify(compProj.activeRoles) === '["COMPANY_REPRESENTATIVE"]' &&
+            JSON.stringify(compProj.allowedWorkspaces) === '["COMPANY"]' &&
+            Array.isArray(compProj.officeIds) && compProj.officeIds.length === 0 &&
+            Array.isArray(compProj.allowedActions) &&
+            compProj.allowedActions.includes('OW13-A02');
+          let validCompany = false;
+          if (validContext) {
+            const companyRes = await fetchFn(options.apiBaseUrl+'/company?locale=EN', {
+              headers: companyHeaders, signal: AbortSignal.timeout(8000), redirect: 'error',
+            });
+            if (companyRes.status === 200) {
+              const profile = unwrapApiResponseEnvelope<Record<string, unknown>>(await companyRes.json(), 'OW_CIT_AUTH_007');
+              const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+              validCompany = typeof profile.companyId === 'string' && id.test(profile.companyId) &&
+                typeof profile.profileVersionId === 'string' && id.test(profile.profileVersionId) &&
+                typeof profile.revision === 'number' && Number.isSafeInteger(profile.revision) && profile.revision >= 1 &&
+                (profile.status === 'ACTIVE' || profile.status === 'DRAFT') &&
+                Array.isArray(profile.allowedActions) && profile.allowedActions.includes('OW13-A02');
+            }
+          }
+          checks.companyAuth = validContext && validCompany ? 'PASS' : 'FAIL';
+          notes.push(checks.companyAuth === 'PASS'
+            ? 'Hosted lifecycle: A78 company scope and same-subject OW13-A02 profile verified.'
+            : 'Hosted lifecycle: canonical company context or profile verification failed.');
         }
         if (compToken) {
           await fetchFn(`${options.supabaseUrl}/auth/v1/logout?scope=global`, {
@@ -294,14 +313,16 @@ export async function runHostedLifecycleAcceptance(options: {
         redirect: 'error',
       });
       if (refRes.status === 200) {
-        const refJson = (await refRes.json()) as { access_token?: string };
-        if (typeof refJson.access_token === 'string' && refJson.access_token.length > 0) {
+        const refJson = (await refRes.json()) as { access_token?: string; refresh_token?: string };
+        if (typeof refJson.access_token === 'string' && refJson.access_token.length > 0 &&
+            typeof refJson.refresh_token === 'string' && refJson.refresh_token.length > 0) {
           activeToken = refJson.access_token;
+          refreshToken = refJson.refresh_token;
           checks.sessionRefresh = 'PASS';
           notes.push('Hosted lifecycle: refresh_token rotation succeeded.');
         } else {
           checks.sessionRefresh = 'FAIL';
-          notes.push('Hosted lifecycle: refresh_token returned empty access_token.');
+          notes.push('Hosted lifecycle: refresh did not return both session credentials.');
         }
       } else {
         checks.sessionRefresh = 'FAIL';
@@ -327,71 +348,120 @@ export async function runHostedLifecycleAcceptance(options: {
         signal: AbortSignal.timeout(6000),
         redirect: 'error',
       });
-      checks.sessionRestoration = userRes.status === 200 ? 'PASS' : 'FAIL';
-      notes.push(
-        userRes.status === 200
-          ? 'Hosted lifecycle: session restoration (/auth/v1/user) verified.'
-          : `Hosted lifecycle: session restoration returned HTTP ${userRes.status}.`
-      );
+      const restoredUser = userRes.status === 200 ? await userRes.json() : null;
+      const accessRes = await fetchFn(options.apiBaseUrl+'/session/access', {
+        headers: {apikey: options.supabaseAnonKey, Authorization: 'Bearer '+activeToken, 'x-owbd-context': 'INDIVIDUAL'},
+        signal: AbortSignal.timeout(6000), redirect: 'error',
+      });
+      const restored = accessRes.status === 200
+        ? unwrapApiResponseEnvelope<Record<string, unknown>>(await accessRes.json(), 'OW_CIT_AUTH_007') : null;
+      const restoredOk = restoredUser?.id === individualSubjectId && restored?.subjectId === individualSubjectId &&
+        Array.isArray(restored.activeRoles) && restored.activeRoles.includes('CITIZEN') &&
+        Array.isArray(restored.allowedWorkspaces) && restored.allowedWorkspaces.includes('CITIZEN');
+      checks.sessionRestoration = restoredOk ? 'PASS' : 'FAIL';
+      notes.push(restoredOk ? 'Hosted lifecycle: restored provider identity and A78 citizen scope match.' : 'Hosted lifecycle: restored identity or A78 scope mismatch.');
     } catch {
       checks.sessionRestoration = 'FAIL';
       notes.push('Hosted lifecycle: session restoration request threw.');
     }
   }
 
-  // 6. Global logout revocation + post-logout token rejection + file-grant denial
+  // 6. Real A50/A71 evidence: first redeem an authorized current intake file,
+  // explicitly revoke grants (A77), then deny the SAME previously working URL.
+  // A nonexistent URL returning 404 is never evidence of revocation.
   if (activeToken) {
+    const headers = { apikey: options.supabaseAnonKey, Authorization: 'Bearer ' + activeToken };
+    const call = (url: string, init?: RequestInit) => {
+      const mergedHeaders = new Headers(headers);
+      new Headers(init?.headers).forEach((value, key) => mergedHeaders.set(key,value));
+      return fetchFn(url, {...init, headers:mergedHeaders, signal:AbortSignal.timeout(10000), redirect:'error'});
+    };
+    const getData = async <T>(url: string, init?: RequestInit): Promise<T> => {
+      const response = await call(url, init);
+      if (response.status !== 200) throw new Error('Hosted operation unsuccessful');
+      return unwrapApiResponseEnvelope<T>(await response.json(), 'OW_CIT_AUTH_007');
+    };
+    const deny = (r: Response) => r.status === 401 || r.status === 403 || r.status === 404;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let verifiedGrantUrl: string | undefined;
+    let revokedGrant = false;
     try {
-      const logoutRes = await fetchFn(`${options.supabaseUrl}/auth/v1/logout?scope=global`, {
-        method: 'POST',
-        headers: {
-          apikey: options.supabaseAnonKey,
-          Authorization: `Bearer ${activeToken}`,
-        },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'error',
+      if (checks.individualAuth === 'PASS' && checks.sessionRestoration === 'PASS') {
+        const list = await getData<{items?: {caseId?: string}[]}>(options.apiBaseUrl+'/me/cases?locale=EN&limit=20');
+        if (!Array.isArray(list.items)) throw new Error('Invalid case list');
+        for (const item of list.items.slice(0,20)) {
+          if (typeof item.caseId !== 'string' || !uuid.test(item.caseId)) throw new Error('Invalid case identity');
+          const detail = await getData<{caseId?: string; documents?: {fileId?: string; mimeType?: string; sha256?: string; sizeBytes?: number}[]}>(options.apiBaseUrl+'/cases/'+item.caseId+'?locale=EN');
+          if (detail.caseId !== item.caseId || !Array.isArray(detail.documents)) throw new Error('Invalid case detail');
+          const file = detail.documents.find(d => typeof d.fileId === 'string' && uuid.test(d.fileId) &&
+            typeof d.sha256 === 'string' && /^[a-f0-9]{64}$/.test(d.sha256) &&
+            typeof d.sizeBytes === 'number' && Number.isSafeInteger(d.sizeBytes) && d.sizeBytes > 0 && d.sizeBytes <= 10*1024*1024 &&
+            ['application/pdf','image/jpeg','image/png'].includes(d.mimeType ?? ''));
+          if (!file) continue;
+          const grant = await getData<{grantUrl?: string; fileId?: string; mimeType?: string}>(options.apiBaseUrl+'/files/'+file.fileId+'/grant', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({purpose:'INTAKE',requestKey:randomUUID()}),
+          });
+          const prefix = options.apiBaseUrl+'/files/grants/';
+          if (grant.fileId !== file.fileId || grant.mimeType !== file.mimeType || typeof grant.grantUrl !== 'string' ||
+              !grant.grantUrl.startsWith(prefix) || !/^[a-f0-9]{64}$/.test(grant.grantUrl.slice(prefix.length))) throw new Error('Invalid grant binding');
+          const bytesResponse = await call(grant.grantUrl);
+          if (bytesResponse.status !== 200 || bytesResponse.headers.get('content-type')?.split(';')[0] !== file.mimeType) throw new Error('Grant did not yield authorized bytes');
+          const bytes = Buffer.from(await bytesResponse.arrayBuffer());
+          if (bytes.length !== file.sizeBytes || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('File checksum mismatch');
+          verifiedGrantUrl = grant.grantUrl;
+          break;
+        }
+      }
+      if (!verifiedGrantUrl) notes.push('Hosted lifecycle: no authorized intake document with verified bytes; file-grant acceptance remains unverified.');
+    } catch {
+      checks.fileGrantRevocation = 'FAIL';
+      notes.push('Hosted lifecycle: actual A50/A71 positive file proof failed.');
+    }
+    try {
+      const revoke = await getData<{accepted?: boolean}>(options.apiBaseUrl+'/session/revoke-file-grants', {
+        method: 'POST', headers: {'Content-Type':'application/json'}, body:'{}',
       });
-      const postLogoutUserRes = await fetchFn(`${options.supabaseUrl}/auth/v1/user`, {
-        headers: {
-          apikey: options.supabaseAnonKey,
-          Authorization: `Bearer ${activeToken}`,
-        },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'error',
-      });
-      const postLogoutGrantRes = await fetchFn(`${options.apiBaseUrl}/files/grants/revoked-probe`, {
-        headers: {
-          apikey: options.supabaseAnonKey,
-          Authorization: `Bearer ${activeToken}`,
-        },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'error',
-      });
-
-      const logoutOk =
-        (logoutRes.status === 200 || logoutRes.status === 204) &&
-        (postLogoutUserRes.status === 401 || postLogoutUserRes.status === 403);
+      if (revoke.accepted !== true) throw new Error('A77 not accepted');
+      if (verifiedGrantUrl) {
+        const denied = await call(verifiedGrantUrl);
+        const stillActive = await call(options.apiBaseUrl+'/session/access');
+        revokedGrant = deny(denied) && stillActive.status === 200;
+        if (!revokedGrant) checks.fileGrantRevocation = 'FAIL';
+      }
+    } catch {
+      checks.fileGrantRevocation = 'FAIL';
+      notes.push('Hosted lifecycle: explicit A77 file-grant revocation failed.');
+    }
+    try {
+      const logoutRes = await call(options.supabaseUrl+'/auth/v1/logout?scope=global', {method:'POST'});
+      const postLogoutAccess = await call(options.apiBaseUrl+'/session/access');
+      // GoTrue access JWTs may remain valid until expiry. Test the current rotated
+      // refresh credential with the provider and immediate denial by our session-aware API.
+      // Do not accept a missing token, malformed request, network outage or arbitrary 400.
+      let providerRevoked = false;
+      if (refreshToken && checks.sessionRefresh === 'PASS') {
+        const postLogoutRefresh = await fetchFn(options.supabaseUrl+'/auth/v1/token?grant_type=refresh_token', {
+          method:'POST', headers:{apikey:options.supabaseAnonKey,'Content-Type':'application/json'},
+          body:JSON.stringify({refresh_token:refreshToken}),
+          signal:AbortSignal.timeout(8000), redirect:'error',
+        });
+        const rejection = await postLogoutRefresh.json().catch(()=>null);
+        providerRevoked = [400,401,403].includes(postLogoutRefresh.status) &&
+          ['refresh_token_not_found','refresh_token_already_used','session_not_found'].includes(rejection?.error_code ?? rejection?.code);
+      }
+      const logoutOk = (logoutRes.status === 200 || logoutRes.status === 204) &&
+        providerRevoked && (postLogoutAccess.status === 401 || postLogoutAccess.status === 403);
       checks.logoutRevocation = logoutOk ? 'PASS' : 'FAIL';
-      notes.push(
-        logoutOk
-          ? 'Hosted lifecycle: global logout revoked access token (post-logout /auth/v1/user denied).'
-          : `Hosted lifecycle: logout revocation check failed (logout=${logoutRes.status}, postUser=${postLogoutUserRes.status}).`
-      );
-
-      const grantDenied =
-        postLogoutGrantRes.status === 401 ||
-        postLogoutGrantRes.status === 403 ||
-        postLogoutGrantRes.status === 404;
-      checks.fileGrantRevocation = grantDenied ? 'PASS' : 'FAIL';
-      notes.push(
-        grantDenied
-          ? `Hosted lifecycle: post-logout file grant access denied (HTTP ${postLogoutGrantRes.status}).`
-          : `Hosted lifecycle: post-logout file grant unexpectedly returned HTTP ${postLogoutGrantRes.status}.`
-      );
+      notes.push(logoutOk ? 'Hosted lifecycle: current rotated provider refresh token revoked and application session access denied.' : 'Hosted lifecycle: provider refresh revocation or immediate application denial was not verified.');
+      if (verifiedGrantUrl && revokedGrant && checks.fileGrantRevocation !== 'FAIL') {
+        checks.fileGrantRevocation = deny(await call(verifiedGrantUrl)) ? 'PASS' : 'FAIL';
+        notes.push(checks.fileGrantRevocation === 'PASS' ? 'Hosted lifecycle: actual checksum-verified grant denied after explicit revocation and logout.' : 'Hosted lifecycle: previously verified grant remained accessible after logout.');
+      }
     } catch {
       checks.logoutRevocation = 'FAIL';
       checks.fileGrantRevocation = 'FAIL';
-      notes.push('Hosted lifecycle: logout / file-grant revocation probe threw.');
+      notes.push('Hosted lifecycle: logout / verified-grant probe failed.');
     }
   }
 

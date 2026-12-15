@@ -81,7 +81,7 @@ export function CompanyDashboardPage() {
     {
       id: 'claim',
       label: dict.company.claimStatusCol,
-      render: (row) => <StatusChip status={row.citizenClaimStatus} />,
+      render: (row) => {row.citizenClaimStatus ? <StatusChip status={row.citizenClaimStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>},
     },
     {
       id: 'status',
@@ -91,14 +91,14 @@ export function CompanyDashboardPage() {
     {
       id: 'payment',
       label: dict.common.payment,
-      render: (row) => <StatusChip status={row.paymentStatus} />,
+      render: (row) => {row.paymentStatus ? <StatusChip status={row.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>},
     },
     {
       id: 'updated',
       label: dict.common.updated,
       render: (row) => (
         <Typography variant="body2" color="text.secondary" className="tabular-nums" sx={{ whiteSpace: 'nowrap' }}>
-          {formatDateTime(row.updatedAt, language)}
+          {row.updatedAt ? formatDateTime(row.updatedAt, language) : '—'}
         </Typography>
       ),
     },
@@ -264,7 +264,7 @@ export function CompanyDashboardPage() {
                     )}
                   </Typography>
                   <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                    <StatusChip status={row.citizenClaimStatus} />
+                    {row.citizenClaimStatus ? <StatusChip status={row.citizenClaimStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>}
                     <Button
                       size="small"
                       variant="outlined"

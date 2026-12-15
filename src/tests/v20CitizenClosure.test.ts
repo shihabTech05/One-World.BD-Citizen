@@ -321,7 +321,7 @@ test('V2.0 Step 11: Exact FM02-FM07 calendar age, future passport issue date, fi
     fm05_expected_monthly_salary_eur: 'NaN',
     fm05_experience_years: 'Infinity',
   });
-  assert.equal(fm05Errors.fm05_expected_monthly_salary_eur, 'validation.salaryMinimum');
+  assert.equal(fm05Errors.fm05_expected_monthly_salary_eur, 'validation.salaryFormat');
   assert.equal(fm05Errors.fm05_experience_years, 'validation.experienceRange');
 
   const emptyFileErr = validateFileForSlot(
@@ -366,3 +366,4 @@ test('V2.0 Steps 12 & 15: 35 work packages, CIT-01..06, CIT-D01..17, and 36 oper
     }
   }
 });
+

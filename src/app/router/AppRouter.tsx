@@ -4,6 +4,7 @@ import { Box, Container } from '@mui/material';
 import { useAuth } from '../providers/AuthProvider';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { PortalLayout } from '../layouts/PortalLayout';
+import { AuthModalProvider } from '../../features/authentication/AuthModal';
 import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
 import type { AccountType, CitizenPermission } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
@@ -17,6 +18,23 @@ import {
 // Route-level lazy loading
 const PublicHomePage = lazy(() =>
   import('../../features/public/PublicHomePage').then((m) => ({ default: m.PublicHomePage }))
+);
+const WellbeingPage = lazy(() =>
+  import('../../features/wellbeing/WellbeingPage').then((m) => ({ default: m.WellbeingPage }))
+);
+const LoginPage = lazy(() =>
+  import('../../features/authentication/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const RegisterPage = lazy(() =>
+  import('../../features/authentication/RegisterPage').then((m) => ({ default: m.RegisterPage }))
+);
+const RecoveryPage = lazy(() =>
+  import('../../features/authentication/RecoveryPage').then((m) => ({ default: m.RecoveryPage }))
+);
+const ActivateClaimPage = lazy(() =>
+  import('../../features/authentication/ActivateClaimPage').then((m) => ({
+    default: m.ActivateClaimPage,
+  }))
 );
 const IndividualDashboardPage = lazy(() =>
   import('../../features/individual/IndividualDashboardPage').then((m) => ({
@@ -178,16 +196,23 @@ export function AppRouter() {
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          {/* One-Page Public Website & Modal-Backed Auth Entry Routes */}
+          {/* Public & Managed Auth Routes */}
           <Route element={<PublicLayout />}>
-            <Route path="/" element={<PublicHomePage />} />
-            <Route path="/wellbeing" element={<PublicHomePage initialSection="wellbeing" />} />
-            <Route path="/guidance" element={<PublicHomePage initialSection="wellbeing" />} />
+            <Route
+              path="/"
+              element={
+                <AuthModalProvider>
+                  <PublicHomePage />
+                </AuthModalProvider>
+              }
+            />
+            <Route path="/wellbeing" element={<WellbeingPage />} />
+            <Route path="/guidance" element={<WellbeingPage />} />
             <Route
               path="/auth/login"
               element={
                 <RedirectAuthenticated>
-                  <PublicHomePage />
+                  <LoginPage />
                 </RedirectAuthenticated>
               }
             />
@@ -195,12 +220,12 @@ export function AppRouter() {
               path="/auth/register"
               element={
                 <RedirectAuthenticated>
-                  <PublicHomePage />
+                  <RegisterPage />
                 </RedirectAuthenticated>
               }
             />
-            <Route path="/auth/recovery" element={<PublicHomePage />} />
-            <Route path="/auth/activate" element={<PublicHomePage />} />
+            <Route path="/auth/recovery" element={<RecoveryPage />} />
+            <Route path="/auth/activate" element={<ActivateClaimPage />} />
           </Route>
 
           {/* Authenticated Citizen Portal Routes */}
@@ -268,3 +293,4 @@ export function AppRouter() {
     </BrowserRouter>
   );
 }
+

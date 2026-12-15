@@ -12,6 +12,8 @@ import type {
 export type ValidationErrors = Record<string, string>;
 
 const BD_PHONE_REGEX = /^(\+8801|01)[3-9]\d{8}$/;
+const CANONICAL_PHONE_REGEX = /^\+[0-9]{7,15}$/;
+const CANONICAL_SALARY_REGEX = /^[0-9]+(?:\.[0-9]{1,2})?$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NID_REGEX = /^(\d{10}|\d{13}|\d{17})$/;
 const PASSPORT_REGEX = /^[A-Z][0-9A-Z]{7,8}$/;
@@ -20,6 +22,13 @@ const POSTAL_CODE_REGEX = /^\d{4}$/;
 export function createEmptyApplicationForm(): ApplicationFormData {
   return {
     fm02: {
+      fm03_given_names: '',
+      fm03_surname: '',
+      fm03_birth_surname: '',
+      fm03_birth_place: '',
+      fm03_birth_country_code: '',
+      fm03_birth_nationality_code: '',
+      fm03_current_nationalities: [],
       fm02_full_name_en: '',
       fm02_full_name_bn: '',
       fm02_father_name: '',
@@ -33,15 +42,19 @@ export function createEmptyApplicationForm(): ApplicationFormData {
     },
     fm03: {
       fm03_passport_number: '',
-      fm03_passport_type: 'ORDINARY',
+      fm03_passport_type: '',
+      fm03_other_passport_type: '',
+      fm03_issuing_country_code: '',
       fm03_issue_date: '',
       fm03_expiry_date: '',
-      fm03_issuing_authority: 'Department of Immigration & Passports, Bangladesh',
+      fm03_issuing_authority: '',
       fm03_place_of_issue: '',
-      fm03_prior_schengen_serbia_travel: 'NO',
+      fm03_prior_schengen_serbia_travel: '',
       fm03_prior_travel_details: '',
     },
     fm04: {
+      fm03_contact_route: '',
+      fm03_address_country_code: '',
       fm04_mobile_number: '',
       fm04_alt_mobile: '',
       fm04_email: '',
@@ -60,6 +73,14 @@ export function createEmptyApplicationForm(): ApplicationFormData {
       fm04_permanent_postal_code: '',
     },
     fm05: {
+      fm04_employer_registration_no: '',
+      fm04_employer_tax_id: '',
+      fm04_employer_registered_address: '',
+      fm04_employer_contact_name: '',
+      fm04_employer_contact_phone: '',
+      fm04_employer_contact_email: '',
+      fm04_salary_currency: '',
+      fm05_application_comments: '',
       fm05_education_level: '',
       fm05_primary_trade: '',
       fm05_experience_years: '',
@@ -77,13 +98,16 @@ export function createEmptyApplicationForm(): ApplicationFormData {
     },
   };
 }
-
 export function isValidBdPhone(value: string): boolean {
   return BD_PHONE_REGEX.test(value.replace(/[\s-]/g, ''));
 }
 
 export function isValidEmail(value: string): boolean {
   return EMAIL_REGEX.test(value.trim());
+}
+
+export function isValidCanonicalPhone(value: string): boolean {
+  return CANONICAL_PHONE_REGEX.test(value.trim());
 }
 
 export function isValidNid(value: string): boolean {
@@ -96,115 +120,83 @@ export function isValidPassport(value: string): boolean {
 
 export function validateFM02(data: FM02PersonalInfo): ValidationErrors {
   const errors: ValidationErrors = {};
-
+  const currentNationalities = data.fm03_current_nationalities ?? [];
+  if (
+    currentNationalities.length > 5 ||
+    currentNationalities.some((code) => !code.trim()) ||
+    new Set(currentNationalities).size !== currentNationalities.length
+  ) {
+    errors.fm03_current_nationalities = 'validation.required';
+  }
   if (!data.fm02_full_name_en.trim() || data.fm02_full_name_en.trim().length < 3) {
     errors.fm02_full_name_en = 'validation.requiredMin3';
   }
-  if (!data.fm02_full_name_bn.trim()) {
-    errors.fm02_full_name_bn = 'validation.required';
-  }
-  if (!data.fm02_father_name.trim()) {
-    errors.fm02_father_name = 'validation.required';
-  }
-  if (!data.fm02_mother_name.trim()) {
-    errors.fm02_mother_name = 'validation.required';
-  }
-  if (!data.fm02_date_of_birth) {
+  if (!data.fm02_full_name_bn.trim()) errors.fm02_full_name_bn = 'validation.required';
+  if (!data.fm02_father_name.trim()) errors.fm02_father_name = 'validation.required';
+  if (!data.fm02_mother_name.trim()) errors.fm02_mother_name = 'validation.required';
+  if (!data.fm02_date_of_birth.trim()) {
     errors.fm02_date_of_birth = 'validation.required';
   } else {
     const age = calculateExactAge(data.fm02_date_of_birth);
-    if (age === null || age < 18 || age > 65) {
-      errors.fm02_date_of_birth = 'validation.ageRange';
-    }
+    if (age === null || age < 18 || age > 65) errors.fm02_date_of_birth = 'validation.ageRange';
   }
-  if (!data.fm02_gender) {
-    errors.fm02_gender = 'validation.required';
-  }
-  if (!data.fm02_marital_status) {
-    errors.fm02_marital_status = 'validation.required';
-  }
-  if (!data.fm02_nationality?.trim()) {
-    errors.fm02_nationality = 'validation.required';
-  }
-  if (!data.fm02_nid_number.trim()) {
-    errors.fm02_nid_number = 'validation.required';
-  } else if (!isValidNid(data.fm02_nid_number)) {
-    errors.fm02_nid_number = 'validation.nidFormat';
-  }
-
+  if (!data.fm02_gender) errors.fm02_gender = 'validation.required';
+  if (!data.fm02_marital_status) errors.fm02_marital_status = 'validation.required';
+  if (!data.fm02_nationality?.trim()) errors.fm02_nationality = 'validation.required';
+  if (!data.fm02_nid_number.trim()) errors.fm02_nid_number = 'validation.required';
+  else if (!isValidNid(data.fm02_nid_number)) errors.fm02_nid_number = 'validation.nidFormat';
   return errors;
 }
 
 export function validateFM03(data: FM03PassportInfo): ValidationErrors {
   const errors: ValidationErrors = {};
-
   if (!data.fm03_passport_number.trim()) {
     errors.fm03_passport_number = 'validation.required';
   } else if (!isValidPassport(data.fm03_passport_number)) {
     errors.fm03_passport_number = 'validation.passportFormat';
   }
-  if (!data.fm03_passport_type) {
-    errors.fm03_passport_type = 'validation.required';
-  }
-  if (!data.fm03_issue_date) {
+  if (!data.fm03_passport_type) errors.fm03_passport_type = 'validation.required';
+  if (!data.fm03_issue_date.trim()) {
     errors.fm03_issue_date = 'validation.required';
   } else {
     const issue = parseIsoCalendarDate(data.fm03_issue_date);
-    const todayStart = getTodayStartLocal();
-    if (!issue || issue > todayStart) {
-      errors.fm03_issue_date = 'validation.issueDateFuture';
-    }
+    if (!issue) errors.fm03_issue_date = 'validation.issueDateFuture';
+    else if (issue > getTodayStartLocal()) errors.fm03_issue_date = 'validation.issueDateFuture';
   }
-  if (!data.fm03_expiry_date) {
+  if (!data.fm03_expiry_date.trim()) {
     errors.fm03_expiry_date = 'validation.required';
   } else if (data.fm03_issue_date && data.fm03_expiry_date <= data.fm03_issue_date) {
     errors.fm03_expiry_date = 'validation.expiryAfterIssue';
   } else {
     const expiry = parseIsoCalendarDate(data.fm03_expiry_date);
-    const minValid = getTodayStartLocal();
-    minValid.setMonth(minValid.getMonth() + 6);
-    if (!expiry || expiry < minValid) {
-      errors.fm03_expiry_date = 'validation.passportSixMonths';
-    }
+    const minimumExpiry = getTodayStartLocal();
+    minimumExpiry.setMonth(minimumExpiry.getMonth() + 6);
+    if (!expiry || expiry < minimumExpiry) errors.fm03_expiry_date = 'validation.passportSixMonths';
   }
-  if (!data.fm03_place_of_issue.trim()) {
-    errors.fm03_place_of_issue = 'validation.required';
-  }
-  if (!data.fm03_prior_schengen_serbia_travel) {
-    errors.fm03_prior_schengen_serbia_travel = 'validation.required';
-  }
-  if (
-    data.fm03_prior_schengen_serbia_travel === 'YES' &&
-    data.fm03_prior_travel_details.trim().length < 5
-  ) {
+  if (!data.fm03_place_of_issue.trim()) errors.fm03_place_of_issue = 'validation.required';
+  if (!data.fm03_prior_schengen_serbia_travel) errors.fm03_prior_schengen_serbia_travel = 'validation.required';
+  if (data.fm03_prior_schengen_serbia_travel === 'YES' && data.fm03_prior_travel_details.trim().length < 5) {
     errors.fm03_prior_travel_details = 'validation.priorTravelDetailsRequired';
   }
-
   return errors;
 }
 
 export function validateFM04(data: FM04ContactAddressInfo): ValidationErrors {
   const errors: ValidationErrors = {};
-
-  if (!data.fm04_mobile_number.trim()) {
-    errors.fm04_mobile_number = 'validation.required';
-  } else if (!isValidBdPhone(data.fm04_mobile_number)) {
+  if (!data.fm04_mobile_number.trim()) errors.fm04_mobile_number = 'validation.required';
+  else if (!isValidCanonicalPhone(data.fm04_mobile_number)) {
     errors.fm04_mobile_number = 'validation.phoneFormat';
   }
-  if (data.fm04_alt_mobile.trim() && !isValidBdPhone(data.fm04_alt_mobile)) {
+  if (data.fm04_alt_mobile.trim() && !isValidCanonicalPhone(data.fm04_alt_mobile)) {
     errors.fm04_alt_mobile = 'validation.phoneFormat';
   }
-  if (!data.fm04_email.trim()) {
-    errors.fm04_email = 'validation.required';
-  } else if (!isValidEmail(data.fm04_email)) {
+  if (!data.fm04_email.trim()) errors.fm04_email = 'validation.required';
+  else if (!isValidEmail(data.fm04_email)) {
     errors.fm04_email = 'validation.emailFormat';
   }
-  if (!data.fm04_emergency_contact_name.trim()) {
-    errors.fm04_emergency_contact_name = 'validation.required';
-  }
-  if (!data.fm04_emergency_contact_phone.trim()) {
-    errors.fm04_emergency_contact_phone = 'validation.required';
-  } else if (!isValidBdPhone(data.fm04_emergency_contact_phone)) {
+  if (!data.fm04_emergency_contact_name.trim()) errors.fm04_emergency_contact_name = 'validation.required';
+  if (!data.fm04_emergency_contact_phone.trim()) errors.fm04_emergency_contact_phone = 'validation.required';
+  else if (!isValidCanonicalPhone(data.fm04_emergency_contact_phone)) {
     errors.fm04_emergency_contact_phone = 'validation.phoneFormat';
   }
   if (!data.fm04_present_division) errors.fm04_present_division = 'validation.required';
@@ -213,33 +205,23 @@ export function validateFM04(data: FM04ContactAddressInfo): ValidationErrors {
   if (!POSTAL_CODE_REGEX.test(data.fm04_present_postal_code.trim())) {
     errors.fm04_present_postal_code = 'validation.postalCodeFormat';
   }
-
   if (!data.fm04_same_as_present) {
     if (!data.fm04_permanent_division) errors.fm04_permanent_division = 'validation.required';
     if (!data.fm04_permanent_district) errors.fm04_permanent_district = 'validation.required';
-    if (!data.fm04_permanent_address_line.trim()) {
-      errors.fm04_permanent_address_line = 'validation.required';
-    }
+    if (!data.fm04_permanent_address_line.trim()) errors.fm04_permanent_address_line = 'validation.required';
     if (!POSTAL_CODE_REGEX.test(data.fm04_permanent_postal_code.trim())) {
       errors.fm04_permanent_postal_code = 'validation.postalCodeFormat';
     }
   }
-
   return errors;
 }
 
 export function validateFM05(data: FM05EmploymentInfo): ValidationErrors {
   const errors: ValidationErrors = {};
-
   if (!data.fm05_education_level) errors.fm05_education_level = 'validation.required';
   if (!data.fm05_primary_trade) errors.fm05_primary_trade = 'validation.required';
-  const expYears = Number(data.fm05_experience_years);
-  if (
-    data.fm05_experience_years.trim() === '' ||
-    !Number.isFinite(expYears) ||
-    expYears < 0 ||
-    expYears > 45
-  ) {
+  const experience = Number(data.fm05_experience_years);
+  if (data.fm05_experience_years.trim() === '' || !Number.isFinite(experience) || experience < 0 || experience > 45) {
     errors.fm05_experience_years = 'validation.experienceRange';
   }
   if (!data.fm05_current_occupation.trim()) errors.fm05_current_occupation = 'validation.required';
@@ -247,15 +229,28 @@ export function validateFM05(data: FM05EmploymentInfo): ValidationErrors {
   if (!data.fm05_serbia_employer_city) errors.fm05_serbia_employer_city = 'validation.required';
   if (!data.fm05_job_title_serbia.trim()) errors.fm05_job_title_serbia = 'validation.required';
   if (!data.fm05_contract_reference.trim()) errors.fm05_contract_reference = 'validation.required';
-  const salaryEur = Number(data.fm05_expected_monthly_salary_eur);
-  if (
-    !data.fm05_expected_monthly_salary_eur.trim() ||
-    !Number.isFinite(salaryEur) ||
-    salaryEur < 400
-  ) {
-    errors.fm05_expected_monthly_salary_eur = 'validation.salaryMinimum';
+  const amount = data.fm05_expected_monthly_salary_eur.trim();
+  const currency = (data.fm04_salary_currency ?? '').trim();
+  const contactPhone = (data.fm04_employer_contact_phone ?? '').trim();
+  if (contactPhone && !isValidCanonicalPhone(contactPhone)) {
+    errors.fm04_employer_contact_phone = 'validation.phoneFormat';
   }
-
+  if (amount) {
+    const value = Number(amount);
+    const validShape =
+      CANONICAL_SALARY_REGEX.test(amount) &&
+      amount.length <= 15 &&
+      amount.replace('.', '').length <= 14;
+    if (!validShape) {
+      errors.fm05_expected_monthly_salary_eur = 'validation.salaryFormat';
+    } else if (!Number.isFinite(value) || value <= 0) {
+      errors.fm05_expected_monthly_salary_eur = 'validation.salaryMinimum';
+    }
+    if (!currency) errors.fm04_salary_currency = 'validation.required';
+  } else {
+    errors.fm05_expected_monthly_salary_eur = 'validation.required';
+    if (!currency) errors.fm04_salary_currency = 'validation.required';
+  }
   return errors;
 }
 
@@ -344,3 +339,4 @@ export function validateFullApplication(
     ...validateFM07(formData.fm07),
   };
 }
+

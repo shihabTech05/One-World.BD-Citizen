@@ -50,6 +50,8 @@ import type {
   PaymentOrderStatusSnapshot,
   PaymentStatus,
   PublishedNoticeDescriptor,
+  RequestResponseUploadStageDescriptor,
+  UploadAttachmentView,
   PublishedWellbeingArticle,
   ReferenceDataset,
   ReferenceGeoDistrict,
@@ -189,7 +191,9 @@ const VALID_FM02_MARITAL = new Set<FM02PersonalInfo['fm02_marital_status']>([
 const VALID_FM03_PASSPORT_TYPES = new Set<FM03PassportInfo['fm03_passport_type']>([
   '',
   'ORDINARY',
-  'OFFICIAL',
+  'DIPLOMATIC',
+  'SERVICE',
+  'OTHER',
 ]);
 const VALID_FM03_YES_NO = new Set<FM03PassportInfo['fm03_prior_schengen_serbia_travel']>([
   '',
@@ -1562,12 +1566,7 @@ function validateCompanyCaseRow(raw: unknown, operationId: string): CompanyCaseR
   if (typeof rawRevision !== 'number' || !Number.isSafeInteger(rawRevision) || rawRevision < 1) {
     throwUnexpectedResponse(operationId, 'CompanyCaseRow revision/version must be an integer >= 1.');
   }
-  const updatedAt =
-    optionalIsoTimestamp(raw, 'updatedAt', operationId, 'CompanyCaseRow') ??
-    optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyCaseRow');
-  if (!updatedAt) {
-    throwUnexpectedResponse(operationId, 'CompanyCaseRow is missing valid updatedAt timestamp.');
-  }
+  const updatedAt = optionalIsoTimestamp(raw, 'updatedAt', operationId, 'CompanyCaseRow');
   const createdAt = optionalIsoTimestamp(raw, 'createdAt', operationId, 'CompanyCaseRow');
   const isLocked =
     raw.isLocked !== undefined && raw.isLocked !== null
@@ -1580,7 +1579,7 @@ function validateCompanyCaseRow(raw: unknown, operationId: string): CompanyCaseR
     status,
     ...(paymentStatus ? { paymentStatus } : {}),
     revision: rawRevision,
-    updatedAt,
+    ...(updatedAt ? { updatedAt } : {}),
     ...(createdAt ? { createdAt } : {}),
     ...(isLocked !== undefined ? { isLocked } : {}),
   };
@@ -1615,8 +1614,7 @@ export function validateCompanyCasePage(raw: unknown, operationId: string): Comp
  */
 export function validateCompanyCitizenCreateResponse(
   raw: unknown,
-  operationId: string,
-  fallbackOwner?: Partial<Pick<CitizenApplication, 'ownerAccountType' | 'ownerUserId' | 'submittedByCompanyId'>>
+  operationId: string
 ): CompanyCitizenCreateResponse {
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'OW13-A04 response must be an object.');
@@ -1625,11 +1623,7 @@ export function validateCompanyCitizenCreateResponse(
     const citizen = validateCompanyRosterCitizen(raw.citizen, operationId);
     let createdCase: CitizenApplication | undefined;
     if ('case' in raw && raw.case !== undefined && raw.case !== null) {
-      const normalizedCase = normalizeCaseViewToApplicationInput(raw.case, {
-        ownerAccountType: 'COMPANY',
-        ownerUserId: fallbackOwner?.ownerUserId ?? citizen.citizenId,
-        submittedByCompanyId: fallbackOwner?.submittedByCompanyId ?? citizen.companyId,
-      });
+      const normalizedCase = normalizeCaseViewToApplicationInput(raw.case);
       createdCase = validateCitizenApplication(normalizedCase, operationId);
     }
     return {
@@ -2043,6 +2037,76 @@ export function validateUploadStageDescriptor(
   };
 }
 
+export function validateRequestResponseUploadStageDescriptor(
+  raw: unknown,
+  operationId: string
+): RequestResponseUploadStageDescriptor {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A04 request-response stage must be an object.');
+  }
+  const stageId = requireNonEmptyString(raw, 'stageId', operationId, 'RequestResponseUploadStage');
+  const uploadUrl = requireNonEmptyString(raw, 'uploadUrl', operationId, 'RequestResponseUploadStage');
+  if (!isApprovedBinaryTransferUrl(uploadUrl)) {
+    throwUnexpectedResponse(operationId, 'A04 uploadUrl must be an approved HTTPS binary transfer URL.');
+  }
+  const expiresAt = requireIsoTimestamp(raw, 'expiresAt', operationId, 'RequestResponseUploadStage');
+  if (Date.parse(expiresAt) <= Date.now()) {
+    throwUnexpectedResponse(operationId, 'A04 request-response stage is already expired.');
+  }
+  const maxBytes = requireFiniteNumber(raw, 'maxBytes', operationId, 'RequestResponseUploadStage');
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throwUnexpectedResponse(operationId, 'A04 maxBytes must be a positive integer.');
+  }
+  if (!isPlainObject(raw.requiredHeaders)) {
+    throwUnexpectedResponse(operationId, 'A04 requiredHeaders must contain contentType.');
+  }
+  const headerKeys = Object.keys(raw.requiredHeaders);
+  const contentType = raw.requiredHeaders.contentType;
+  if (headerKeys.length !== 1 || typeof contentType !== 'string' || !contentType.trim()) {
+    throwUnexpectedResponse(operationId, 'A04 requiredHeaders must contain only a non-empty contentType value.');
+  }
+  return { stageId, uploadUrl, expiresAt, maxBytes, requiredHeaders: { contentType } };
+}
+
+export function validateRequestResponseUploadAttachmentView(
+  raw: unknown,
+  operationId: string
+): UploadAttachmentView {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'A05 request-response attachment must be an object.');
+  }
+  const sizeBytes = requireFiniteNumber(raw, 'sizeBytes', operationId, 'FileView');
+  const version = requireFiniteNumber(raw, 'version', operationId, 'FileView');
+  const parentVersion = requireFiniteNumber(raw, 'parentVersion', operationId, 'UploadAttachmentView');
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || !Number.isSafeInteger(version) || version < 1 ||
+      !Number.isSafeInteger(parentVersion) || parentVersion < 1) {
+    throwUnexpectedResponse(operationId, 'A05 file and parent versions and sizeBytes must be positive integers.');
+  }
+  const sha256 = requireNonEmptyString(raw, 'sha256', operationId, 'FileView').toLowerCase();
+  if (!isValidSha256Hex(sha256)) {
+    throwUnexpectedResponse(operationId, 'A05 FileView sha256 must be a 64-character hexadecimal digest.');
+  }
+  if (raw.fieldId !== 'F-0474') {
+    throwUnexpectedResponse(operationId, 'A05 evidence response FileView must use F-0474.');
+  }
+  if (!Array.isArray(raw.allowedActions) || raw.allowedActions.some((action) => typeof action !== 'string')) {
+    throwUnexpectedResponse(operationId, 'A05 FileView.allowedActions must be a string array.');
+  }
+  return {
+    fileId: requireNonEmptyString(raw, 'fileId', operationId, 'FileView'),
+    linkId: requireNonEmptyString(raw, 'linkId', operationId, 'FileView'),
+    fieldId: 'F-0474',
+    filename: requireNonEmptyString(raw, 'filename', operationId, 'FileView'),
+    mimeType: requireNonEmptyString(raw, 'mimeType', operationId, 'FileView'),
+    sizeBytes,
+    sha256,
+    status: requireNonEmptyString(raw, 'status', operationId, 'FileView'),
+    version,
+    allowedActions: raw.allowedActions as string[],
+    parentVersion,
+  };
+}
+
 export function validateUploadBytesReceipt(
   raw: unknown,
   operationId: string
@@ -2197,78 +2261,154 @@ export function validateApplicationFormData(raw: unknown, operationId: string): 
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Application formData must be an object.');
   }
-  if (!isPlainObject(raw.fm02) || !isPlainObject(raw.fm03) || !isPlainObject(raw.fm04) || !isPlainObject(raw.fm05) || !isPlainObject(raw.fm07)) {
-    throwUnexpectedResponse(operationId, 'Application formData must include fm02, fm03, fm04, fm05, and fm07 objects.');
+  for (const section of ['fm02', 'fm03', 'fm04', 'fm05', 'fm07'] as const) {
+    if (!isPlainObject(raw[section])) {
+      throwUnexpectedResponse(operationId, `Application formData is missing ${section}.`);
+    }
+  }
+
+  const text = (source: Record<string, unknown>, key: string, label: string): string => {
+    const value = source[key];
+    if (value === undefined) return '';
+    if (value === null) {
+      throwUnexpectedResponse(operationId, `${label} requires string field "${key}".`);
+    }
+    if (typeof value !== 'string') {
+      throwUnexpectedResponse(operationId, `${label}.${key} must be a string when present.`);
+    }
+    return value;
+  };
+  const enumOrBlank = <T extends string>(
+    source: Record<string, unknown>,
+    key: string,
+    allowed: ReadonlySet<T>,
+    label: string
+  ): T => {
+    const value = source[key];
+    if (value === undefined || value === null || value === '') return '' as T;
+    if (typeof value !== 'string' || !allowed.has(value as T)) {
+      throwUnexpectedResponse(operationId, `invalid enum value for "${key}" in ${label}.`);
+    }
+    return value as T;
+  };
+
+  const f02 = raw.fm02 as Record<string, unknown>;
+  const f03 = raw.fm03 as Record<string, unknown>;
+  const f04 = raw.fm04 as Record<string, unknown>;
+  const f05 = raw.fm05 as Record<string, unknown>;
+  const f07 = raw.fm07 as Record<string, unknown>;
+  const rawNationalities = f02.fm03_current_nationalities;
+  let currentNationalities: string[] | undefined;
+  if (rawNationalities !== undefined && rawNationalities !== null) {
+    if (
+      !Array.isArray(rawNationalities) ||
+      rawNationalities.length > 5 ||
+      rawNationalities.some((code) => typeof code !== 'string' || !code.trim())
+    ) {
+      throwUnexpectedResponse(operationId, 'FM02.fm03_current_nationalities must contain at most five country codes.');
+    }
+    currentNationalities = rawNationalities.map((code) => (code as string).trim());
+  }
+
+  const contactRouteRaw = f04.fm03_contact_route;
+  let contactRoute: FM04ContactAddressInfo['fm03_contact_route'] = '';
+  if (contactRouteRaw !== undefined && contactRouteRaw !== null && contactRouteRaw !== '') {
+    if (contactRouteRaw !== 'EMAIL' && contactRouteRaw !== 'PHONE') {
+      throwUnexpectedResponse(operationId, 'FM04.fm03_contact_route must be EMAIL or PHONE.');
+    }
+    contactRoute = contactRouteRaw;
   }
 
   const fm02: FM02PersonalInfo = {
-    fm02_full_name_en: requireString(raw.fm02, 'fm02_full_name_en', operationId, 'FM02PersonalInfo'),
-    fm02_full_name_bn: requireString(raw.fm02, 'fm02_full_name_bn', operationId, 'FM02PersonalInfo'),
-    fm02_father_name: requireString(raw.fm02, 'fm02_father_name', operationId, 'FM02PersonalInfo'),
-    fm02_mother_name: requireString(raw.fm02, 'fm02_mother_name', operationId, 'FM02PersonalInfo'),
-    fm02_date_of_birth: requireString(raw.fm02, 'fm02_date_of_birth', operationId, 'FM02PersonalInfo'),
-    fm02_gender: requireEnum(raw.fm02, 'fm02_gender', VALID_FM02_GENDERS, operationId, 'FM02PersonalInfo'),
-    fm02_marital_status: requireEnum(raw.fm02, 'fm02_marital_status', VALID_FM02_MARITAL, operationId, 'FM02PersonalInfo'),
-    fm02_nationality: requireString(raw.fm02, 'fm02_nationality', operationId, 'FM02PersonalInfo'),
-    fm02_nid_number: requireString(raw.fm02, 'fm02_nid_number', operationId, 'FM02PersonalInfo'),
-    fm02_birth_reg_number: requireString(raw.fm02, 'fm02_birth_reg_number', operationId, 'FM02PersonalInfo'),
+    fm03_given_names: text(f02, 'fm03_given_names', 'FM02PersonalInfo'),
+    fm03_surname: text(f02, 'fm03_surname', 'FM02PersonalInfo'),
+    fm03_birth_surname: text(f02, 'fm03_birth_surname', 'FM02PersonalInfo'),
+    fm03_birth_place: text(f02, 'fm03_birth_place', 'FM02PersonalInfo'),
+    fm03_birth_country_code: text(f02, 'fm03_birth_country_code', 'FM02PersonalInfo'),
+    fm03_birth_nationality_code: text(f02, 'fm03_birth_nationality_code', 'FM02PersonalInfo'),
+    ...(currentNationalities ? { fm03_current_nationalities: currentNationalities } : {}),
+    fm02_full_name_en: text(f02, 'fm02_full_name_en', 'FM02PersonalInfo'),
+    fm02_full_name_bn: text(f02, 'fm02_full_name_bn', 'FM02PersonalInfo'),
+    fm02_father_name: text(f02, 'fm02_father_name', 'FM02PersonalInfo'),
+    fm02_mother_name: text(f02, 'fm02_mother_name', 'FM02PersonalInfo'),
+    fm02_date_of_birth: text(f02, 'fm02_date_of_birth', 'FM02PersonalInfo'),
+    fm02_gender: enumOrBlank(f02, 'fm02_gender', VALID_FM02_GENDERS, 'FM02PersonalInfo'),
+    fm02_marital_status: enumOrBlank(f02, 'fm02_marital_status', VALID_FM02_MARITAL, 'FM02PersonalInfo'),
+    fm02_nationality: text(f02, 'fm02_nationality', 'FM02PersonalInfo'),
+    fm02_nid_number: text(f02, 'fm02_nid_number', 'FM02PersonalInfo'),
+    fm02_birth_reg_number: text(f02, 'fm02_birth_reg_number', 'FM02PersonalInfo'),
   };
 
   const fm03: FM03PassportInfo = {
-    fm03_passport_number: requireString(raw.fm03, 'fm03_passport_number', operationId, 'FM03PassportInfo'),
-    fm03_passport_type: requireEnum(raw.fm03, 'fm03_passport_type', VALID_FM03_PASSPORT_TYPES, operationId, 'FM03PassportInfo'),
-    fm03_issue_date: requireString(raw.fm03, 'fm03_issue_date', operationId, 'FM03PassportInfo'),
-    fm03_expiry_date: requireString(raw.fm03, 'fm03_expiry_date', operationId, 'FM03PassportInfo'),
-    fm03_issuing_authority: requireString(raw.fm03, 'fm03_issuing_authority', operationId, 'FM03PassportInfo'),
-    fm03_place_of_issue: requireString(raw.fm03, 'fm03_place_of_issue', operationId, 'FM03PassportInfo'),
-    fm03_prior_schengen_serbia_travel: requireEnum(
-      raw.fm03,
-      'fm03_prior_schengen_serbia_travel',
-      VALID_FM03_YES_NO,
-      operationId,
-      'FM03PassportInfo'
-    ),
-    fm03_prior_travel_details: requireString(raw.fm03, 'fm03_prior_travel_details', operationId, 'FM03PassportInfo'),
+    fm03_passport_number: text(f03, 'fm03_passport_number', 'FM03PassportInfo'),
+    fm03_passport_type: enumOrBlank(f03, 'fm03_passport_type', VALID_FM03_PASSPORT_TYPES, 'FM03PassportInfo'),
+    fm03_other_passport_type: text(f03, 'fm03_other_passport_type', 'FM03PassportInfo'),
+    fm03_issuing_country_code: text(f03, 'fm03_issuing_country_code', 'FM03PassportInfo'),
+    fm03_issue_date: text(f03, 'fm03_issue_date', 'FM03PassportInfo'),
+    fm03_expiry_date: text(f03, 'fm03_expiry_date', 'FM03PassportInfo'),
+    fm03_issuing_authority: text(f03, 'fm03_issuing_authority', 'FM03PassportInfo'),
+    fm03_place_of_issue: text(f03, 'fm03_place_of_issue', 'FM03PassportInfo'),
+    fm03_prior_schengen_serbia_travel: enumOrBlank(f03, 'fm03_prior_schengen_serbia_travel', VALID_FM03_YES_NO, 'FM03PassportInfo'),
+    fm03_prior_travel_details: text(f03, 'fm03_prior_travel_details', 'FM03PassportInfo'),
   };
 
   const fm04: FM04ContactAddressInfo = {
-    fm04_mobile_number: requireString(raw.fm04, 'fm04_mobile_number', operationId, 'FM04ContactAddressInfo'),
-    fm04_alt_mobile: requireString(raw.fm04, 'fm04_alt_mobile', operationId, 'FM04ContactAddressInfo'),
-    fm04_email: requireString(raw.fm04, 'fm04_email', operationId, 'FM04ContactAddressInfo'),
-    fm04_emergency_contact_name: requireString(raw.fm04, 'fm04_emergency_contact_name', operationId, 'FM04ContactAddressInfo'),
-    fm04_emergency_contact_phone: requireString(raw.fm04, 'fm04_emergency_contact_phone', operationId, 'FM04ContactAddressInfo'),
-    fm04_present_division: requireString(raw.fm04, 'fm04_present_division', operationId, 'FM04ContactAddressInfo'),
-    fm04_present_district: requireString(raw.fm04, 'fm04_present_district', operationId, 'FM04ContactAddressInfo'),
-    fm04_present_upazila: requireString(raw.fm04, 'fm04_present_upazila', operationId, 'FM04ContactAddressInfo'),
-    fm04_present_address_line: requireString(raw.fm04, 'fm04_present_address_line', operationId, 'FM04ContactAddressInfo'),
-    fm04_present_postal_code: requireString(raw.fm04, 'fm04_present_postal_code', operationId, 'FM04ContactAddressInfo'),
-    fm04_same_as_present: requireBoolean(raw.fm04, 'fm04_same_as_present', operationId, 'FM04ContactAddressInfo'),
-    fm04_permanent_division: requireString(raw.fm04, 'fm04_permanent_division', operationId, 'FM04ContactAddressInfo'),
-    fm04_permanent_district: requireString(raw.fm04, 'fm04_permanent_district', operationId, 'FM04ContactAddressInfo'),
-    fm04_permanent_upazila: requireString(raw.fm04, 'fm04_permanent_upazila', operationId, 'FM04ContactAddressInfo'),
-    fm04_permanent_address_line: requireString(raw.fm04, 'fm04_permanent_address_line', operationId, 'FM04ContactAddressInfo'),
-    fm04_permanent_postal_code: requireString(raw.fm04, 'fm04_permanent_postal_code', operationId, 'FM04ContactAddressInfo'),
+    fm03_contact_route: contactRoute,
+    fm03_address_country_code: text(f04, 'fm03_address_country_code', 'FM04ContactAddressInfo'),
+    fm04_mobile_number: text(f04, 'fm04_mobile_number', 'FM04ContactAddressInfo'),
+    fm04_alt_mobile: text(f04, 'fm04_alt_mobile', 'FM04ContactAddressInfo'),
+    fm04_email: text(f04, 'fm04_email', 'FM04ContactAddressInfo'),
+    fm04_emergency_contact_name: text(f04, 'fm04_emergency_contact_name', 'FM04ContactAddressInfo'),
+    fm04_emergency_contact_phone: text(f04, 'fm04_emergency_contact_phone', 'FM04ContactAddressInfo'),
+    fm04_present_division: text(f04, 'fm04_present_division', 'FM04ContactAddressInfo'),
+    fm04_present_district: text(f04, 'fm04_present_district', 'FM04ContactAddressInfo'),
+    fm04_present_upazila: text(f04, 'fm04_present_upazila', 'FM04ContactAddressInfo'),
+    fm04_present_address_line: text(f04, 'fm04_present_address_line', 'FM04ContactAddressInfo'),
+    fm04_present_postal_code: text(f04, 'fm04_present_postal_code', 'FM04ContactAddressInfo'),
+    fm04_same_as_present: typeof f04.fm04_same_as_present === 'boolean' ? f04.fm04_same_as_present : false,
+    fm04_permanent_division: text(f04, 'fm04_permanent_division', 'FM04ContactAddressInfo'),
+    fm04_permanent_district: text(f04, 'fm04_permanent_district', 'FM04ContactAddressInfo'),
+    fm04_permanent_upazila: text(f04, 'fm04_permanent_upazila', 'FM04ContactAddressInfo'),
+    fm04_permanent_address_line: text(f04, 'fm04_permanent_address_line', 'FM04ContactAddressInfo'),
+    fm04_permanent_postal_code: text(f04, 'fm04_permanent_postal_code', 'FM04ContactAddressInfo'),
   };
 
   const fm05: FM05EmploymentInfo = {
-    fm05_education_level: requireEnum(raw.fm05, 'fm05_education_level', VALID_FM05_EDUCATION, operationId, 'FM05EmploymentInfo'),
-    fm05_primary_trade: requireString(raw.fm05, 'fm05_primary_trade', operationId, 'FM05EmploymentInfo'),
-    fm05_experience_years: requireString(raw.fm05, 'fm05_experience_years', operationId, 'FM05EmploymentInfo'),
-    fm05_current_occupation: requireString(raw.fm05, 'fm05_current_occupation', operationId, 'FM05EmploymentInfo'),
-    fm05_serbia_employer_name: requireString(raw.fm05, 'fm05_serbia_employer_name', operationId, 'FM05EmploymentInfo'),
-    fm05_serbia_employer_city: requireString(raw.fm05, 'fm05_serbia_employer_city', operationId, 'FM05EmploymentInfo'),
-    fm05_job_title_serbia: requireString(raw.fm05, 'fm05_job_title_serbia', operationId, 'FM05EmploymentInfo'),
-    fm05_contract_reference: requireString(raw.fm05, 'fm05_contract_reference', operationId, 'FM05EmploymentInfo'),
-    fm05_expected_monthly_salary_eur: requireString(raw.fm05, 'fm05_expected_monthly_salary_eur', operationId, 'FM05EmploymentInfo'),
+    fm04_employer_registration_no: text(f05, 'fm04_employer_registration_no', 'FM05EmploymentInfo'),
+    fm04_employer_tax_id: text(f05, 'fm04_employer_tax_id', 'FM05EmploymentInfo'),
+    fm04_employer_registered_address: text(f05, 'fm04_employer_registered_address', 'FM05EmploymentInfo'),
+    fm04_employer_contact_name: text(f05, 'fm04_employer_contact_name', 'FM05EmploymentInfo'),
+    fm04_employer_contact_phone: text(f05, 'fm04_employer_contact_phone', 'FM05EmploymentInfo'),
+    fm04_employer_contact_email: text(f05, 'fm04_employer_contact_email', 'FM05EmploymentInfo'),
+    fm04_salary_currency: text(f05, 'fm04_salary_currency', 'FM05EmploymentInfo'),
+    fm05_application_comments: text(f05, 'fm05_application_comments', 'FM05EmploymentInfo'),
+    fm05_education_level: enumOrBlank(f05, 'fm05_education_level', VALID_FM05_EDUCATION, 'FM05EmploymentInfo'),
+    fm05_primary_trade: text(f05, 'fm05_primary_trade', 'FM05EmploymentInfo'),
+    fm05_experience_years: text(f05, 'fm05_experience_years', 'FM05EmploymentInfo'),
+    fm05_current_occupation: text(f05, 'fm05_current_occupation', 'FM05EmploymentInfo'),
+    fm05_serbia_employer_name: text(f05, 'fm05_serbia_employer_name', 'FM05EmploymentInfo'),
+    fm05_serbia_employer_city: text(f05, 'fm05_serbia_employer_city', 'FM05EmploymentInfo'),
+    fm05_job_title_serbia: text(f05, 'fm05_job_title_serbia', 'FM05EmploymentInfo'),
+    fm05_contract_reference: text(f05, 'fm05_contract_reference', 'FM05EmploymentInfo'),
+    fm05_expected_monthly_salary_eur: text(f05, 'fm05_expected_monthly_salary_eur', 'FM05EmploymentInfo'),
   };
 
   const fm07: FM07DeclarationInfo = {
-    fm07_accuracy_confirmed: requireBoolean(raw.fm07, 'fm07_accuracy_confirmed', operationId, 'FM07DeclarationInfo'),
-    fm07_terms_accepted: requireBoolean(raw.fm07, 'fm07_terms_accepted', operationId, 'FM07DeclarationInfo'),
-    fm07_privacy_acknowledged: requireBoolean(raw.fm07, 'fm07_privacy_acknowledged', operationId, 'FM07DeclarationInfo'),
+    fm07_accuracy_confirmed: typeof f07.fm07_accuracy_confirmed === 'boolean' ? f07.fm07_accuracy_confirmed : false,
+    fm07_terms_accepted: typeof f07.fm07_terms_accepted === 'boolean' ? f07.fm07_terms_accepted : false,
+    fm07_privacy_acknowledged: typeof f07.fm07_privacy_acknowledged === 'boolean' ? f07.fm07_privacy_acknowledged : false,
   };
 
-  return { fm02, fm03, fm04, fm05, fm07 };
+  return {
+    fm02,
+    fm03,
+    fm04,
+    fm05,
+    fm07,
+    ...(isPlainObject(raw.canonicalDraftFields)
+      ? { canonicalDraftFields: raw.canonicalDraftFields as ApplicationFormData['canonicalDraftFields'] }
+      : {}),
+  };
 }
 
 function validateApplicationDocument(raw: unknown, operationId: string): ApplicationDocument {
@@ -2279,14 +2419,18 @@ function validateApplicationDocument(raw: unknown, operationId: string): Applica
   if (version < 1) {
     throwUnexpectedResponse(operationId, 'ApplicationDocument version must be >= 1.');
   }
+  const uploadedAt = optionalIsoTimestamp(raw, 'uploadedAt', operationId, 'ApplicationDocument');
   return {
     documentId: requireNonEmptyString(raw, 'documentId', operationId, 'ApplicationDocument'),
     slotCode: requireEnum(raw, 'slotCode', VALID_DOCUMENT_SLOTS, operationId, 'ApplicationDocument'),
+    ...(typeof raw.fieldId === 'string' ? { fieldId: raw.fieldId } : {}),
+    ...(typeof raw.linkId === 'string' ? { linkId: raw.linkId } : {}),
+    ...(typeof raw.sha256 === 'string' ? { sha256: raw.sha256 } : {}),
     fileName: requireNonEmptyString(raw, 'fileName', operationId, 'ApplicationDocument'),
     mimeType: requireNonEmptyString(raw, 'mimeType', operationId, 'ApplicationDocument'),
     fileSizeBytes: requireNonNegativeNumber(raw, 'fileSizeBytes', operationId, 'ApplicationDocument'),
     status: requireEnum(raw, 'status', VALID_DOCUMENT_STATUSES, operationId, 'ApplicationDocument'),
-    uploadedAt: requireIsoTimestamp(raw, 'uploadedAt', operationId, 'ApplicationDocument'),
+    ...(uploadedAt !== undefined ? { uploadedAt } : {}),
     version,
     rejectionReason: optionalString(raw, 'rejectionReason', operationId, 'ApplicationDocument'),
     previewSummary: optionalString(raw, 'previewSummary', operationId, 'ApplicationDocument'),
@@ -2400,143 +2544,113 @@ export function validateCitizenApplication(
   raw: unknown,
   operationId: string
 ): CitizenApplication {
-  if (!isPlainObject(raw)) {
+  const normalized = normalizeCaseViewToApplicationInput(raw);
+  if (!isPlainObject(normalized)) {
     throwUnexpectedResponse(operationId, 'Citizen application payload must be an object.');
   }
-  const applicationId = requireNonEmptyString(raw, 'applicationId', operationId, 'CitizenApplication');
-  const applicationCode = requireNonEmptyString(raw, 'applicationCode', operationId, 'CitizenApplication');
-  const revision = requireFiniteNumber(raw, 'revision', operationId, 'CitizenApplication');
-  if (revision < 1) {
-    throwUnexpectedResponse(operationId, 'CitizenApplication revision must be >= 1.');
+  const partial = normalized.projectionPartial === true;
+  const applicationId = requireNonEmptyString(normalized, 'applicationId', operationId, 'CitizenApplication');
+  const applicationCode = requireNonEmptyString(normalized, 'applicationCode', operationId, 'CitizenApplication');
+  const revision = requireFiniteNumber(normalized, 'revision', operationId, 'CitizenApplication');
+  if (!Number.isSafeInteger(revision) || revision < 1) {
+    throwUnexpectedResponse(operationId, 'CitizenApplication revision must be an integer >= 1.');
   }
-  const ownerUserId = requireNonEmptyString(raw, 'ownerUserId', operationId, 'CitizenApplication');
-  if (raw.ownerAccountType !== 'INDIVIDUAL' && raw.ownerAccountType !== 'COMPANY') {
+
+  const ownerAccountTypeRaw = normalized.ownerAccountType;
+  if (ownerAccountTypeRaw !== undefined && ownerAccountTypeRaw !== 'INDIVIDUAL' && ownerAccountTypeRaw !== 'COMPANY') {
     throwUnexpectedResponse(operationId, 'CitizenApplication has invalid ownerAccountType.');
   }
-  const ownerAccountType: AccountType = raw.ownerAccountType;
-
-  const submittedByCompanyIdRaw = optionalString(
-    raw,
-    'submittedByCompanyId',
-    operationId,
-    'CitizenApplication'
-  );
+  const ownerAccountType = ownerAccountTypeRaw as AccountType | undefined;
+  const ownerUserIdRaw = optionalString(normalized, 'ownerUserId', operationId, 'CitizenApplication');
+  const ownerUserId = ownerUserIdRaw?.trim() ? ownerUserIdRaw.trim() : undefined;
+  const submittedByCompanyIdRaw = optionalString(normalized, 'submittedByCompanyId', operationId, 'CitizenApplication');
   const submittedByCompanyId =
-    submittedByCompanyIdRaw && submittedByCompanyIdRaw.trim()
-      ? submittedByCompanyIdRaw.trim()
-      : undefined;
-
+    submittedByCompanyIdRaw && submittedByCompanyIdRaw.trim() ? submittedByCompanyIdRaw.trim() : undefined;
   if (ownerAccountType === 'COMPANY' && !submittedByCompanyId) {
-    throwUnexpectedResponse(
-      operationId,
-      'COMPANY-owned CitizenApplication is missing authoritative submittedByCompanyId.'
-    );
+    throwUnexpectedResponse(operationId, 'COMPANY-owned CitizenApplication is missing authoritative submittedByCompanyId.');
   }
   if (ownerAccountType === 'INDIVIDUAL' && submittedByCompanyId) {
-    throwUnexpectedResponse(
-      operationId,
-      'INDIVIDUAL-owned CitizenApplication must not carry submittedByCompanyId.'
-    );
+    throwUnexpectedResponse(operationId, 'INDIVIDUAL-owned CitizenApplication must not carry submittedByCompanyId.');
   }
 
-  const submittedByCompanyName = optionalString(
-    raw,
-    'submittedByCompanyName',
-    operationId,
-    'CitizenApplication'
-  );
-  const citizenRosterId = optionalString(raw, 'citizenRosterId', operationId, 'CitizenApplication');
-  const citizenClaimStatus = requireEnum(
-    raw,
-    'citizenClaimStatus',
-    VALID_CLAIM_STATUSES,
-    operationId,
-    'CitizenApplication'
-  );
-  const status = requireEnum(raw, 'status', VALID_APPLICATION_STATUSES, operationId, 'CitizenApplication');
-  const paymentStatus = requireEnum(
-    raw,
-    'paymentStatus',
-    VALID_PAYMENT_STATUSES,
-    operationId,
-    'CitizenApplication'
-  );
-  const isLocked = requireBoolean(raw, 'isLocked', operationId, 'CitizenApplication');
-  const createdAt = requireIsoTimestamp(raw, 'createdAt', operationId, 'CitizenApplication');
-  const updatedAt = requireIsoTimestamp(raw, 'updatedAt', operationId, 'CitizenApplication');
-  const submittedAt = optionalIsoTimestamp(raw, 'submittedAt', operationId, 'CitizenApplication');
+  const submittedByCompanyName = optionalString(normalized, 'submittedByCompanyName', operationId, 'CitizenApplication');
+  const citizenRosterId = optionalString(normalized, 'citizenRosterId', operationId, 'CitizenApplication');
+  const citizenClaimStatus =
+    normalized.citizenClaimStatus === undefined
+      ? undefined
+      : requireEnum(normalized, 'citizenClaimStatus', VALID_CLAIM_STATUSES, operationId, 'CitizenApplication');
+  const status = requireEnum(normalized, 'status', VALID_APPLICATION_STATUSES, operationId, 'CitizenApplication');
+  const paymentStatus =
+    normalized.paymentStatus === undefined
+      ? undefined
+      : requireEnum(normalized, 'paymentStatus', VALID_PAYMENT_STATUSES, operationId, 'CitizenApplication');
+  const isLocked =
+    normalized.isLocked === undefined
+      ? undefined
+      : requireBoolean(normalized, 'isLocked', operationId, 'CitizenApplication');
+  const createdAt = optionalIsoTimestamp(normalized, 'createdAt', operationId, 'CitizenApplication');
+  const updatedAt = optionalIsoTimestamp(normalized, 'updatedAt', operationId, 'CitizenApplication');
+  const submittedAt = optionalIsoTimestamp(normalized, 'submittedAt', operationId, 'CitizenApplication');
+  const applicationVersionId = optionalString(normalized, 'applicationVersionId', operationId, 'CitizenApplication');
 
-  const formData = validateApplicationFormData(raw.formData, operationId);
-
-  if (
-    !Array.isArray(raw.documents) ||
-    !Array.isArray(raw.timeline) ||
-    !Array.isArray(raw.evidenceRequests) ||
-    !Array.isArray(raw.reports) ||
-    !Array.isArray(raw.allowedActions)
-  ) {
-    throwUnexpectedResponse(operationId, 'CitizenApplication is missing required collection arrays.');
+  const formData = validateApplicationFormData(normalized.formData, operationId);
+  const requireArray = (key: 'documents' | 'timeline' | 'evidenceRequests' | 'reports') => {
+    const value = normalized[key];
+    if (Array.isArray(value)) return value;
+    if (partial) return [];
+    throwUnexpectedResponse(operationId, `CitizenApplication is missing ${key} collection.`);
+  };
+  if (!Array.isArray(normalized.allowedActions)) {
+    throwUnexpectedResponse(operationId, 'CitizenApplication is missing allowedActions.');
   }
 
-  const documents = raw.documents.map((doc) => validateApplicationDocument(doc, operationId));
-  const timeline = raw.timeline.map((evt) => validateApplicationTimelineEvent(evt, operationId));
-  const evidenceRequests = raw.evidenceRequests.map((req) =>
+  const documents = requireArray('documents').map((doc) => validateApplicationDocument(doc, operationId));
+  const timeline = requireArray('timeline').map((evt) => validateApplicationTimelineEvent(evt, operationId));
+  const evidenceRequests = requireArray('evidenceRequests').map((req) =>
     validateEvidenceRequestItem(req, operationId, applicationId)
   );
 
   let payment: PaymentOrder | undefined;
-  if (raw.payment !== undefined && raw.payment !== null) {
-    payment = validatePaymentOrder(raw.payment, operationId);
+  if (normalized.payment !== undefined && normalized.payment !== null) {
+    payment = validatePaymentOrder(normalized.payment, operationId);
     if (payment.applicationId !== applicationId) {
-      throwUnexpectedResponse(
-        operationId,
-        `CitizenApplication payment applicationId "${payment.applicationId}" does not match "${applicationId}".`
-      );
+      throwUnexpectedResponse(operationId, `CitizenApplication payment applicationId "${payment.applicationId}" does not match "${applicationId}".`);
     }
   }
 
-  const reports = raw.reports.map((rep) => {
+  const reports = requireArray('reports').map((rep) => {
     const validatedReport = validateVerificationReport(rep, operationId);
     if (validatedReport.applicationId !== applicationId) {
-      throwUnexpectedResponse(
-        operationId,
-        `CitizenApplication report applicationId "${validatedReport.applicationId}" does not match "${applicationId}".`
-      );
+      throwUnexpectedResponse(operationId, `CitizenApplication report applicationId "${validatedReport.applicationId}" does not match "${applicationId}".`);
     }
     return validatedReport;
   });
 
-  const allowedActions: CitizenApplication['allowedActions'][number][] = raw.allowedActions.map(
-    (action) => {
-      if (
-        typeof action !== 'string' ||
-        !VALID_ALLOWED_ACTIONS.has(action as CitizenApplication['allowedActions'][number])
-      ) {
-        throwUnexpectedResponse(
-          operationId,
-          `CitizenApplication contains invalid allowedAction "${String(action)}".`
-        );
-      }
-      return action as CitizenApplication['allowedActions'][number];
+  const allowedActions: CitizenApplication['allowedActions'][number][] = normalized.allowedActions.map((action) => {
+    if (typeof action !== 'string' || !VALID_ALLOWED_ACTIONS.has(action as CitizenApplication['allowedActions'][number])) {
+      throwUnexpectedResponse(operationId, `CitizenApplication contains invalid allowedAction "${String(action)}".`);
     }
-  );
+    return action as CitizenApplication['allowedActions'][number];
+  });
 
   return {
     applicationId,
     applicationCode,
+    ...(applicationVersionId ? { applicationVersionId } : {}),
     revision,
-    ownerAccountType,
-    ownerUserId,
+    ...(ownerAccountType ? { ownerAccountType } : {}),
+    ...(ownerUserId ? { ownerUserId } : {}),
     ...(submittedByCompanyId ? { submittedByCompanyId } : {}),
     ...(submittedByCompanyName !== undefined ? { submittedByCompanyName } : {}),
     ...(citizenRosterId !== undefined ? { citizenRosterId } : {}),
-    citizenClaimStatus,
+    ...(citizenClaimStatus ? { citizenClaimStatus } : {}),
     status,
-    paymentStatus,
-    isLocked,
-    createdAt,
-    updatedAt,
+    ...(paymentStatus ? { paymentStatus } : {}),
+    ...(isLocked !== undefined ? { isLocked } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
     ...(submittedAt !== undefined ? { submittedAt } : {}),
+    ...(partial ? { projectionPartial: true } : {}),
     formData,
     documents,
     timeline,
@@ -2876,3 +2990,4 @@ export function formatUserFacingApiError(error: unknown, dict: TranslationDictio
   }
   return dict.common.somethingWentWrong;
 }
+

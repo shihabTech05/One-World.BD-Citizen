@@ -483,7 +483,7 @@ test('V4.9 US-IND-03: FM02–FM05 boundary validations and live A62 geo catalog 
   const e4 = validateFM04(fm04Bad);
   assert.ok(e4.fm04_permanent_postal_code);
 
-  const fm05Bad = { ...seed.formData.fm05, fm05_expected_monthly_salary_eur: '100', fm05_experience_years: '-1' };
+  const fm05Bad = { ...seed.formData.fm05, fm05_expected_monthly_salary_eur: '0', fm05_experience_years: '-1' };
   const e5 = validateFM05(fm05Bad);
   assert.ok(e5.fm05_expected_monthly_salary_eur && e5.fm05_experience_years);
 
@@ -1272,3 +1272,4 @@ test('V4.9/V5.2 US-SEC-02: Release gate fail-closed blocking, 3 honest PARTIAL W
   );
   assert.match(out, /"certifiedReleasePermitted":\s*false/);
 });
+
