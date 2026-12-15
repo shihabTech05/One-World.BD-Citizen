@@ -2534,7 +2534,7 @@ export const citizenApi = {
       authoritativePath: '/orders/:orderId/status',
       requiresIdempotency: false,
     };
-    return executeRemoteHttpRequest<PaymentOrderStatusSnapshot>({
+    const snapshot = await executeRemoteHttpRequest<PaymentOrderStatusSnapshot>({
       contract: statusContract,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
@@ -2543,6 +2543,15 @@ export const citizenApi = {
       signal,
       responseValidator: validatePaymentOrderStatus,
     });
+    if (snapshot.orderId !== orderId) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        operationId: statusContract.operationId,
+        statusCode: 502,
+        message: 'A12 returned a different payment order.',
+      });
+    }
+    return snapshot;
   },
 
   async getPaymentReceipt(
