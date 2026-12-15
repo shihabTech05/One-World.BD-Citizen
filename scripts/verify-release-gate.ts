@@ -313,14 +313,16 @@ export async function runHostedLifecycleAcceptance(options: {
         redirect: 'error',
       });
       if (refRes.status === 200) {
-        const refJson = (await refRes.json()) as { access_token?: string };
-        if (typeof refJson.access_token === 'string' && refJson.access_token.length > 0) {
+        const refJson = (await refRes.json()) as { access_token?: string; refresh_token?: string };
+        if (typeof refJson.access_token === 'string' && refJson.access_token.length > 0 &&
+            typeof refJson.refresh_token === 'string' && refJson.refresh_token.length > 0) {
           activeToken = refJson.access_token;
+          refreshToken = refJson.refresh_token;
           checks.sessionRefresh = 'PASS';
           notes.push('Hosted lifecycle: refresh_token rotation succeeded.');
         } else {
           checks.sessionRefresh = 'FAIL';
-          notes.push('Hosted lifecycle: refresh_token returned empty access_token.');
+          notes.push('Hosted lifecycle: refresh did not return both session credentials.');
         }
       } else {
         checks.sessionRefresh = 'FAIL';
@@ -433,13 +435,25 @@ export async function runHostedLifecycleAcceptance(options: {
     }
     try {
       const logoutRes = await call(options.supabaseUrl+'/auth/v1/logout?scope=global', {method:'POST'});
-      const postLogoutUserRes = await call(options.supabaseUrl+'/auth/v1/user');
       const postLogoutAccess = await call(options.apiBaseUrl+'/session/access');
+      // GoTrue access JWTs may remain valid until expiry. Test the current rotated
+      // refresh credential with the provider and immediate denial by our session-aware API.
+      // Do not accept a missing token, malformed request, network outage or arbitrary 400.
+      let providerRevoked = false;
+      if (refreshToken && checks.sessionRefresh === 'PASS') {
+        const postLogoutRefresh = await fetchFn(options.supabaseUrl+'/auth/v1/token?grant_type=refresh_token', {
+          method:'POST', headers:{apikey:options.supabaseAnonKey,'Content-Type':'application/json'},
+          body:JSON.stringify({refresh_token:refreshToken}),
+          signal:AbortSignal.timeout(8000), redirect:'error',
+        });
+        const rejection = await postLogoutRefresh.json().catch(()=>null);
+        providerRevoked = [400,401,403].includes(postLogoutRefresh.status) &&
+          ['refresh_token_not_found','refresh_token_already_used','session_not_found'].includes(rejection?.error_code ?? rejection?.code);
+      }
       const logoutOk = (logoutRes.status === 200 || logoutRes.status === 204) &&
-        (postLogoutUserRes.status === 401 || postLogoutUserRes.status === 403) &&
-        (postLogoutAccess.status === 401 || postLogoutAccess.status === 403);
+        providerRevoked && (postLogoutAccess.status === 401 || postLogoutAccess.status === 403);
       checks.logoutRevocation = logoutOk ? 'PASS' : 'FAIL';
-      notes.push(logoutOk ? 'Hosted lifecycle: provider and application session access denied after logout.' : 'Hosted lifecycle: logout did not revoke both provider and application access.');
+      notes.push(logoutOk ? 'Hosted lifecycle: current rotated provider refresh token revoked and application session access denied.' : 'Hosted lifecycle: provider refresh revocation or immediate application denial was not verified.');
       if (verifiedGrantUrl && revokedGrant && checks.fileGrantRevocation !== 'FAIL') {
         checks.fileGrantRevocation = deny(await call(verifiedGrantUrl)) ? 'PASS' : 'FAIL';
         notes.push(checks.fileGrantRevocation === 'PASS' ? 'Hosted lifecycle: actual checksum-verified grant denied after explicit revocation and logout.' : 'Hosted lifecycle: previously verified grant remained accessible after logout.');

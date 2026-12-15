@@ -370,7 +370,11 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
         );
       }
       if (url.includes('grant_type=refresh_token')) {
-        return new Response(JSON.stringify({ access_token: 'tok-ind-rotated' }), { status: 200 });
+        const input = JSON.parse(String(init?.body ?? '{}'));
+        assert.equal(input.refresh_token, loggedOut ? 'ref-ind-rotated' : 'ref-ind-1');
+        return loggedOut
+          ? new Response(JSON.stringify({error_code:'refresh_token_not_found'}),{status:400})
+          : new Response(JSON.stringify({access_token:'tok-ind-rotated',refresh_token:'ref-ind-rotated'}),{status:200});
       }
       if (url.endsWith('/session/access')) {
         if (loggedOut) return new Response('{}', {status:401});
@@ -406,7 +410,8 @@ test('V2.1 CIT-D16 & CIT-D17: Executable hosted lifecycle acceptance runner cove
         return new Response(null, { status: 204 });
       }
       if (url.endsWith('/auth/v1/user')) {
-        return new Response(JSON.stringify({ id: 'sub-ind' }), { status: loggedOut ? 401 : 200 });
+        // Provider JWT lookup can remain valid until expiry, even after logout.
+        return new Response(JSON.stringify({ id: 'sub-ind' }), { status: 200 });
       }
       if (url.endsWith('/company?locale=EN')) {
         assert.equal(new Headers(init?.headers).get('x-owbd-context'), 'COMPANY');
