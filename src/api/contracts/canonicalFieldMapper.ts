@@ -677,18 +677,10 @@ export function normalizeCaseViewToApplicationInput(raw: unknown): unknown {
     if (mapped) allowedActions.add(mapped);
   }
 
-  const createdAt =
-    typeof raw.createdAt === 'string'
-      ? raw.createdAt
-      : typeof stableFields['F-0323'] === 'string'
-        ? stableFields['F-0323']
-        : undefined;
-  const submittedAt =
-    typeof raw.submittedAt === 'string'
-      ? raw.submittedAt
-      : typeof stableFields['F-0325'] === 'string'
-        ? stableFields['F-0325']
-        : undefined;
+  // Lifecycle timestamps come only from top-level CaseView metadata; FieldMap values
+  // are not substitutes for the server-owned creation and submission timestamps.
+  const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : undefined;
+  const submittedAt = typeof raw.submittedAt === 'string' ? raw.submittedAt : undefined;
   const ownerAccountType =
     raw.ownerAccountType === 'INDIVIDUAL' || raw.ownerAccountType === 'COMPANY'
       ? raw.ownerAccountType
