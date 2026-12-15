@@ -358,6 +358,64 @@ test('V4.4 Payment Lifecycle Contracts (A09 order, A10 simulate, A11 cancel, A12
   }
 });
 
+test('A12 canonical OrderView preserves order/attempt distinction and rejects malformed responses', () => {
+  const op = 'OW_CIT_PAY_002';
+  const base = { orderId: 'ord-1', revision: 3, currency: 'BDT', total: '1100.00' };
+  for (const orderStatus of ['OPEN', 'PENDING', 'PAID', 'EXPIRED', 'CANCELLED']) {
+    const result = validatePaymentOrderStatus({ ...base, orderStatus }, op);
+    assert.equal(result.status, ['OPEN', 'PENDING'].includes(orderStatus) ? 'ORDER_CREATED' : orderStatus);
+  }
+  const retry = validatePaymentOrderStatus({
+    ...base, orderStatus: 'OPEN', attempt: { attemptId: 'attempt-1', status: 'FAILED' },
+  }, op);
+  assert.equal(retry.status, 'ORDER_CREATED');
+  assert.equal(retry.attemptId, 'attempt-1');
+  const paid = validatePaymentOrderStatus({
+    ...base, orderStatus: 'PAID', receiptId: 'receipt-id',
+    attempt: { attemptId: 'attempt-2', status: 'SUCCEEDED' },
+  }, op);
+  assert.equal(paid.status, 'PAID');
+  assert.equal(paid.receiptNumber, undefined);
+  for (const bad of [
+    { ...base, orderStatus: 'INVALID' },
+    { ...base, orderStatus: 'PAID', status: 'FAILED' },
+    { ...base, orderStatus: 'OPEN', attempt: [] },
+    { ...base, orderStatus: 'OPEN', attempt: { status: 'FAILED' } },
+    { ...base, orderStatus: 'OPEN', attempt: { attemptId: 'attempt-1', status: 'INVALID' } },
+    { ...base, orderStatus: 'OPEN', attemptId: 'other', attempt: { attemptId: 'attempt-1', status: 'FAILED' } },
+  ]) {
+    assert.throws(() => validatePaymentOrderStatus(bad, op),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE');
+  }
+});
+
+test('A12 company refresh accepts canonical OrderView and rejects another order identity', async () => {
+  const token = 'tok-company-a12-canonical';
+  const originalFetch = globalThis.fetch;
+  registerSessionAccountContext({
+    accessToken: token, accountContext: 'COMPANY',
+    user: { accountType: 'COMPANY' } as never,
+  });
+  let responseOrderId = 'ord-company-1';
+  globalThis.fetch = (async () => makeJsonResponse({
+    orderId: responseOrderId, orderStatus: 'PENDING', revision: 2,
+    attempt: { attemptId: 'att-company-1', status: 'PENDING' },
+  })) as typeof fetch;
+  try {
+    const result = await citizenApi.getPaymentOrderStatus(token, 'ord-company-1', undefined, { baseUrlOverride: PROD_BASE_URL });
+    assert.equal(result.status, 'ORDER_CREATED');
+    assert.equal(result.attemptId, 'att-company-1');
+    responseOrderId = 'ord-other';
+    await assert.rejects(
+      citizenApi.getPaymentOrderStatus(token, 'ord-company-2', undefined, { baseUrlOverride: PROD_BASE_URL }),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearSessionAccountContext(token);
+  }
+});
+
 test('V4.4 Released Report (A80 -> A50 -> A71), Public A62 Payment Catalogs, and Composite Dashboard/Reports', async () => {
   const sampleApp = makeSampleApplication({ status: 'REPORT_RELEASED', reports: [] });
   const origFetch = globalThis.fetch;

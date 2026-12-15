@@ -1714,11 +1714,45 @@ export function validatePaymentOrderStatus(
   if (!orderId) {
     throwUnexpectedResponse(operationId, 'PaymentOrderStatusSnapshot is missing required orderId/paymentId.');
   }
-  const status = requireEnum(raw, 'status', VALID_PAYMENT_STATUSES, operationId, 'PaymentOrderStatusSnapshot');
+  // A12 returns the canonical SQL OrderView, not the UI's PaymentOrder shape.
+  // OPEN is still an active/retryable order even if its most recent attempt failed.
+  // Do not turn an attempt outcome into an order outcome or manufacture a receipt number.
+  let status: PaymentStatus;
+  let attemptId = optionalString(raw, 'attemptId', operationId, 'PaymentOrderStatusSnapshot');
+  if (Object.hasOwn(raw, 'orderStatus')) {
+    const canonicalId = requireNonEmptyString(raw, 'orderId', operationId, 'OrderView');
+    if (canonicalId !== orderId) {
+      throwUnexpectedResponse(operationId, 'A12 order identity is inconsistent.');
+    }
+    const orderStatus = requireEnum(
+      raw, 'orderStatus', new Set(['OPEN', 'PENDING', 'PAID', 'EXPIRED', 'CANCELLED'] as const),
+      operationId, 'OrderView'
+    );
+    status = orderStatus === 'OPEN' || orderStatus === 'PENDING' ? 'ORDER_CREATED' : orderStatus;
+    if (Object.hasOwn(raw, 'status') && raw.status !== status) {
+      throwUnexpectedResponse(operationId, 'A12 order status conflicts with the projected status.');
+    }
+    if (raw.attempt !== undefined && raw.attempt !== null) {
+      if (!isPlainObject(raw.attempt)) {
+        throwUnexpectedResponse(operationId, 'A12 attempt must be an object.');
+      }
+      const canonicalAttemptId = requireNonEmptyString(raw.attempt, 'attemptId', operationId, 'AttemptView');
+      requireEnum(
+        raw.attempt, 'status', new Set(['PENDING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED'] as const),
+        operationId, 'AttemptView'
+      );
+      if (attemptId !== undefined && attemptId !== canonicalAttemptId) {
+        throwUnexpectedResponse(operationId, 'A12 attempt identity is inconsistent.');
+      }
+      attemptId = canonicalAttemptId;
+    }
+  } else {
+    status = requireEnum(raw, 'status', VALID_PAYMENT_STATUSES, operationId, 'PaymentOrderStatusSnapshot');
+  }
   return {
     orderId,
     status,
-    attemptId: optionalString(raw, 'attemptId', operationId, 'PaymentOrderStatusSnapshot'),
+    attemptId,
     receiptNumber: optionalString(raw, 'receiptNumber', operationId, 'PaymentOrderStatusSnapshot'),
     updatedAt: optionalIsoTimestamp(raw, 'updatedAt', operationId, 'PaymentOrderStatusSnapshot'),
   };
