@@ -307,10 +307,18 @@ export interface CompanyRosterCitizenUpdatePayload {
   readonly tradeCategory: string;
 }
 
+export interface EvidenceResponseDocumentReference {
+  readonly fileId: string;
+  readonly fieldId: 'F-0474';
+  readonly parentType: 'REQUEST_RESPONSE';
+  readonly parentId: string;
+  readonly parentVersion: number;
+}
+
 export interface EvidenceResponseOptions {
   readonly baseUrlOverride?: string;
-  /** FileView.fileId from an A05 upload scoped to this same REQUEST_RESPONSE parent. */
-  readonly responseDocumentId?: string;
+  /** A05 FileView scope returned by uploadEvidenceResponseDocument for this exact request. */
+  readonly responseDocument?: EvidenceResponseDocumentReference;
 }
 
 export interface FM02PersonalInfo {
@@ -551,6 +559,8 @@ export interface FileView {
 export interface UploadAttachmentView extends FileView {
   readonly parentVersion: number;
 }
+
+export interface RequestResponseUploadAttachment extends UploadAttachmentView, EvidenceResponseDocumentReference {}
 
 /** Step 2: Receipt confirmed after uploading verified binary bytes to the staged upload URL. */
 export interface UploadBytesReceipt {

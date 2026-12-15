@@ -398,7 +398,13 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
       UUID_KEY_1,
       {
         baseUrlOverride: PROD_BASE_URL,
-        responseDocumentId: '33333333-3333-4333-8333-333333333333',
+        responseDocument: {
+          fileId: '33333333-3333-4333-8333-333333333333',
+          fieldId: 'F-0474',
+          parentType: 'REQUEST_RESPONSE',
+          parentId: 'req-v54-01',
+          parentVersion: 1,
+        },
       }
     );
 
@@ -696,6 +702,13 @@ test('FM08 A27 emits only F-0473 and one request-scoped F-0474 file ID, then rea
   const originalFetch = globalThis.fetch;
   let submitBody: Record<string, unknown> | undefined;
   let calls = 0;
+  const scopedDocument = {
+    fileId,
+    fieldId: 'F-0474',
+    parentType: 'REQUEST_RESPONSE',
+    parentId: 'request-fm08',
+    parentVersion: 3,
+  } as const;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     calls += 1;
     const url = new URL(String(input));
@@ -723,6 +736,23 @@ test('FM08 A27 emits only F-0473 and one request-scoped F-0474 file ID, then rea
     return makeEnvelope({}, 404);
   }) as typeof fetch;
   try {
+    await assert.rejects(
+      () => citizenApi.submitEvidenceRequestResponse(
+        'tok-valid-fm08',
+        sampleApp.applicationId,
+        'request-fm08',
+        'Information response',
+        3,
+        UUID_KEY_1,
+        {
+          baseUrlOverride: PROD_BASE_URL,
+          responseDocument: { ...scopedDocument, parentId: 'request-other' },
+        }
+      ),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
+    );
+    assert.equal(calls, 0, 'A27 must reject a document attached to a different REQUEST_RESPONSE parent before network dispatch');
+
     const updated = await citizenApi.submitEvidenceRequestResponse(
       'tok-valid-fm08',
       sampleApp.applicationId,
@@ -730,7 +760,7 @@ test('FM08 A27 emits only F-0473 and one request-scoped F-0474 file ID, then rea
       'Information response',
       3,
       UUID_KEY_1,
-      { baseUrlOverride: PROD_BASE_URL, responseDocumentId: fileId }
+      { baseUrlOverride: PROD_BASE_URL, responseDocument: scopedDocument }
     );
     assert.equal(updated.updatedCase?.applicationId, sampleApp.applicationId);
     assert.equal(calls, 2);
@@ -792,6 +822,8 @@ test('A04/A05 evidence upload is bound to REQUEST_RESPONSE and returns the autho
       { baseUrlOverride: PROD_BASE_URL }
     );
     assert.equal(attachment.fieldId, 'F-0474');
+    assert.equal(attachment.parentType, 'REQUEST_RESPONSE');
+    assert.equal(attachment.parentId, 'request-01');
     assert.equal(attachment.parentVersion, 4);
     assert.equal(captured.length, 3);
     assert.deepEqual(captured[0].body, {

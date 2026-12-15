@@ -122,6 +122,7 @@ import {
   type SimulatedPaymentOptions,
   type UploadStageDescriptor,
   type RequestResponseUploadStageDescriptor,
+  type RequestResponseUploadAttachment,
   type UploadAttachmentView,
   type VerificationReport,
 } from '../contracts/types';
@@ -2027,7 +2028,7 @@ export const citizenApi = {
     expectedVersion: number,
     file: File,
     options?: { baseUrlOverride?: string }
-  ): Promise<UploadAttachmentView> {
+  ): Promise<RequestResponseUploadAttachment> {
     const operationId = CITIZEN_API_OPERATIONS.DOC_UPLOAD.operationId;
     if (!file || file.size < 1 || !file.name.trim() || !file.type.trim()) {
       throw new ApiClientError({
@@ -2142,7 +2143,11 @@ export const citizenApi = {
         statusCode: 502,
       });
     }
-    return attached;
+    return {
+      ...attached,
+      parentType: 'REQUEST_RESPONSE',
+      parentId: requestId,
+    };
   },
 
   async removeDocument(
@@ -2597,6 +2602,26 @@ export const citizenApi = {
         fieldErrors: { expectedVersion: 'validation.required' },
       });
     }
+    const responseDocument = options?.responseDocument;
+    if (
+      responseDocument &&
+      (
+        responseDocument.parentType !== 'REQUEST_RESPONSE' ||
+        responseDocument.parentId !== requestId ||
+        responseDocument.fieldId !== 'F-0474' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(responseDocument.fileId) ||
+        !Number.isSafeInteger(responseDocument.parentVersion) ||
+        responseDocument.parentVersion !== requestVersion
+      )
+    ) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Evidence response file must be attached to this request at the current version.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { 'F-0474': 'validation.documentParentMismatch' },
+      });
+    }
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       const updatedApp = await runSandboxOperation(
         CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE,
@@ -2626,7 +2651,7 @@ export const citizenApi = {
     try {
       fields = serializeCanonicalFM08Fields({
         responseNote,
-        responseDocumentId: options?.responseDocumentId,
+        responseDocumentId: options?.responseDocument?.fileId,
       });
     } catch {
       throw new ApiClientError({
