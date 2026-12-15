@@ -2145,6 +2145,7 @@ export const citizenApi = {
     }
     return {
       ...attached,
+      fieldId: 'F-0474',
       parentType: 'REQUEST_RESPONSE',
       parentId: requestId,
     };
