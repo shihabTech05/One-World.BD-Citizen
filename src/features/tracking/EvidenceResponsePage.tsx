@@ -17,7 +17,7 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { CitizenApplication, UploadAttachmentView } from '../../api/contracts/types';
+import type { CitizenApplication, RequestResponseUploadAttachment } from '../../api/contracts/types';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
@@ -46,8 +46,7 @@ export function EvidenceResponsePage() {
   const [responseNote, setResponseNote] = useState('');
   const [noteError, setNoteError] = useState<string | undefined>(undefined);
   const [uploadingFile, setUploadingFile] = useState(false);
-  const [responseAttachment, setResponseAttachment] = useState<UploadAttachmentView | null>(null);
-  const [responseAttachmentRequestId, setResponseAttachmentRequestId] = useState<string | null>(null);
+  const [responseAttachment, setResponseAttachment] = useState<RequestResponseUploadAttachment | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -66,10 +65,7 @@ export function EvidenceResponsePage() {
   const respondMutation = useMutation({
     mutationFn: () => {
       const app = appQuery.data!;
-      const resolvedRequests =
-        requestsQuery.data && requestsQuery.data.length > 0
-          ? requestsQuery.data
-          : app.evidenceRequests;
+      const resolvedRequests = requestsQuery.data ?? app.evidenceRequests;
       const openReq = resolvedRequests.find((r) => r.status === 'OPEN');
       const requestVersion = openReq?.version ?? openReq?.revision;
       if (!openReq || !Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
@@ -80,7 +76,14 @@ export function EvidenceResponsePage() {
           statusCode: 400,
         });
       }
-      if (openReq.requiredSlots.length > 0 && (!responseAttachment || responseAttachmentRequestId !== openReq.requestId)) {
+      const responseAttachmentMatchesRequest =
+        responseAttachment?.parentType === 'REQUEST_RESPONSE' &&
+        responseAttachment.parentId === openReq.requestId &&
+        responseAttachment.fieldId === 'F-0474';
+      if (
+        (openReq.requiredSlots.length > 0 && !responseAttachment) ||
+        (responseAttachment !== null && !responseAttachmentMatchesRequest)
+      ) {
         throw new ApiClientError({
           code: 'VALIDATION_ERROR',
           message: dict.evidence.responseFileRequired,
@@ -98,7 +101,7 @@ export function EvidenceResponsePage() {
         responseVersion,
         createIdempotencyKey(`evd-${openReq.requestId}`),
         {
-          ...(responseAttachment ? { responseDocumentId: responseAttachment.fileId } : {}),
+          ...(responseAttachment ? { responseDocument: responseAttachment } : {}),
         }
       );
     },
@@ -132,7 +135,11 @@ export function EvidenceResponsePage() {
     if (!file) return;
     const latestRequest = resolvedRequests.find((request) => request.requestId === openRequest?.requestId);
     const currentVersion = latestRequest?.version ?? latestRequest?.revision;
-    const expectedVersion = responseAttachment?.parentVersion ?? currentVersion;
+    const existingAttachmentForRequest =
+      latestRequest && responseAttachment?.parentId === latestRequest.requestId
+        ? responseAttachment
+        : null;
+    const expectedVersion = existingAttachmentForRequest?.parentVersion ?? currentVersion;
     if (!latestRequest || !Number.isSafeInteger(expectedVersion) || (expectedVersion as number) < 1) {
       setErrorMsg(dict.evidence.missingRequestVersion);
       return;
@@ -147,7 +154,6 @@ export function EvidenceResponsePage() {
         file
       );
       setResponseAttachment(attachment);
-      setResponseAttachmentRequestId(latestRequest.requestId);
       await requestsQuery.refetch();
     } catch (err) {
       reportClientDiagnostic('EvidenceResponsePage.uploadRequestScopedEvidence', err);
@@ -175,10 +181,7 @@ export function EvidenceResponsePage() {
   }
 
   const app = appQuery.data;
-  const resolvedRequests =
-    requestsQuery.data && requestsQuery.data.length > 0
-      ? requestsQuery.data
-      : app.evidenceRequests;
+  const resolvedRequests = requestsQuery.data ?? app.evidenceRequests;
   const openRequest = resolvedRequests.find((r) => r.status === 'OPEN');
 
   if (!openRequest) {
@@ -319,7 +322,15 @@ export function EvidenceResponsePage() {
                       setNoteError(dict.validation.requiredMin3);
                       return;
                     }
-                    if (openRequest?.requiredSlots.length && (!responseAttachment || responseAttachmentRequestId !== openRequest.requestId)) {
+                    if (
+                      openRequest?.requiredSlots.length &&
+                      (
+                        !responseAttachment ||
+                        responseAttachment.parentType !== 'REQUEST_RESPONSE' ||
+                        responseAttachment.parentId !== openRequest.requestId ||
+                        responseAttachment.fieldId !== 'F-0474'
+                      )
+                    ) {
                       setErrorMsg(dict.evidence.responseFileRequired);
                       return;
                     }
