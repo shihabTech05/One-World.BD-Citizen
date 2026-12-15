@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -339,59 +340,90 @@ export async function runHostedLifecycleAcceptance(options: {
     }
   }
 
-  // 6. Global logout revocation + post-logout token rejection + file-grant denial
+  // 6. Real A50/A71 evidence: first redeem an authorized current intake file,
+  // explicitly revoke grants (A77), then deny the SAME previously working URL.
+  // A nonexistent URL returning 404 is never evidence of revocation.
   if (activeToken) {
+    const headers = { apikey: options.supabaseAnonKey, Authorization: 'Bearer ' + activeToken };
+    const call = (url: string, init?: RequestInit) => {
+      const mergedHeaders = new Headers(headers);
+      new Headers(init?.headers).forEach((value, key) => mergedHeaders.set(key,value));
+      return fetchFn(url, {...init, headers:mergedHeaders, signal:AbortSignal.timeout(10000), redirect:'error'});
+    };
+    const getData = async <T>(url: string, init?: RequestInit): Promise<T> => {
+      const response = await call(url, init);
+      if (response.status !== 200) throw new Error('Hosted operation unsuccessful');
+      return unwrapApiResponseEnvelope<T>(await response.json(), 'OW_CIT_AUTH_007');
+    };
+    const deny = (r: Response) => r.status === 401 || r.status === 403 || r.status === 404;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let verifiedGrantUrl: string | undefined;
+    let revokedGrant = false;
     try {
-      const logoutRes = await fetchFn(`${options.supabaseUrl}/auth/v1/logout?scope=global`, {
-        method: 'POST',
-        headers: {
-          apikey: options.supabaseAnonKey,
-          Authorization: `Bearer ${activeToken}`,
-        },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'error',
+      if (checks.individualAuth === 'PASS' && checks.sessionRestoration === 'PASS') {
+        const list = await getData<{items?: {caseId?: string}[]}>(options.apiBaseUrl+'/me/cases?locale=EN&limit=20');
+        if (!Array.isArray(list.items)) throw new Error('Invalid case list');
+        for (const item of list.items.slice(0,20)) {
+          if (typeof item.caseId !== 'string' || !uuid.test(item.caseId)) throw new Error('Invalid case identity');
+          const detail = await getData<{caseId?: string; documents?: {fileId?: string; mimeType?: string; sha256?: string; sizeBytes?: number}[]}>(options.apiBaseUrl+'/cases/'+item.caseId+'?locale=EN');
+          if (detail.caseId !== item.caseId || !Array.isArray(detail.documents)) throw new Error('Invalid case detail');
+          const file = detail.documents.find(d => typeof d.fileId === 'string' && uuid.test(d.fileId) &&
+            typeof d.sha256 === 'string' && /^[a-f0-9]{64}$/.test(d.sha256) &&
+            typeof d.sizeBytes === 'number' && Number.isSafeInteger(d.sizeBytes) && d.sizeBytes > 0 && d.sizeBytes <= 10*1024*1024 &&
+            ['application/pdf','image/jpeg','image/png'].includes(d.mimeType ?? ''));
+          if (!file) continue;
+          const grant = await getData<{grantUrl?: string; fileId?: string; mimeType?: string}>(options.apiBaseUrl+'/files/'+file.fileId+'/grant', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({purpose:'INTAKE',requestKey:randomUUID()}),
+          });
+          const prefix = options.apiBaseUrl+'/files/grants/';
+          if (grant.fileId !== file.fileId || grant.mimeType !== file.mimeType || typeof grant.grantUrl !== 'string' ||
+              !grant.grantUrl.startsWith(prefix) || !/^[a-f0-9]{64}$/.test(grant.grantUrl.slice(prefix.length))) throw new Error('Invalid grant binding');
+          const bytesResponse = await call(grant.grantUrl);
+          if (bytesResponse.status !== 200 || bytesResponse.headers.get('content-type')?.split(';')[0] !== file.mimeType) throw new Error('Grant did not yield authorized bytes');
+          const bytes = Buffer.from(await bytesResponse.arrayBuffer());
+          if (bytes.length !== file.sizeBytes || createHash('sha256').update(bytes).digest('hex') !== file.sha256) throw new Error('File checksum mismatch');
+          verifiedGrantUrl = grant.grantUrl;
+          break;
+        }
+      }
+      if (!verifiedGrantUrl) notes.push('Hosted lifecycle: no authorized intake document with verified bytes; file-grant acceptance remains unverified.');
+    } catch {
+      checks.fileGrantRevocation = 'FAIL';
+      notes.push('Hosted lifecycle: actual A50/A71 positive file proof failed.');
+    }
+    try {
+      const revoke = await getData<{accepted?: boolean}>(options.apiBaseUrl+'/session/revoke-file-grants', {
+        method: 'POST', headers: {'Content-Type':'application/json'}, body:'{}',
       });
-      const postLogoutUserRes = await fetchFn(`${options.supabaseUrl}/auth/v1/user`, {
-        headers: {
-          apikey: options.supabaseAnonKey,
-          Authorization: `Bearer ${activeToken}`,
-        },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'error',
-      });
-      const postLogoutGrantRes = await fetchFn(`${options.apiBaseUrl}/files/grants/revoked-probe`, {
-        headers: {
-          apikey: options.supabaseAnonKey,
-          Authorization: `Bearer ${activeToken}`,
-        },
-        signal: AbortSignal.timeout(6000),
-        redirect: 'error',
-      });
-
-      const logoutOk =
-        (logoutRes.status === 200 || logoutRes.status === 204) &&
-        (postLogoutUserRes.status === 401 || postLogoutUserRes.status === 403);
+      if (revoke.accepted !== true) throw new Error('A77 not accepted');
+      if (verifiedGrantUrl) {
+        const denied = await call(verifiedGrantUrl);
+        const stillActive = await call(options.apiBaseUrl+'/session/access');
+        revokedGrant = deny(denied) && stillActive.status === 200;
+        if (!revokedGrant) checks.fileGrantRevocation = 'FAIL';
+      }
+    } catch {
+      checks.fileGrantRevocation = 'FAIL';
+      notes.push('Hosted lifecycle: explicit A77 file-grant revocation failed.');
+    }
+    try {
+      const logoutRes = await call(options.supabaseUrl+'/auth/v1/logout?scope=global', {method:'POST'});
+      const postLogoutUserRes = await call(options.supabaseUrl+'/auth/v1/user');
+      const postLogoutAccess = await call(options.apiBaseUrl+'/session/access');
+      const logoutOk = (logoutRes.status === 200 || logoutRes.status === 204) &&
+        (postLogoutUserRes.status === 401 || postLogoutUserRes.status === 403) &&
+        (postLogoutAccess.status === 401 || postLogoutAccess.status === 403);
       checks.logoutRevocation = logoutOk ? 'PASS' : 'FAIL';
-      notes.push(
-        logoutOk
-          ? 'Hosted lifecycle: global logout revoked access token (post-logout /auth/v1/user denied).'
-          : `Hosted lifecycle: logout revocation check failed (logout=${logoutRes.status}, postUser=${postLogoutUserRes.status}).`
-      );
-
-      const grantDenied =
-        postLogoutGrantRes.status === 401 ||
-        postLogoutGrantRes.status === 403 ||
-        postLogoutGrantRes.status === 404;
-      checks.fileGrantRevocation = grantDenied ? 'PASS' : 'FAIL';
-      notes.push(
-        grantDenied
-          ? `Hosted lifecycle: post-logout file grant access denied (HTTP ${postLogoutGrantRes.status}).`
-          : `Hosted lifecycle: post-logout file grant unexpectedly returned HTTP ${postLogoutGrantRes.status}.`
-      );
+      notes.push(logoutOk ? 'Hosted lifecycle: provider and application session access denied after logout.' : 'Hosted lifecycle: logout did not revoke both provider and application access.');
+      if (verifiedGrantUrl && revokedGrant && checks.fileGrantRevocation !== 'FAIL') {
+        checks.fileGrantRevocation = deny(await call(verifiedGrantUrl)) ? 'PASS' : 'FAIL';
+        notes.push(checks.fileGrantRevocation === 'PASS' ? 'Hosted lifecycle: actual checksum-verified grant denied after explicit revocation and logout.' : 'Hosted lifecycle: previously verified grant remained accessible after logout.');
+      }
     } catch {
       checks.logoutRevocation = 'FAIL';
       checks.fileGrantRevocation = 'FAIL';
-      notes.push('Hosted lifecycle: logout / file-grant revocation probe threw.');
+      notes.push('Hosted lifecycle: logout / verified-grant probe failed.');
     }
   }
 
