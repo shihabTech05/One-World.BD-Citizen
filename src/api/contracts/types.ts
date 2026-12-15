@@ -560,7 +560,8 @@ export interface UploadAttachmentView extends FileView {
   readonly parentVersion: number;
 }
 
-export interface RequestResponseUploadAttachment extends UploadAttachmentView, EvidenceResponseDocumentReference {}
+export type RequestResponseUploadAttachment =
+  Omit<UploadAttachmentView, 'fieldId'> & EvidenceResponseDocumentReference;
 
 /** Step 2: Receipt confirmed after uploading verified binary bytes to the staged upload URL. */
 export interface UploadBytesReceipt {
