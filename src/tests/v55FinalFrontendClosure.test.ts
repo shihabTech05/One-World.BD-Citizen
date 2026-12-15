@@ -249,6 +249,11 @@ test('V5.5 — ApplicationsListPage, ApplicationDetailPage, and EvidenceResponse
       evidenceSrc.includes('requestsQuery.refetch();'),
     'EvidenceResponsePage ErrorState onRetry must refetch its application and request queries'
   );
+  assert.equal(
+    (evidenceSrc.match(/const resolvedRequests = requestsQuery\.data \?\? app\.evidenceRequests;/g) ?? []).length,
+    2,
+    'An empty authoritative A16 request list must not be replaced by stale CaseView evidenceRequests'
+  );
 });
 
 test('V5.5 — Consolidated 5-dimension register integrity (no fabricated hosted/production PASS)', () => {
