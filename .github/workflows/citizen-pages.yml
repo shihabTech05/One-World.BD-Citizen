@@ -17,6 +17,8 @@ on:
 permissions:
   contents: read
   pages: read
+# Public deployment configuration is pinned to the approved Supabase project.
+# The publishable client key is intentionally public. Private test credentials remain secrets.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -82,9 +84,9 @@ jobs:
       - name: Evaluate hosted acceptance release gate before certified build
         if: steps.channel.outputs.release_channel == 'certified-production'
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
@@ -95,9 +97,9 @@ jobs:
       - name: Build bundle
         env:
           VITE_PUBLIC_BASE: /One-World.BD-Citizen/
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           VITE_ENABLE_DEV_SANDBOX: 'false'
           VITE_RELEASE_CHANNEL: ${{ steps.channel.outputs.release_channel }}
           OWBD_RELEASE_GATE_ACCEPTED: ${{ steps.channel.outputs.release_channel == 'certified-production' && 'true' || 'false' }}
@@ -129,9 +131,9 @@ jobs:
           fi
       - name: Run release gate verification & check dist release metadata
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL || '' }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD || '' }}
@@ -177,9 +179,9 @@ jobs:
       - run: npm ci
       - name: Enforce certified B01 hosted release gate prior to deployment
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
@@ -228,8 +230,8 @@ jobs:
           node-version: '22'
       - name: Actual restricted candidate managed acceptance diagnostic
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
           OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
