@@ -415,6 +415,27 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
   const sample = makeApp({ status: 'REOPENED_FOR_CORRECTION', isLocked: false, revision: 5 });
   const savedAfterDraft = { ...sample, revision: 6 };
   const finalizedApp = { ...sample, revision: 7, status: 'BD_OFFICE_INTAKE' as const, isLocked: true };
+  const evidenceRespondedApp = {
+    ...sample,
+    revision: 6,
+    status: 'BD_OFFICE_INTAKE' as const,
+    isLocked: true,
+    evidenceRequests: [
+      {
+        requestId: 'req-1',
+        applicationId: sample.applicationId,
+        createdAt: '2026-12-14T10:00:00.000Z',
+        dueDate: '2026-12-20T10:00:00.000Z',
+        office: 'SERBIA_OFFICE' as const,
+        status: 'SUBMITTED' as const,
+        reasonEn: 'Provide the requested evidence.',
+        reasonBn: 'Provide the requested evidence.',
+        requiredSlots: [],
+        allowReopenedCorrection: false,
+        version: 6,
+      },
+    ],
+  };
   const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -427,6 +448,9 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     }
     if (url.endsWith(`/cases/${sample.applicationId}/preview`)) {
       return makeEnvelope(savedAfterDraft);
+    }
+    if (url.endsWith('/me/requests/req-1/response')) {
+      return makeEnvelope(evidenceRespondedApp);
     }
     return makeEnvelope(finalizedApp);
   }) as typeof fetch;

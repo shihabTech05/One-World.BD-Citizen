@@ -464,6 +464,44 @@ async function fetchHostedReferenceOptionsRaw(
   return { en, bn };
 }
 
+function buildEvidenceResponseViewFromApplication(
+  app: CitizenApplication,
+  expectedApplicationId: string,
+  expectedRequestId: string,
+  operationId: string
+): EvidenceRequestResponseView {
+  const matched = app.evidenceRequests.find((request) => request.requestId === expectedRequestId);
+  const responseVersion = matched?.version ?? matched?.revision;
+  if (
+    app.applicationId !== expectedApplicationId ||
+    !matched ||
+    matched.applicationId !== expectedApplicationId ||
+    matched.status === 'OPEN' ||
+    typeof responseVersion !== 'number' ||
+    !Number.isSafeInteger(responseVersion) ||
+    responseVersion < 1
+  ) {
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'A27 response does not confirm the submitted state of the requested evidence request.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+
+  return {
+    requestId: matched.requestId,
+    applicationId: matched.applicationId,
+    status: matched.status,
+    version: responseVersion,
+    ...(matched.respondedAt !== undefined ? { respondedAt: matched.respondedAt } : {}),
+    ...(matched.applicantResponseNote !== undefined
+      ? { applicantResponseNote: matched.applicantResponseNote }
+      : {}),
+    updatedCase: app,
+  };
+}
+
 export const citizenApi = {
   async getReferenceDatasets(
     signal?: AbortSignal,
@@ -2645,16 +2683,12 @@ export const citizenApi = {
             idempotencyKey
           )
       );
-      const matched = updatedApp.evidenceRequests.find((r) => r.requestId === requestId);
-      return {
+      return buildEvidenceResponseViewFromApplication(
+        updatedApp,
+        applicationId,
         requestId,
-        applicationId: updatedApp.applicationId,
-        status: matched?.status ?? 'SUBMITTED',
-        version: matched?.version ?? matched?.revision ?? updatedApp.revision,
-        respondedAt: matched?.respondedAt,
-        applicantResponseNote: matched?.applicantResponseNote ?? responseNote.trim(),
-        updatedCase: updatedApp,
-      };
+        operationId
+      );
     }
 
     let fields: Record<string, unknown>;
@@ -2718,16 +2752,12 @@ export const citizenApi = {
     });
 
     if (parsed.kind === 'FULL_APP') {
-      const matched = parsed.app.evidenceRequests.find((r) => r.requestId === requestId);
-      return {
+      return buildEvidenceResponseViewFromApplication(
+        parsed.app,
+        applicationId,
         requestId,
-        applicationId: parsed.app.applicationId,
-        status: matched?.status ?? 'SUBMITTED',
-        version: matched?.version ?? matched?.revision ?? parsed.app.revision,
-        respondedAt: matched?.respondedAt,
-        applicantResponseNote: matched?.applicantResponseNote ?? responseNote.trim(),
-        updatedCase: parsed.app,
-      };
+        operationId
+      );
     }
 
     // Refresh authoritative case projection via A17 GET /cases/{applicationId} after RequestView confirmation.

@@ -726,9 +726,23 @@ test('V4.9/V5.2 US-IND-08: Evidence replacement + A27 submission and Reopened Co
   // Remote A27 & A02->A07->A08 wire verification
   const origFetch = globalThis.fetch;
   const urls: string[] = [];
+  const remoteRequestVersion = (openReq.version ?? openReq.revision ?? 1) + 1;
+  const remoteEvdResponseApp = {
+    ...evdApp,
+    revision: evdApp.revision + 1,
+    status: 'BD_OFFICE_INTAKE' as const,
+    evidenceRequests: evdApp.evidenceRequests.map((request) =>
+      request.requestId === openReq.requestId
+        ? { ...request, status: 'SUBMITTED' as const, version: remoteRequestVersion }
+        : request
+    ),
+  };
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     urls.push(url);
+    if (url.endsWith(`/me/requests/${openReq.requestId}/response`)) {
+      return makeJsonEnvelope(remoteEvdResponseApp);
+    }
     if (url.endsWith(`/cases/${reopened.applicationId}/draft`)) {
       return makeJsonEnvelope({ ...reopened, revision: reopened.revision + 1 });
     }

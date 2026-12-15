@@ -528,11 +528,25 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
   const reopenedBase = await citizenApi.getApplicationDetail(token, 'app-ind-2026-003');
   const origFetch = globalThis.fetch;
   const remoteDispatches: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+  const remoteRequestVersion = (openEvdReq.version ?? openEvdReq.revision ?? 1) + 1;
+  const remoteEvdResponseApp = {
+    ...evdApp,
+    revision: evdApp.revision + 1,
+    status: 'BD_OFFICE_INTAKE' as const,
+    evidenceRequests: evdApp.evidenceRequests.map((request) =>
+      request.requestId === openEvdReq.requestId
+        ? { ...request, status: 'SUBMITTED' as const, version: remoteRequestVersion }
+        : request
+    ),
+  };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     remoteDispatches.push({ url, method, body });
+    if (url.endsWith(`/me/requests/${openEvdReq.requestId}/response`)) {
+      return makeJsonEnvelope(remoteEvdResponseApp);
+    }
     if (url.endsWith('/cases/app-ind-2026-003/draft')) {
       return makeJsonEnvelope({ ...reopenedBase, revision: 2 });
     }

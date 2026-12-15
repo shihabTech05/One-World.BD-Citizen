@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiClientError } from '../api/client/httpClient';
+import { ApiClientError, unwrapApiResponseEnvelope } from '../api/client/httpClient';
 import {
   buildCanonicalA02DraftBody,
+  CANONICAL_A02_FIELD_ALLOWLIST,
   clearAllStableDraftRequestKeys,
   normalizeCaseViewToApplicationInput,
   resolvePublishedNoticeVersion,
@@ -23,7 +24,7 @@ import {
 } from '../api/endpoints/citizenApi';
 import { devSandboxServer } from '../api/devSandbox/sandboxServer';
 import { createEmptyApplicationForm } from '../utilities/validation';
-import type { CitizenApplication, CompanyRosterCitizenCreatePayload } from '../api/contracts/types';
+import type { CitizenApplication, CompanyRosterCitizenCreatePayload, EvidenceResponseDocumentReference } from '../api/contracts/types';
 
 const PROD_BASE_URL = 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
 const UUID_KEY_1 = '11111111-1111-4111-8111-111111111111';
@@ -958,3 +959,184 @@ test('A02 canonical field groups and CaseView normalization keep server-only fac
   assert.equal(validated.createdAt, undefined);
 });
 
+
+
+test('Rev41 A02 field groups stay canonical and FM08 remains on the A27 contract', () => {
+  assert.deepEqual(CANONICAL_A02_FIELD_ALLOWLIST, {
+    FM02: ['F-0029', 'F-0320', 'F-0321'],
+    FM03: [
+      'F-0005', 'F-0003', 'F-0004', 'F-0710', 'F-0006', 'F-0008', 'F-0009',
+      'F-0011', 'F-0068', 'F-0069', 'F-0016', 'F-0017', 'F-0018', 'F-0217',
+      'F-0019', 'F-0107', 'F-0020', 'F-0021', 'F-0336', 'F-0330', 'F-0331',
+      'F-0334', 'F-0335', 'F-0010',
+    ],
+    FM04: ['F-0091', 'F-0122', 'F-0244', 'F-0123', 'F-0137', 'F-0139', 'F-0140', 'F-0110', 'F-0111', 'F-0799', 'R7X01'],
+    FM05: ['F-0267'],
+  });
+  assert.deepEqual(
+    serializeCanonicalFM08Fields({
+      responseNote: 'Approved response text',
+      responseDocumentId: '33333333-3333-4333-8333-333333333333',
+    }),
+    {
+      'F-0473': 'Approved response text',
+      'F-0474': '33333333-3333-4333-8333-333333333333',
+    }
+  );
+});
+
+test('A27 rejects F-0474 references with an invalid request parent, field, version, or UUID before dispatch', async () => {
+  const sampleApp = makeSampleApp();
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  const good = {
+    fileId: '33333333-3333-4333-8333-333333333333',
+    fieldId: 'F-0474',
+    parentType: 'REQUEST_RESPONSE',
+    parentId: 'request-parent-check',
+    parentVersion: 3,
+  } as const;
+  const invalidReferences = [
+    { ...good, parentType: 'APPLICATION_DRAFT' },
+    { ...good, parentId: 'another-request' },
+    { ...good, fieldId: 'F-0260' },
+    { ...good, fileId: 'not-a-uuid' },
+    { ...good, parentVersion: 2 },
+  ] as unknown as EvidenceResponseDocumentReference[];
+
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return makeEnvelope({});
+  }) as typeof fetch;
+  try {
+    for (const responseDocument of invalidReferences) {
+      await assert.rejects(
+        () =>
+          citizenApi.submitEvidenceRequestResponse(
+            'tok-valid-fm08-parent-check',
+            sampleApp.applicationId,
+            'request-parent-check',
+            'Information response',
+            3,
+            UUID_KEY_1,
+            { baseUrlOverride: PROD_BASE_URL, responseDocument }
+          ),
+        (err: unknown) => err instanceof ApiClientError && err.shape.code === 'VALIDATION_ERROR'
+      );
+    }
+    assert.equal(calls, 0, 'A27 must reject wrong parent scope before network dispatch');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('A27 full-app responses must carry matching authoritative request state without client fallbacks', async () => {
+  const sampleApp = makeSampleApp();
+  const originalFetch = globalThis.fetch;
+  const requestId = 'request-full-app-response';
+  let calls = 0;
+  let responseApp: CitizenApplication = { ...sampleApp, evidenceRequests: [] };
+  const makeFullAppResponse = (status: 'OPEN' | 'SUBMITTED', version?: number): CitizenApplication => ({
+    ...sampleApp,
+    evidenceRequests: [
+      {
+        requestId,
+        applicationId: sampleApp.applicationId,
+        createdAt: '2026-12-14T10:00:00.000Z',
+        dueDate: '2026-12-20T10:00:00.000Z',
+        office: 'SERBIA_OFFICE',
+        status,
+        reasonEn: 'Please provide the evidence response.',
+        reasonBn: 'Please provide the evidence response.',
+        requiredSlots: [],
+        allowReopenedCorrection: false,
+        ...(version !== undefined ? { version } : {}),
+      },
+    ],
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls += 1;
+    const url = new URL(String(input));
+    if (url.pathname.endsWith(`/me/requests/${requestId}/response`)) {
+      return makeEnvelope(responseApp);
+    }
+    return makeEnvelope({}, 404);
+  }) as typeof fetch;
+  const submit = () =>
+    citizenApi.submitEvidenceRequestResponse(
+      'tok-valid-fm08-full-app',
+      sampleApp.applicationId,
+      requestId,
+      'Information response',
+      3,
+      UUID_KEY_2,
+      { baseUrlOverride: PROD_BASE_URL }
+    );
+
+  try {
+    await assert.rejects(
+      submit(),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+    );
+
+    responseApp = makeFullAppResponse('OPEN', 4);
+    await assert.rejects(
+      submit(),
+      (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
+    );
+
+    responseApp = makeFullAppResponse('SUBMITTED', 4);
+    const accepted = await submit();
+    assert.equal(accepted.status, 'SUBMITTED');
+    assert.equal(accepted.version, 4);
+    assert.equal(accepted.applicantResponseNote, undefined, 'missing server response text stays unavailable');
+    assert.equal(accepted.updatedCase?.applicationId, sampleApp.applicationId);
+    assert.equal(calls, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('CaseView does not derive lifecycle timestamps from F-0323/F-0325 FieldMap values', () => {
+  const raw = {
+    caseId: 'case-caseview-time-01',
+    reference: 'OWBD-CASEVIEW-TIME-01',
+    applicationVersionId: '55555555-5555-4555-8555-555555555555',
+    revision: 2,
+    status: 'DRAFT',
+    fields: {
+      'F-0323': '2026-12-01T10:00:00.000Z',
+      'F-0325': '2026-12-02T10:00:00.000Z',
+    },
+    documents: [],
+    allowedActions: ['A02'],
+  };
+  const normalized = normalizeCaseViewToApplicationInput(raw) as Record<string, unknown>;
+  assert.equal('createdAt' in normalized, false);
+  assert.equal('submittedAt' in normalized, false);
+
+  const caseViewTimestamps = normalizeCaseViewToApplicationInput({
+    ...raw,
+    createdAt: '2026-12-03T10:00:00.000Z',
+    submittedAt: '2026-12-04T10:00:00.000Z',
+  }) as Record<string, unknown>;
+  assert.equal(caseViewTimestamps.createdAt, '2026-12-03T10:00:00.000Z');
+  assert.equal(caseViewTimestamps.submittedAt, '2026-12-04T10:00:00.000Z');
+});
+
+test('Response envelope accepts additive backendVersion metadata and remains compatible with older meta', () => {
+  const data = { accepted: true };
+  const baseMeta = {
+    contractVersion: '1.1',
+    requestId: 'req-backend-version',
+    serverTime: '2026-12-15T00:00:00.000Z',
+  };
+  assert.deepEqual(
+    unwrapApiResponseEnvelope(
+      { data, meta: { ...baseMeta, backendVersion: 'owbd-api-v2' } },
+      'A27'
+    ),
+    data
+  );
+  assert.deepEqual(unwrapApiResponseEnvelope({ data, meta: baseMeta }, 'A27'), data);
+});
