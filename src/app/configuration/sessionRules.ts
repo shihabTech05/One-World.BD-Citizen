@@ -2,9 +2,15 @@ import type { ApiErrorShape, AuthUserProfile, CitizenPermission } from '../../ap
 import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
 
 const CLIENT_REFERENCE_REGEX = /^(OWBD-[A-Z]{2,5}-[A-Z0-9]{3,12}|RL-\d{4}-\d{3,8})$/i;
+const CLAIM_OR_CLIENT_REFERENCE_REGEX =
+  /^(OWBD-[A-Z]{2,5}-[A-Z0-9]{3,12}|RL-\d{4}-\d{3,8}|CLM-[A-Z0-9]{2,10}-[A-Z0-9]{3,12}|CIT-ROS-[A-Z0-9-]{3,24})$/i;
 
 export function isValidClientReference(value: string): boolean {
   return CLIENT_REFERENCE_REGEX.test(value.trim());
+}
+
+export function isValidClaimOrClientReference(value: string): boolean {
+  return CLAIM_OR_CLIENT_REFERENCE_REGEX.test(value.trim());
 }
 
 export function isValidLoginIdentifier(value: string): boolean {
@@ -35,8 +41,61 @@ export function isSessionExpired(expiresAt: string, nowMs = Date.now()): boolean
   return expiryMs <= nowMs;
 }
 
-export function getDefaultPortalHome(user: Pick<AuthUserProfile, 'accountType'>): string {
-  return user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+const BLOCKED_ACCOUNT_STATUSES = new Set([
+  'SUSPENDED',
+  'INACTIVE',
+  'REVOKED',
+  'LOCKED',
+]);
+
+const RETIRED_CITIZEN_PATH_PATTERNS: readonly RegExp[] = [
+  /^\/auth\/register(?:\/|$)/i,
+  /^\/portal\/company(?:\/|$)/i,
+  /^\/portal\/applications\/new(?:\/|$)/i,
+  /^\/portal\/applications\/[^/]+\/edit(?:\/|$)/i,
+  /^\/portal\/applications\/[^/]+\/payment(?:\/|$)/i,
+];
+
+function extractPathOnly(candidate: string): string {
+  const trimmed = candidate.trim();
+  const pathPart = trimmed.split('?')[0].split('#')[0];
+  return pathPart.replace(/\/+$/, '') || '/';
+}
+
+export function isRetiredCitizenPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  const pathOnly = extractPathOnly(pathname);
+  return RETIRED_CITIZEN_PATH_PATTERNS.some((pattern) => pattern.test(pathOnly));
+}
+
+export function isEligibleIndividualClient(
+  user:
+    | (Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> & {
+        accountStatus?: AuthUserProfile['accountStatus'];
+      })
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  if (user.accountType !== 'INDIVIDUAL') return false;
+  if (user.accountStatus && BLOCKED_ACCOUNT_STATUSES.has(user.accountStatus)) {
+    return false;
+  }
+  return isAuthoritativeUserScopeConsistent(user);
+}
+
+export function getDefaultPortalHome(
+  user:
+    | (Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> & {
+        accountStatus?: AuthUserProfile['accountStatus'];
+      })
+    | null
+    | undefined
+): string {
+  if (isEligibleIndividualClient(user)) {
+    return '/portal/individual';
+  }
+  return '/portal/access-unavailable';
 }
 
 export function isAuthoritativeUserScopeConsistent(
@@ -78,38 +137,72 @@ export function hasAccountPermission(
 }
 
 export function isPortalPathAllowedForUser(
-  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'>,
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> & {
+    accountStatus?: AuthUserProfile['accountStatus'];
+  },
   pathname: string
 ): boolean {
-  if (!pathname.startsWith('/portal')) {
+  const pathOnly = extractPathOnly(pathname);
+  if (!pathOnly.startsWith('/portal')) {
     return false;
   }
-  if (!isAuthoritativeUserScopeConsistent(user)) {
+  if (isRetiredCitizenPath(pathOnly)) {
     return false;
   }
-  if (user.accountType === 'INDIVIDUAL' && pathname.startsWith('/portal/company')) {
+  if (!isEligibleIndividualClient(user)) {
     return false;
   }
-  if (user.accountType === 'COMPANY' && pathname.startsWith('/portal/individual')) {
+  if (pathOnly === '/portal/access-unavailable') {
     return false;
   }
-  if (pathname.startsWith('/portal/company/roster') && !hasAccountPermission(user, 'MANAGE_COMPANY_ROSTER')) {
+  if (pathOnly.startsWith('/portal/reports') && !hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS')) {
     return false;
   }
-  if (pathname.startsWith('/portal/reports') && !hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS')) {
-    return false;
+  if (
+    pathOnly === '/portal' ||
+    pathOnly === '/portal/individual' ||
+    pathOnly === '/portal/applications' ||
+    /^\/portal\/applications\/[^/]+(?:\/evidence)?$/.test(pathOnly) ||
+    pathOnly === '/portal/reports' ||
+    pathOnly === '/portal/notifications' ||
+    pathOnly === '/portal/profile'
+  ) {
+    return true;
   }
-  return true;
+  return false;
 }
 
 export function resolvePostAuthDestination(
-  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'>,
+  user: Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> & {
+    accountStatus?: AuthUserProfile['accountStatus'];
+  },
   requestedPath: string | null | undefined
 ): string {
   const defaultHome = getDefaultPortalHome(user);
+  if (defaultHome === '/portal/access-unavailable') {
+    return defaultHome;
+  }
   const sanitized = sanitizeInternalRedirect(requestedPath, defaultHome);
-  const pathOnly = sanitized.split('?')[0].split('#')[0];
+  const pathOnly = extractPathOnly(sanitized);
   return isPortalPathAllowedForUser(user, pathOnly) ? sanitized : defaultHome;
+}
+
+export function sanitizeNotificationActionPath(
+  actionPath: string | null | undefined,
+  user:
+    | (Pick<AuthUserProfile, 'accountType' | 'permissions' | 'companyId'> & {
+        accountStatus?: AuthUserProfile['accountStatus'];
+      })
+    | null
+    | undefined
+): string | null {
+  if (!actionPath || !user) return null;
+  const sanitized = sanitizeInternalRedirect(actionPath, '');
+  if (!sanitized) return null;
+  const pathOnly = extractPathOnly(sanitized);
+  if (isRetiredCitizenPath(pathOnly)) return null;
+  if (!isPortalPathAllowedForUser(user, pathOnly)) return null;
+  return sanitized;
 }
 
 export function isAuthFailureError(

@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert, Box, Button, Grid, Stack, Typography } from '@mui/material';
 import { GroupsOutlined as GroupsOutlinedIcon } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import {
@@ -22,18 +23,23 @@ import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
 export function CompanyDashboardPage() {
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
 
+  const queryScope = useMemo(
+    () => buildQueryScope(user, sessionGeneration),
+    [user, sessionGeneration]
+  );
+
   const summaryQuery = useQuery({
-    queryKey: ['dashboard-summary', user?.userId],
+    queryKey: citizenQueryKeys.dashboardSummary(queryScope),
     queryFn: ({ signal }) => citizenApi.getDashboardSummary(accessToken, signal),
     enabled: Boolean(accessToken),
   });
 
   const appsQuery = useQuery({
-    queryKey: ['applications', user?.userId],
+    queryKey: citizenQueryKeys.applications(queryScope),
     queryFn: ({ signal }) => citizenApi.listApplications(accessToken, signal),
     enabled: Boolean(accessToken),
   });
@@ -43,7 +49,8 @@ export function CompanyDashboardPage() {
   const summary = summaryQuery.data;
   const applications = appsQuery.data ?? [];
 
-  const columns: DataTableColumn<CitizenApplication>[] = [
+  const columns = useMemo<DataTableColumn<CitizenApplication>[]>(
+    () => [
     {
       id: 'code',
       label: dict.common.applicationId,
@@ -74,7 +81,7 @@ export function CompanyDashboardPage() {
     {
       id: 'claim',
       label: dict.company.claimStatusCol,
-      render: (row) => <StatusChip status={row.citizenClaimStatus} />,
+      render: (row) => {row.citizenClaimStatus ? <StatusChip status={row.citizenClaimStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>},
     },
     {
       id: 'status',
@@ -84,14 +91,14 @@ export function CompanyDashboardPage() {
     {
       id: 'payment',
       label: dict.common.payment,
-      render: (row) => <StatusChip status={row.paymentStatus} />,
+      render: (row) => {row.paymentStatus ? <StatusChip status={row.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>},
     },
     {
       id: 'updated',
       label: dict.common.updated,
       render: (row) => (
         <Typography variant="body2" color="text.secondary" className="tabular-nums" sx={{ whiteSpace: 'nowrap' }}>
-          {formatDateTime(row.updatedAt, language)}
+          {row.updatedAt ? formatDateTime(row.updatedAt, language) : '—'}
         </Typography>
       ),
     },
@@ -149,7 +156,9 @@ export function CompanyDashboardPage() {
         </Stack>
       ),
     },
-  ];
+    ],
+    [dict, language, navigate]
+  );
 
   return (
     <Box>
@@ -190,14 +199,14 @@ export function CompanyDashboardPage() {
               <Grid size={{ xs: 6, md: 3 }}>
                 <MetricCard
                   label={dict.dashboard.metricRoster}
-                  value={summary.rosterCitizenCount ?? 0}
+                  value={summary.rosterCitizenCount ?? '—'}
                   emphasis="primary"
                 />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <MetricCard
                   label={dict.dashboard.metricClaimed}
-                  value={summary.claimedCitizenCount ?? 0}
+                  value={summary.claimedCitizenCount ?? '—'}
                   emphasis="success"
                 />
               </Grid>
@@ -241,8 +250,8 @@ export function CompanyDashboardPage() {
               }
               renderMobileCard={(row) => (
                 <Stack spacing={1.25}>
-                  <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-                    <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <Typography variant="subtitle2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
                       {row.applicationCode}
                     </Typography>
                     <StatusChip status={row.status} />
@@ -254,8 +263,8 @@ export function CompanyDashboardPage() {
                       row.formData.fm02.fm02_full_name_bn
                     )}
                   </Typography>
-                  <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
-                    <StatusChip status={row.citizenClaimStatus} />
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    {row.citizenClaimStatus ? <StatusChip status={row.citizenClaimStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>}
                     <Button
                       size="small"
                       variant="outlined"

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CITIZEN_API_OPERATIONS } from '../api/contracts/operations';
-import { validateHostedHelpResponse } from '../api/contracts/runtimeValidators';
+import {
+  validateHostedHelpResponse,
+  validateHostedReferencePage,
+} from '../api/contracts/runtimeValidators';
 import {
   ApiClientError,
   buildContractRequestHeaders,
@@ -87,7 +90,7 @@ test('Hosted Functional Acceptance (A61): Live owbd-api-acceptance GET /help ret
   );
 });
 
-test('Hosted Contract Diagnostic (A62): Live owbd-api-acceptance GET /reference/options enforces 403 FORBIDDEN (not publicly readable)', async (t) => {
+test('Hosted Contract Diagnostic (A62): Live owbd-api-acceptance GET /reference/options enforces 403 FORBIDDEN and candidate v20 GET /reference/:set serves public catalogs', async (t) => {
   if (!(await canReachHostedSupabase())) {
     t.skip('Hosted Supabase endpoint unreachable in offline environment');
     return;
@@ -97,6 +100,7 @@ test('Hosted Contract Diagnostic (A62): Live owbd-api-acceptance GET /reference/
     () =>
       executeRemoteHttpRequest({
         contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+        pathParams: { set: 'options' },
         baseUrlOverride: ACCEPTANCE_URL,
         suppressSessionInvalidation: true,
       }),
@@ -106,6 +110,25 @@ test('Hosted Contract Diagnostic (A62): Live owbd-api-acceptance GET /reference/
       err.shape.code === 'FORBIDDEN' &&
       err.shape.contractVersion === '1.1'
   );
+
+  // Live candidate v20 public A62 catalogs: project_division & payment_channel return validated 200 OK pages
+  const divisionPage = await executeRemoteHttpRequest({
+    contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+    pathParams: { set: 'project_division' },
+    query: { locale: 'EN' },
+    baseUrlOverride: CANDIDATE_URL,
+    responseValidator: validateHostedReferencePage,
+  });
+  assert.ok(divisionPage.items.length >= 8);
+
+  const channelPage = await executeRemoteHttpRequest({
+    contract: CITIZEN_API_OPERATIONS.REF_GET_DATASETS,
+    pathParams: { set: 'payment_channel' },
+    query: { locale: 'EN' },
+    baseUrlOverride: CANDIDATE_URL,
+    responseValidator: validateHostedReferencePage,
+  });
+  assert.ok(channelPage.items.length >= 1);
 });
 
 /**

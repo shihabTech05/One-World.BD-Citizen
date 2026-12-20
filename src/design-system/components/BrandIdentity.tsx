@@ -30,13 +30,13 @@ const VARIANT_DIMENSIONS: Readonly<
   >
 > = {
   header: {
-    emblemHeightXs: 24,
+    emblemHeightXs: 21,
     emblemHeightMd: 32,
-    dividerHeightXs: 20,
+    dividerHeightXs: 18,
     dividerHeightMd: 26,
-    titleSizeXs: '0.96rem',
+    titleSizeXs: '0.86rem',
     titleSizeMd: '1.125rem',
-    gapXs: 0.75,
+    gapXs: 0.55,
     gapMd: 1.25,
   },
   sidebar: {
@@ -115,8 +115,8 @@ export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentit
       sx={{
         alignItems: 'center',
         gap: { xs: dims.gapXs, md: dims.gapMd },
-        flexShrink: 0,
         minWidth: 0,
+        maxWidth: '100%',
       }}
     >
       <Box
@@ -158,6 +158,8 @@ export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentit
             letterSpacing: '-0.015em',
             color: DESIGN_TOKENS.colors.brandPrimary,
             whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
           }}
         >
           {dict.brand.name}
@@ -187,7 +189,8 @@ export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentit
           alignItems: 'center',
           textDecoration: 'none',
           borderRadius: 1,
-          flexShrink: 0,
+          minWidth: 0,
+          maxWidth: '100%',
           '&:focus-visible': {
             outline: `2px solid ${DESIGN_TOKENS.colors.brandPrimary}`,
             outlineOffset: 3,

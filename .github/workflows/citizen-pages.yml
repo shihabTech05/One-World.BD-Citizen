@@ -16,12 +16,25 @@ on:
           - certified-production
 permissions:
   contents: read
+  pages: read
+# Public deployment configuration is pinned to the approved Supabase project.
+# The publishable client key is intentionally public. Private test credentials remain secrets.
 jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
       release_channel: ${{ steps.channel.outputs.release_channel }}
     steps:
+      - name: Read current Pages publication source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type'); then
+            echo "Pages publication source: $source"
+            if [ "$source" != workflow ]; then echo "::warning::Pages Source must be GitHub Actions to prevent legacy branch publication."; fi
+          else
+            echo "::warning::Current Pages source could not be read; verify repository Pages settings."
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -51,10 +64,13 @@ jobs:
           path: |
             ${{ runner.temp }}/citizen-pre-release.bundle
             ${{ runner.temp }}/citizen-pre-release.bundle.sha256
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun x tsx --test src/tests/*.test.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - name: Resolve release channel
         id: channel
         run: |
@@ -68,22 +84,26 @@ jobs:
       - name: Evaluate hosted acceptance release gate before certified build
         if: steps.channel.outputs.release_channel == 'certified-production'
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
         run: |
-          bun run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
+          npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
       - name: Build bundle
         env:
           VITE_PUBLIC_BASE: /One-World.BD-Citizen/
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           VITE_ENABLE_DEV_SANDBOX: 'false'
           VITE_RELEASE_CHANNEL: ${{ steps.channel.outputs.release_channel }}
           OWBD_RELEASE_GATE_ACCEPTED: ${{ steps.channel.outputs.release_channel == 'certified-production' && 'true' || 'false' }}
-        run: bun run build
+        run: npm run build
       - name: Verify compiled entry and SPA fallback
         run: |
           test -f dist/index.html
@@ -111,15 +131,19 @@ jobs:
           fi
       - name: Run release gate verification & check dist release metadata
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL || '' }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD || '' }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_COMPANY_EMAIL || '' }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_COMPANY_PASSWORD || '' }}
         run: |
           grep -q '"version": "R3.2.2"' dist/release.json
           grep -q '"revision": "B01-V1.5"' dist/release.json
           grep -q '"releaseChannel": "${{ steps.channel.outputs.release_channel }}"' dist/release.json
-          bun run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
+          npm run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -140,6 +164,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -147,15 +172,74 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
       - name: Enforce certified B01 hosted release gate prior to deployment
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
-        run: bun run verify:release-gate -- --channel=certified-production
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
+        run: npm run verify:release-gate -- --channel=certified-production
+      - name: Verify GitHub Actions publication source and current Main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          if [ "$source" != workflow ]; then
+            echo "::error::Select GitHub Actions under repository Settings > Pages > Source before production deployment."
+            exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
       - name: Deploy certified production artifact
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify published certified commit and public entry
+        run: |
+          set -euo pipefail
+          base="https://shihabtech05.github.io/One-World.BD-Citizen"
+          for i in {1..15}; do
+            if curl -fsSL "$base/release.json?run=$GITHUB_RUN_ID" | jq -e '.commit == env.GITHUB_SHA and .releaseChannel == "certified-production" and .certifiedRelease == true' >/dev/null && curl -fsSL "$base/" | grep -q '/One-World.BD-Citizen/assets/'; then
+              echo "Verified certified production commit $GITHUB_SHA"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Published certified release metadata or compiled entry missing/mismatched."
+          exit 1
+
+  # This isolated PR diagnostic is not a certified production release gate.
+  # No credentials are printed, uploaded or passed to a non-authoritative origin.
+  hosted_candidate_diagnostic:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual restricted candidate managed acceptance diagnostic
+        env:
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
+          OWBD_DIAGNOSTIC_REPORT: ${{ runner.temp }}/candidate-diagnostic.json
+        run: node scripts/diagnose-hosted-candidate.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restricted-candidate-diagnostic
+          path: ${{ runner.temp }}/candidate-diagnostic.json

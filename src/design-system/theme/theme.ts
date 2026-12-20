@@ -24,13 +24,13 @@ export function createCitizenTheme(language: LanguageCode) {
       primary: {
         main: DESIGN_TOKENS.colors.brandPrimary,
         dark: DESIGN_TOKENS.colors.brandPrimaryHover,
-        light: '#2A63A3',
+        light: '#168073',
         contrastText: '#FFFFFF',
       },
       secondary: {
         main: DESIGN_TOKENS.colors.brandSecondary,
         dark: DESIGN_TOKENS.colors.brandPrimaryHover,
-        light: '#335884',
+        light: '#1F6D64',
         contrastText: '#FFFFFF',
       },
       background: {
@@ -60,74 +60,82 @@ export function createCitizenTheme(language: LanguageCode) {
       },
     },
     shape: {
-      borderRadius: DESIGN_TOKENS.radius.md,
+      borderRadius: DESIGN_TOKENS.radius.lg,
     },
     typography: {
       fontFamily: activeFont,
       h1: {
         fontFamily: activeFont,
         fontWeight: 700,
+        fontSize: '1.75rem',
         letterSpacing: isBengali || isSerbian ? '0em' : '-0.02em',
-        lineHeight: isBengali ? 1.32 : 1.16,
+        lineHeight: isBengali ? '2.25rem' : '2.25rem',
       },
       h2: {
         fontFamily: activeFont,
         fontWeight: 700,
+        fontSize: '1.375rem',
         letterSpacing: isBengali || isSerbian ? '0em' : '-0.015em',
-        lineHeight: isBengali ? 1.35 : 1.22,
+        lineHeight: '1.875rem',
       },
       h3: {
         fontFamily: activeFont,
         fontWeight: 600,
+        fontSize: '1.125rem',
         letterSpacing: isBengali || isSerbian ? '0em' : '-0.01em',
-        lineHeight: isBengali ? 1.4 : 1.26,
+        lineHeight: '1.625rem',
       },
       h4: {
         fontFamily: activeFont,
         fontWeight: 600,
-        lineHeight: isBengali ? 1.42 : 1.3,
+        fontSize: '1.125rem',
+        lineHeight: '1.625rem',
       },
       h5: {
         fontFamily: activeFont,
         fontWeight: 600,
-        lineHeight: isBengali ? 1.45 : 1.35,
+        fontSize: '1.0625rem',
+        lineHeight: '1.5rem',
       },
       h6: {
         fontFamily: activeFont,
         fontWeight: 600,
-        lineHeight: isBengali ? 1.45 : 1.4,
+        fontSize: '1.0625rem',
+        lineHeight: '1.5rem',
       },
       subtitle1: {
         fontFamily: activeFont,
         fontWeight: 600,
-        lineHeight: isBengali ? 1.65 : 1.5,
+        fontSize: '1rem',
+        lineHeight: '1.5rem',
       },
       subtitle2: {
         fontFamily: activeFont,
         fontWeight: 600,
         fontSize: '0.875rem',
-        lineHeight: isBengali ? 1.6 : 1.45,
+        lineHeight: '1.25rem',
       },
       body1: {
         fontFamily: activeFont,
-        fontSize: '0.96875rem',
-        lineHeight: isBengali ? 1.72 : 1.6,
+        fontSize: '1rem',
+        lineHeight: isBengali ? '1.65rem' : '1.5rem',
       },
       body2: {
         fontFamily: activeFont,
         fontSize: '0.875rem',
-        lineHeight: isBengali ? 1.68 : 1.55,
+        lineHeight: isBengali ? '1.375rem' : '1.25rem',
       },
       button: {
         fontFamily: activeFont,
         fontWeight: 600,
+        fontSize: '0.9375rem',
         textTransform: 'none',
         letterSpacing: '0em',
       },
       caption: {
         fontFamily: activeFont,
-        fontSize: '0.78rem',
-        lineHeight: isBengali ? 1.55 : 1.42,
+        fontSize: '0.875rem',
+        lineHeight: '1.25rem',
       },
     },
     components: {
@@ -137,6 +145,7 @@ export function createCitizenTheme(language: LanguageCode) {
             backgroundColor: DESIGN_TOKENS.colors.canvas,
             color: DESIGN_TOKENS.colors.inkPrimary,
             fontFamily: activeFont,
+            fontSize: '1rem',
           },
         },
       },
@@ -147,14 +156,16 @@ export function createCitizenTheme(language: LanguageCode) {
         styleOverrides: {
           root: {
             borderRadius: DESIGN_TOKENS.radius.md,
-            minHeight: 40,
-            paddingLeft: 16,
-            paddingRight: 16,
+            minHeight: DESIGN_TOKENS.controls.buttonMinHeight,
+            minWidth: DESIGN_TOKENS.controls.touchTargetMin,
+            paddingLeft: 18,
+            paddingRight: 18,
+            fontSize: '0.9375rem',
             whiteSpace: 'nowrap',
             flexShrink: 0,
             transition: 'background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, color 150ms ease',
             '&:focus-visible': {
-              outline: `2px solid ${DESIGN_TOKENS.colors.brandPrimary}`,
+              outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
               outlineOffset: 2,
             },
           },
@@ -167,14 +178,16 @@ export function createCitizenTheme(language: LanguageCode) {
             },
           },
           sizeLarge: {
-            minHeight: 48,
+            minHeight: DESIGN_TOKENS.controls.buttonLargeHeight,
             paddingLeft: 24,
             paddingRight: 24,
+            fontSize: '1rem',
           },
           sizeSmall: {
-            minHeight: 36,
-            paddingLeft: 12,
-            paddingRight: 12,
+            minHeight: DESIGN_TOKENS.controls.buttonMinHeight,
+            paddingLeft: 14,
+            paddingRight: 14,
+            fontSize: '0.875rem',
           },
           outlined: {
             borderColor: DESIGN_TOKENS.colors.borderStrong,
@@ -182,6 +195,33 @@ export function createCitizenTheme(language: LanguageCode) {
               borderColor: DESIGN_TOKENS.colors.brandPrimary,
               backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
             },
+          },
+        },
+      },
+      MuiIconButton: {
+        styleOverrides: {
+          root: {
+            minWidth: DESIGN_TOKENS.controls.touchTargetMin,
+            minHeight: DESIGN_TOKENS.controls.touchTargetMin,
+            '&:focus-visible': {
+              outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+              outlineOffset: 2,
+            },
+          },
+        },
+      },
+      MuiListItemButton: {
+        styleOverrides: {
+          root: {
+            minHeight: DESIGN_TOKENS.controls.touchTargetMin,
+          },
+        },
+      },
+      MuiMenuItem: {
+        styleOverrides: {
+          root: {
+            minHeight: DESIGN_TOKENS.controls.touchTargetMin,
+            fontSize: '0.9375rem',
           },
         },
       },
@@ -237,6 +277,22 @@ export function createCitizenTheme(language: LanguageCode) {
           root: {
             borderRadius: DESIGN_TOKENS.radius.md,
             backgroundColor: DESIGN_TOKENS.colors.surface,
+            fontSize: '1rem',
+            '&:not(.MuiInputBase-multiline)': {
+              minHeight: DESIGN_TOKENS.controls.inputMinHeight,
+            },
+            '&.MuiInputBase-sizeSmall:not(.MuiInputBase-multiline)': {
+              minHeight: 48,
+            },
+            '& .MuiOutlinedInput-input:not(textarea)': {
+              paddingTop: 12,
+              paddingBottom: 12,
+            },
+            '& .MuiSelect-select': {
+              paddingTop: 12,
+              paddingBottom: 12,
+              minHeight: 'unset',
+            },
             '& fieldset': {
               borderColor: DESIGN_TOKENS.colors.borderStrong,
             },
@@ -244,7 +300,7 @@ export function createCitizenTheme(language: LanguageCode) {
               borderColor: DESIGN_TOKENS.colors.inkSecondary,
             },
             '&.Mui-focused fieldset': {
-              borderColor: DESIGN_TOKENS.colors.brandPrimary,
+              borderColor: DESIGN_TOKENS.colors.focusRing,
               borderWidth: 2,
             },
           },
@@ -254,9 +310,43 @@ export function createCitizenTheme(language: LanguageCode) {
         styleOverrides: {
           root: {
             color: DESIGN_TOKENS.colors.inkSecondary,
+            fontSize: '1rem',
             '&.Mui-focused': {
               color: DESIGN_TOKENS.colors.brandPrimary,
             },
+          },
+        },
+      },
+      MuiFormHelperText: {
+        styleOverrides: {
+          root: {
+            fontSize: '0.875rem',
+            lineHeight: 1.45,
+            marginTop: 6,
+          },
+        },
+      },
+      MuiFormControlLabel: {
+        styleOverrides: {
+          root: {
+            minHeight: DESIGN_TOKENS.controls.touchTargetMin,
+          },
+          label: {
+            fontSize: '1rem',
+          },
+        },
+      },
+      MuiCheckbox: {
+        styleOverrides: {
+          root: {
+            padding: 10,
+          },
+        },
+      },
+      MuiRadio: {
+        styleOverrides: {
+          root: {
+            padding: 10,
           },
         },
       },
@@ -267,8 +357,8 @@ export function createCitizenTheme(language: LanguageCode) {
             '& .MuiTableCell-head': {
               fontWeight: 600,
               color: DESIGN_TOKENS.colors.inkSecondary,
-              fontSize: '0.8125rem',
-              lineHeight: 1.35,
+              fontSize: '0.875rem',
+              lineHeight: 1.4,
               borderBottom: `1px solid ${DESIGN_TOKENS.colors.border}`,
             },
           },
@@ -277,9 +367,11 @@ export function createCitizenTheme(language: LanguageCode) {
       MuiTableCell: {
         styleOverrides: {
           root: {
+            fontSize: '1rem',
+            lineHeight: '1.5rem',
             borderBottom: `1px solid ${DESIGN_TOKENS.colors.border}`,
-            paddingTop: 12,
-            paddingBottom: 12,
+            paddingTop: 14,
+            paddingBottom: 14,
           },
         },
       },
@@ -296,6 +388,7 @@ export function createCitizenTheme(language: LanguageCode) {
           root: {
             borderRadius: DESIGN_TOKENS.radius.md,
             border: `1px solid ${DESIGN_TOKENS.colors.border}`,
+            fontSize: '0.875rem',
           },
         },
       },
@@ -303,6 +396,7 @@ export function createCitizenTheme(language: LanguageCode) {
         styleOverrides: {
           label: {
             fontWeight: 500,
+            fontSize: '0.875rem',
             '&.Mui-active': {
               fontWeight: 700,
               color: DESIGN_TOKENS.colors.inkPrimary,

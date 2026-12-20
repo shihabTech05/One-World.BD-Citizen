@@ -1,5 +1,9 @@
-import { appConfig } from '../../app/configuration/env';
-import type { ApiErrorCode, ApiErrorShape } from '../contracts/types';
+import {
+  APPROVED_PRODUCTION_SUPABASE_HOST,
+  appConfig,
+  isApprovedProductionHost,
+} from '../../app/configuration/env';
+import type { AccountType, ApiErrorCode, ApiErrorShape } from '../contracts/types';
 import type { ApiOperationContract } from '../contracts/operations';
 
 export type SessionInvalidationReason = 'EXPIRED' | 'REVOKED';
@@ -37,6 +41,8 @@ export interface RequestOptions<TBody = unknown, TResponse = unknown> {
   readonly query?: Record<string, string | undefined>;
   readonly body?: TBody;
   readonly accessToken?: string | null;
+  /** Authoritative Citizen workspace context (INDIVIDUAL or COMPANY) for authenticated backend calls. */
+  readonly accountContext?: AccountType;
   readonly idempotencyKey?: string;
   readonly expectedRevision?: number;
   readonly signal?: AbortSignal;
@@ -340,13 +346,109 @@ export function detectSessionInvalidationFromError(
  * Live Supabase Edge Functions (kxnwyeqyutuedowmrjll) expose:
  *   Access-Control-Allow-Origin: *
  *   Access-Control-Allow-Headers: authorization, apikey, content-type, x-client-info, x-owbd-context
- * Sending non-allowlisted custom headers (or credentials: 'include' against ACAO: *) breaks browser preflights.
+ * And strictly validate `x-owbd-context` as the workspace context enum (`INDIVIDUAL` or `COMPANY`),
+ * rejecting arbitrary JSON objects with HTTP 400 VALIDATION_FAILED.
+ * Public unauthenticated endpoints omit `x-owbd-context`.
  */
+export function isAcceptanceOrCandidateApiUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!/\.supabase\.co$/i.test(parsed.hostname)) {
+      return false;
+    }
+    return /\/functions\/v1\/owbd-api-(acceptance|candidate)(\/|$)/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function assertSafeRemoteRequestOrigin(
+  baseUrl: string,
+  options: {
+    authRequired: boolean;
+    hasBearerToken: boolean;
+    operationId: string;
+    allowUnauthenticatedProbe?: boolean;
+  }
+): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Configured Citizen API URL is invalid.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Citizen API URL must not embed credentials.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  const isLocalDevHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  const isLocalDevHttp = !appConfig.isProduction && parsed.protocol === 'http:' && isLocalDevHost;
+
+  if (parsed.protocol !== 'https:' && !isLocalDevHttp) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Remote Citizen API requests require HTTPS.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  // Strictly block foreign Supabase project refs on all requests (never leak apikey or tokens).
+  if (
+    /\.supabase\.co$/i.test(parsed.hostname) &&
+    parsed.hostname.toLowerCase() !== APPROVED_PRODUCTION_SUPABASE_HOST
+  ) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Remote Citizen API requests cannot target an unapproved Supabase project ref.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  const blockNonProdOrigin =
+    options.hasBearerToken || (options.authRequired && !options.allowUnauthenticatedProbe);
+  if (blockNonProdOrigin && isAcceptanceOrCandidateApiUrl(baseUrl)) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Authenticated Citizen API requests cannot target acceptance or candidate endpoints.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+
+  if (
+    options.hasBearerToken &&
+    !isLocalDevHost &&
+    !isApprovedProductionHost(parsed.hostname)
+  ) {
+    throw new ApiClientError({
+      code: 'BACKEND_UNCONFIGURED',
+      message: 'Authenticated Citizen bearer tokens may only be transmitted to approved One World.BD origins.',
+      operationId: options.operationId,
+      statusCode: 503,
+    });
+  }
+}
+
 export function buildContractRequestHeaders(options: {
   contract: ApiOperationContract;
   baseUrl: string;
   hasBody: boolean;
+  isMultipartBody?: boolean;
   accessToken?: string | null;
+  accountContext?: AccountType;
   idempotencyKey?: string;
   expectedRevision?: number;
   supabaseAnonKey?: string;
@@ -355,24 +457,19 @@ export function buildContractRequestHeaders(options: {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
-
   };
 
-  // On Supabase, x-owbd-context is a workspace selector, not JSON metadata.
-  // Public reads require no workspace context. Keep legacy protected/gateway behavior
-  // until each authenticated wire contract is reconciled; do not guess a Company scope.
-  if (!isSupabaseEdge || options.contract.authRequired) {
-    headers['x-owbd-context'] = JSON.stringify({
-      op: options.contract.ledgerOperationId,
-      ref: options.contract.authoritativeRef,
-      ...(options.idempotencyKey ? { requestKey: options.idempotencyKey } : {}),
-      ...(options.expectedRevision !== undefined ? { expectedVersion: options.expectedRevision } : {}),
-    });
+  if (
+    options.contract.authRequired &&
+    (options.accountContext === 'INDIVIDUAL' || options.accountContext === 'COMPANY')
+  ) {
+    headers['x-owbd-context'] = options.accountContext;
   }
+
   if (options.supabaseAnonKey) {
     headers.apikey = options.supabaseAnonKey;
   }
-  if (options.hasBody) {
+  if (options.hasBody && !options.isMultipartBody) {
     headers['Content-Type'] = 'application/json';
   }
   if (options.accessToken) {
@@ -394,17 +491,104 @@ export function buildContractRequestHeaders(options: {
   return headers;
 }
 
-const inFlightRequests = new Map<string, Promise<unknown>>();
-const validatorIdentities = new WeakMap<object, number>();
-let nextValidatorIdentity = 0;
+function isPlainJsonRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  if (typeof FormData !== 'undefined' && value instanceof FormData) return false;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return false;
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) return false;
+  return true;
+}
 
-function responseValidatorIdentity(validator: object | undefined): number | null {
+/**
+ * Prepares wire-level transport for revision checks (`expectedVersion`) and idempotency
+ * (`requestKey`) so Supabase Edge Functions — whose CORS allowlist omits `If-Match` and
+ * `X-Idempotency-Key` — always receive authoritative mutation safety parameters on the wire.
+ */
+export function buildWireTransportPayload<TBody>(
+  contract: ApiOperationContract,
+  body: TBody | undefined,
+  query: Record<string, string | undefined> | undefined,
+  idempotencyKey: string | undefined,
+  expectedRevision: number | undefined
+): {
+  effectiveBody: unknown;
+  effectiveQuery: Record<string, string | undefined> | undefined;
+} {
+  const needsIdempotency = contract.requiresIdempotency && Boolean(idempotencyKey);
+  const needsRevision = contract.requiresRevisionCheck && expectedRevision !== undefined;
+
+  if (!needsIdempotency && !needsRevision) {
+    return { effectiveBody: body, effectiveQuery: query };
+  }
+
+  const isBinaryOrMultipart =
+    (typeof FormData !== 'undefined' && body instanceof FormData) ||
+    (typeof Blob !== 'undefined' && body instanceof Blob) ||
+    body instanceof Uint8Array ||
+    body instanceof ArrayBuffer;
+
+  if (isBinaryOrMultipart) {
+    const nextQuery: Record<string, string | undefined> = { ...(query ?? {}) };
+    if (needsIdempotency && idempotencyKey && !nextQuery.requestKey) {
+      nextQuery.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined && !nextQuery.expectedVersion) {
+      nextQuery.expectedVersion = String(expectedRevision);
+    }
+    return { effectiveBody: body, effectiveQuery: nextQuery };
+  }
+
+  if (contract.method === 'DELETE' && body === undefined) {
+    const nextQuery: Record<string, string | undefined> = { ...(query ?? {}) };
+    if (needsIdempotency && idempotencyKey && !nextQuery.requestKey) {
+      nextQuery.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined && !nextQuery.expectedVersion) {
+      nextQuery.expectedVersion = String(expectedRevision);
+    }
+    return { effectiveBody: undefined, effectiveQuery: nextQuery };
+  }
+
+  if (body === undefined && (contract.method === 'POST' || contract.method === 'PUT' || contract.method === 'PATCH')) {
+    const injected: Record<string, unknown> = {};
+    if (needsIdempotency && idempotencyKey) {
+      injected.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined) {
+      injected.expectedVersion = expectedRevision;
+    }
+    return { effectiveBody: injected, effectiveQuery: query };
+  }
+
+  if (isPlainJsonRecord(body)) {
+    const cloned: Record<string, unknown> = { ...body };
+    if (needsIdempotency && idempotencyKey && cloned.requestKey === undefined) {
+      cloned.requestKey = idempotencyKey;
+    }
+    if (needsRevision && expectedRevision !== undefined && cloned.expectedVersion === undefined) {
+      cloned.expectedVersion = expectedRevision;
+    }
+    return { effectiveBody: cloned, effectiveQuery: query };
+  }
+
+  return { effectiveBody: body, effectiveQuery: query };
+}
+
+const inFlightRequests = new Map<string, Promise<unknown>>();
+const validatorIdentities = new WeakMap<Function, number>();
+let nextValidatorIdentity = 1;
+
+function responseValidatorIdentity(
+  validator: ((raw: unknown, operationId: string) => unknown) | undefined
+): number | null {
   if (!validator) return null;
   const existing = validatorIdentities.get(validator);
   if (existing !== undefined) return existing;
-  const identity = ++nextValidatorIdentity;
-  validatorIdentities.set(validator, identity);
-  return identity;
+  const id = nextValidatorIdentity++;
+  validatorIdentities.set(validator, id);
+  return id;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -438,6 +622,7 @@ async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
 async function performSingleHttpFetch<TResponse, TBody>(
   url: string,
   options: RequestOptions<TBody, TResponse>,
+  effectiveBody: unknown,
   headers: Record<string, string>,
   credentialsMode: RequestCredentials
 ): Promise<TResponse> {
@@ -445,11 +630,22 @@ async function performSingleHttpFetch<TResponse, TBody>(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
+      const isFormDataBody =
+        typeof FormData !== 'undefined' && effectiveBody instanceof FormData;
+      const serializedBody =
+        effectiveBody === undefined
+          ? undefined
+          : isFormDataBody
+            ? (effectiveBody as FormData)
+            : JSON.stringify(effectiveBody);
+      const requireNoRedirect =
+        options.contract.authRequired || Boolean(options.accessToken);
       const response = await fetch(url, {
         method: options.contract.method,
         headers,
         credentials: credentialsMode,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        ...(requireNoRedirect ? { redirect: 'error' as const } : {}),
+        body: serializedBody,
         signal: options.signal,
       });
 
@@ -607,6 +803,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     });
   }
 
+  assertSafeRemoteRequestOrigin(targetBaseUrl, {
+    authRequired: options.contract.authRequired,
+    hasBearerToken: Boolean(options.accessToken),
+    operationId: options.contract.operationId,
+    allowUnauthenticatedProbe: Boolean(options.baseUrlOverride && !options.accessToken),
+  });
+
   if (options.contract.requiresIdempotency && !options.idempotencyKey) {
     throw new ApiClientError({
       code: 'VALIDATION_ERROR',
@@ -625,18 +828,29 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     });
   }
 
+  const { effectiveBody, effectiveQuery } = buildWireTransportPayload(
+    options.contract,
+    options.body,
+    options.query,
+    options.idempotencyKey,
+    options.expectedRevision
+  );
+
   const resolvedPath = resolveEndpointPath(
     options.contract.authoritativePath ?? options.contract.path,
     options.pathParams,
-    options.query
+    effectiveQuery
   );
   const url = `${targetBaseUrl}${resolvedPath}`;
+  const isFormDataBody = typeof FormData !== 'undefined' && effectiveBody instanceof FormData;
 
   const headers = buildContractRequestHeaders({
     contract: options.contract,
     baseUrl: targetBaseUrl,
-    hasBody: options.body !== undefined,
+    hasBody: effectiveBody !== undefined,
+    isMultipartBody: isFormDataBody,
     accessToken: options.accessToken,
+    accountContext: options.accountContext,
     idempotencyKey: options.idempotencyKey,
     expectedRevision: options.expectedRevision,
     supabaseAnonKey: appConfig.supabaseAnonKey || undefined,
@@ -645,12 +859,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
   const isSupabaseEdge = /\.supabase\.co(\/|$)/i.test(targetBaseUrl);
   const credentialsMode: RequestCredentials = isSupabaseEdge ? 'omit' : appConfig.credentialsMode;
 
-  // Share only identical requests from the same authorization context. A different
-  // bearer token, path, payload or revision must reach the server independently.
-  // Never coalesce independently cancellable requests or distinct validation contracts.
-  // Identical validators can share an identical request without bypassing validation.
+  // Share only identical requests from the same authorization context, workspace context,
+  // and response validator contract. Different bearer tokens, contexts, payloads, revisions,
+  // or validators must never share results.
   const eligibleForSharing =
-    !options.signal && Boolean(options.responseValidator || options.expectVoid) &&
+    !options.signal &&
+    !isFormDataBody &&
+    Boolean(options.responseValidator || options.expectVoid) &&
     (options.contract.method === 'GET' || Boolean(options.idempotencyKey));
   const dedupeKey = eligibleForSharing
     ? JSON.stringify([
@@ -658,9 +873,10 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
         options.contract.method,
         url,
         options.accessToken || null,
+        options.accountContext ?? null,
         options.idempotencyKey ?? null,
         options.expectedRevision ?? null,
-        options.body === undefined ? null : JSON.stringify(options.body),
+        effectiveBody === undefined ? null : JSON.stringify(effectiveBody),
         Boolean(options.suppressSessionInvalidation),
         responseValidatorIdentity(options.responseValidator),
         Boolean(options.expectVoid),
@@ -671,7 +887,13 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     return inFlightRequests.get(dedupeKey) as Promise<TResponse>;
   }
 
-  const promise = performSingleHttpFetch<TResponse, TBody>(url, options, headers, credentialsMode);
+  const promise = performSingleHttpFetch<TResponse, TBody>(
+    url,
+    options,
+    effectiveBody,
+    headers,
+    credentialsMode
+  );
 
   if (dedupeKey) {
     inFlightRequests.set(dedupeKey, promise);

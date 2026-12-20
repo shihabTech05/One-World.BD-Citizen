@@ -7,8 +7,10 @@ import {
   deriveAllowedActions,
   isEditableStatus,
 } from '../client/applicationRules';
+import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
 import {
   createEmptyApplicationForm,
+  isValidPassport,
   validateFullApplication,
 } from '../../utilities/validation';
 import type {
@@ -26,15 +28,25 @@ import type {
   CitizenApplication,
   CitizenPermission,
   CompanyRosterCitizen,
+  CompanyRosterCitizenUpdatePayload,
   DashboardSummary,
   DocumentSlotCode,
+  DocumentUploadPayload,
+  FileGrantDescriptor,
   LanguageCode,
   NotificationItem,
   PaymentOrder,
+  PaymentStatus,
   PublishedWellbeingArticle,
   ReferenceDataset,
+  ReferenceOption,
+  ReferenceSetKind,
+  ReferenceSetResponse,
+  UploadBytesReceipt,
+  UploadStageDescriptor,
   VerificationReport,
 } from '../contracts/types';
+import { isValidSha256Hex } from '../../utilities/crypto';
 import {
   createInitialSandboxApplications,
   createInitialSandboxNotifications,
@@ -70,6 +82,18 @@ const DEFAULT_COMPANY_PERMISSIONS: readonly CitizenPermission[] = [
   'RESPOND_EVIDENCE',
 ];
 
+function requireSandboxPaymentStatus(app: CitizenApplication, operationId: string): PaymentStatus {
+  if (!app.paymentStatus) {
+    throw new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Sandbox application is missing its canonical payment status.',
+      operationId,
+      statusCode: 502,
+    });
+  }
+  return app.paymentStatus;
+}
+
 function normalizePhone(phone: string): string {
   const compact = phone.replace(/[\s-]/g, '');
   if (compact.startsWith('01') && compact.length === 11) {
@@ -78,10 +102,43 @@ function normalizePhone(phone: string): string {
   return compact;
 }
 
+interface StagedUploadRecord {
+  readonly stageId: string;
+  readonly ownerUserId: string;
+  readonly ownerToken: string;
+  readonly applicationId: string;
+  readonly slotCode: DocumentSlotCode;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly expectedSha256: string;
+  readonly maxBytes: number;
+  expiresAtMs: number;
+  uploadedBlob: Blob | null;
+  uploadedSha256: string | null;
+  attached: boolean;
+}
+
+interface ActiveFileGrantRecord {
+  readonly grantToken: string;
+  readonly ownerUserId: string;
+  readonly ownerToken: string;
+  readonly fileId: string;
+  readonly applicationId: string;
+  readonly slotCode: DocumentSlotCode;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  expiresAtMs: number;
+  readonly downloadAllowed: boolean;
+  revoked: boolean;
+}
+
 /**
  * In-memory development sandbox adapter simulating authoritative Citizen API contracts.
  * - Never persists business records to localStorage.
- * - Enforces account-scoped isolation, revision concurrency, idempotency, and duplicate payment guards.
+ * - Enforces account-scoped isolation, revision concurrency, idempotency, 3-step upload integrity,
+ *   A50/A71 scoped file grants with logout revocation, and duplicate payment guards.
  */
 class DevelopmentSandboxServer {
   private users: Map<string, AuthUserProfile>;
@@ -93,6 +150,10 @@ class DevelopmentSandboxServer {
   private applications: CitizenApplication[];
   private notifications: NotificationItem[];
   private idempotencyLedger: Map<string, unknown>;
+  private claimRecoveryCooldowns: Map<string, number>;
+  private documentBlobs: Map<string, Blob>;
+  private stagedUploads: Map<string, StagedUploadRecord>;
+  private fileGrants: Map<string, ActiveFileGrantRecord>;
 
   constructor() {
     this.users = new Map(Object.entries(SYNTHETIC_USERS));
@@ -106,6 +167,30 @@ class DevelopmentSandboxServer {
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
+    this.claimRecoveryCooldowns = new Map();
+    this.documentBlobs = new Map();
+    this.stagedUploads = new Map();
+    this.fileGrants = new Map();
+    this.seedInitialDocumentBlobs();
+  }
+
+  private seedInitialDocumentBlobs(): void {
+    // 1x1 valid PNG binary for image slots and minimal valid %PDF-1.4 bytes for PDF slots
+    const samplePng = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+      0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 96, 0, 0, 0, 2, 0, 1,
+      226, 33, 188, 51, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    for (const app of this.applications) {
+      for (const doc of app.documents) {
+        if (doc.mimeType.startsWith('image/')) {
+          this.documentBlobs.set(doc.documentId, new Blob([samplePng], { type: doc.mimeType }));
+        } else {
+          const pdfText = `%PDF-1.4\n% Seeded sandbox preview document\n% ${doc.fileName} (${doc.slotCode})\n%%EOF\n`;
+          this.documentBlobs.set(doc.documentId, new Blob([pdfText], { type: doc.mimeType }));
+        }
+      }
+    }
   }
 
   public reset(): void {
@@ -120,6 +205,11 @@ class DevelopmentSandboxServer {
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
     this.idempotencyLedger = new Map();
+    this.claimRecoveryCooldowns = new Map();
+    this.documentBlobs = new Map();
+    this.stagedUploads = new Map();
+    this.fileGrants = new Map();
+    this.seedInitialDocumentBlobs();
   }
 
   private resolveUserByIdentifier(identifier: string): AuthUserProfile | undefined {
@@ -162,6 +252,29 @@ class DevelopmentSandboxServer {
   public revokeSession(token: string): void {
     this.revokedTokens.add(token);
     this.sessions.delete(token);
+    this.revokeFileGrantsForToken(token);
+  }
+
+  public revokeFileGrantsForToken(token: string): void {
+    for (const grant of this.fileGrants.values()) {
+      if (grant.ownerToken === token) {
+        grant.revoked = true;
+      }
+    }
+  }
+
+  public expireStagedUploadForTesting(stageId: string): void {
+    const staged = this.stagedUploads.get(stageId);
+    if (staged) {
+      staged.expiresAtMs = Date.now() - 1_000;
+    }
+  }
+
+  public expireFileGrantForTesting(grantToken: string): void {
+    const grant = this.fileGrants.get(grantToken);
+    if (grant) {
+      grant.expiresAtMs = Date.now() - 1_000;
+    }
   }
 
   public expireSessionForTesting(token: string): void {
@@ -561,6 +674,14 @@ class DevelopmentSandboxServer {
     }
 
     const rosterCitizen = this.roster[rosterMatchIndex];
+    if (rosterCitizen.claimStatus === 'CLAIMED') {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'This Citizen claim code has already been activated. Sign in with your registered email or client reference.',
+        operationId: 'OW_CIT_CLAIM_001',
+        statusCode: 409,
+      });
+    }
     this.roster[rosterMatchIndex] = {
       ...rosterCitizen,
       claimStatus: 'CLAIMED',
@@ -625,7 +746,7 @@ class DevelopmentSandboxServer {
           ],
           allowedActions: deriveAllowedActions(
             nextStatus,
-            app.paymentStatus,
+            requireSandboxPaymentStatus(app, 'OW_CIT_CLAIM_001'),
             app.reports.some((r) => r.status === 'RELEASED')
           ),
         };
@@ -646,18 +767,42 @@ class DevelopmentSandboxServer {
     }
 
     const clientRef = payload.clientReference.trim().toUpperCase();
-    if (!clientRef || clientRef.length < 4) {
+    if (!clientRef || !isValidClaimOrClientReference(clientRef)) {
       throw new ApiClientError({
         code: 'VALIDATION_ERROR',
         message: 'Provide a valid client or roster reference to request claim activation notice delivery.',
         operationId: 'OW_CIT_CLAIM_002',
         statusCode: 400,
-        fieldErrors: { clientReference: 'validation.required' },
+        fieldErrors: { clientReference: 'validation.loginIdentifier' },
       });
     }
 
-    // Anti-enumeration: always return neutral accepted response even if reference is unknown or already claimed
     const passportUpper = payload.passportNumber?.trim().toUpperCase();
+    if (passportUpper && !isValidPassport(passportUpper)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Provide a valid passport number format when verifying claim recovery.',
+        operationId: 'OW_CIT_CLAIM_002',
+        statusCode: 400,
+        fieldErrors: { passportNumber: 'validation.passportFormat' },
+      });
+    }
+
+    const nowMs = Date.now();
+    const cooldownUntilMs = this.claimRecoveryCooldowns.get(clientRef) ?? 0;
+    if (cooldownUntilMs > nowMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((cooldownUntilMs - nowMs) / 1000));
+      throw new ApiClientError({
+        code: 'RATE_LIMITED',
+        message: 'Claim activation recovery was recently requested. Wait before retrying.',
+        operationId: 'OW_CIT_CLAIM_002',
+        statusCode: 429,
+        retryAfterSeconds,
+      });
+    }
+    this.claimRecoveryCooldowns.set(clientRef, nowMs + 30_000);
+
+    // Anti-enumeration: always return neutral accepted response even if reference is unknown or already claimed
     const matched = this.roster.find(
       (item) =>
         (item.claimCode?.toUpperCase() === clientRef ||
@@ -707,7 +852,76 @@ class DevelopmentSandboxServer {
     if (token) {
       this.sessions.delete(token);
       this.revokedTokens.add(token);
+      this.revokeFileGrantsForToken(token);
     }
+  }
+
+  public getReferenceSet(
+    token: string | null | undefined,
+    set: ReferenceSetKind,
+    parentId?: string,
+    locale: LanguageCode = 'en'
+  ): ReferenceSetResponse {
+    this.requireAuth(token, 'OW_CIT_REF_001');
+    const ds = SYNTHETIC_REFERENCE_DATASET;
+    let items: ReferenceOption[] = [];
+    if (set === 'divisions') {
+      items = ds.divisions.map((d) => ({
+        code: d.code,
+        labelEn: d.nameEn,
+        labelBn: d.nameBn,
+        labelSr: d.nameSr,
+      }));
+    } else if (set === 'districts') {
+      const filtered = parentId
+        ? ds.districts.filter((d) => d.divisionCode === parentId)
+        : ds.districts;
+      items = filtered.map((d) => ({
+        code: d.code,
+        labelEn: d.nameEn,
+        labelBn: d.nameBn,
+        labelSr: d.nameSr,
+      }));
+    } else if (set === 'upazilas') {
+      const filtered = parentId
+        ? ds.upazilas.filter((u) => u.districtCode === parentId)
+        : ds.upazilas;
+      items = filtered.map((u) => ({
+        code: u.code,
+        labelEn: u.nameEn,
+        labelBn: u.nameBn,
+        labelSr: u.nameSr,
+      }));
+    } else if (set === 'nationalities') {
+      items = [...(ds.nationalities ?? [])];
+    } else if (set === 'trades') {
+      items = [...ds.trades];
+    } else if (set === 'serbiaCities') {
+      items = [...ds.serbiaCities];
+    } else if (set === 'documentSlots') {
+      items = ds.documentSlots.map((s) => ({
+        code: s.slotCode,
+        labelEn: s.slotCode,
+        labelBn: s.slotCode,
+      }));
+    } else if (set === 'paymentChannels') {
+      items = [
+        { code: 'ONLINE', labelEn: 'Pay online', labelBn: 'অনলাইনে পেমেন্ট করুন' },
+        { code: 'OFFLINE', labelEn: 'Pay offline', labelBn: 'অফলাইনে পেমেন্ট করুন' },
+      ];
+    } else if (set === 'paymentMethods') {
+      items = [
+        { code: 'CARD', labelEn: 'Card', labelBn: 'কার্ড' },
+        { code: 'MOBILE_WALLET', labelEn: 'Mobile wallet', labelBn: 'মোবাইল ওয়ালেট' },
+        { code: 'BANK_BRANCH', labelEn: 'Bank branch', labelBn: 'ব্যাংক শাখা' },
+      ];
+    }
+    return {
+      set,
+      ...(parentId ? { parentId } : {}),
+      locale,
+      items,
+    };
   }
 
   public getDashboardSummary(token: string | null | undefined): DashboardSummary {
@@ -754,6 +968,33 @@ class DevelopmentSandboxServer {
     return this.roster.filter((c) => c.companyId === user.companyId);
   }
 
+  public getCompanyRosterCitizenDetail(
+    token: string | null | undefined,
+    citizenId: string
+  ): CompanyRosterCitizen {
+    const user = this.requireAuth(token, 'OW_CIT_COMP_001');
+    if (user.accountType !== 'COMPANY' || !user.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Company roster is accessible only to authorized Company accounts.',
+        operationId: 'OW_CIT_COMP_001',
+        statusCode: 403,
+      });
+    }
+    const found = this.roster.find(
+      (c) => c.citizenId === citizenId && c.companyId === user.companyId
+    );
+    if (!found) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Roster citizen record not found in your company scope.',
+        operationId: 'OW_CIT_COMP_001',
+        statusCode: 404,
+      });
+    }
+    return found;
+  }
+
   public addCompanyRosterCitizen(
     token: string | null | undefined,
     payload: {
@@ -764,6 +1005,8 @@ class DevelopmentSandboxServer {
       phone: string;
       email: string;
       tradeCategory: string;
+      authorityConfirmed?: boolean;
+      authorityNoticeVersion?: string;
     },
     idempotencyKey?: string
   ): CompanyRosterCitizen {
@@ -774,6 +1017,15 @@ class DevelopmentSandboxServer {
         message: 'Only authorized Company representatives can manage a citizen roster.',
         operationId: 'OW_CIT_COMP_002',
         statusCode: 403,
+      });
+    }
+    if (payload.authorityConfirmed === false) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Company authority confirmation is required before adding a worker to the roster.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 400,
+        fieldErrors: { authorityConfirmed: 'validation.required' },
       });
     }
     if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
@@ -808,12 +1060,72 @@ class DevelopmentSandboxServer {
       claimCode: `CLM-2026-${Math.floor(1000 + Math.random() * 8999)}`,
       activeApplicationCount: 0,
       addedAt: new Date().toISOString(),
+      revision: 1,
+      authorityConfirmed: payload.authorityConfirmed ?? true,
+      authorityNoticeVersion: payload.authorityNoticeVersion ?? 'v1.0-2026',
     };
     this.roster.unshift(created);
     if (idempotencyKey) {
       this.idempotencyLedger.set(idempotencyKey, created);
     }
     return created;
+  }
+
+  public updateCompanyRosterCitizen(
+    token: string | null | undefined,
+    citizenId: string,
+    payload: CompanyRosterCitizenUpdatePayload
+  ): CompanyRosterCitizen {
+    const user = this.requireAuth(token, 'OW_CIT_COMP_002');
+    if (user.accountType !== 'COMPANY' || !user.companyId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Only authorized Company representatives can update roster records.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 403,
+      });
+    }
+    const idx = this.roster.findIndex(
+      (c) => c.citizenId === citizenId && c.companyId === user.companyId
+    );
+    if (idx === -1) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Roster citizen record not found in your company scope.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 404,
+      });
+    }
+    const normalizedPassport = payload.passportNumber.trim().toUpperCase();
+    const normalizedNid = payload.nidNumber.trim();
+    const duplicate = this.roster.find(
+      (c) =>
+        c.companyId === user.companyId &&
+        c.citizenId !== citizenId &&
+        (c.passportNumber.toUpperCase() === normalizedPassport ||
+          (normalizedNid && c.nidNumber === normalizedNid))
+    );
+    if (duplicate) {
+      throw new ApiClientError({
+        code: 'DUPLICATE_APPLICATION',
+        message: 'Another citizen on your company roster already uses this passport or NID number.',
+        operationId: 'OW_CIT_COMP_002',
+        statusCode: 409,
+      });
+    }
+    const existing = this.roster[idx];
+    const updated: CompanyRosterCitizen = {
+      ...existing,
+      fullNameEn: payload.fullNameEn.trim(),
+      fullNameBn: payload.fullNameBn.trim() || payload.fullNameEn.trim(),
+      passportNumber: normalizedPassport,
+      nidNumber: normalizedNid,
+      phone: payload.phone.trim(),
+      email: payload.email.trim().toLowerCase(),
+      tradeCategory: payload.tradeCategory,
+    };
+    this.roster[idx] = updated;
+    return updated;
   }
 
   public listApplications(token: string | null | undefined): CitizenApplication[] {
@@ -1023,11 +1335,319 @@ class DevelopmentSandboxServer {
     return updated;
   }
 
+  /** A04: Stage a private document upload with real SHA-256 commitment and slot enforcement. */
+  public stageDocumentUpload(
+    token: string | null | undefined,
+    payload: {
+      applicationId: string;
+      slotCode: DocumentSlotCode;
+      fileName: string;
+      mimeType: string;
+      fileSizeBytes: number;
+      sha256: string;
+      ttlMs?: number;
+    }
+  ): UploadStageDescriptor {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_001');
+    const { app } = this.findAuthorizedApp(user, payload.applicationId, 'OW_CIT_DOC_001');
+
+    const canUploadInEvidence = app.status === 'EVIDENCE_REQUESTED';
+    if (!isEditableStatus(app.status) && !canUploadInEvidence) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Document upload is not permitted in the current application status.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+
+    const slotDef = SYNTHETIC_REFERENCE_DATASET.documentSlots.find(
+      (s) => s.slotCode === payload.slotCode
+    );
+    if (!slotDef) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Unknown document slot code.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+
+    const maxBytes = slotDef.maxSizeMb * 1024 * 1024;
+    if (!payload.fileName.trim() || payload.fileSizeBytes <= 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Uploaded document must have a valid file name and non-zero size.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+    if (payload.fileSizeBytes > maxBytes) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: `Uploaded document exceeds maximum allowed size (${slotDef.maxSizeMb} MB).`,
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+    if (!slotDef.acceptedMimeTypes.includes(payload.mimeType)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: `Unsupported file MIME type "${payload.mimeType}" for slot ${payload.slotCode}.`,
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+    const normalizedSha = payload.sha256.trim().toLowerCase();
+    if (!isValidSha256Hex(normalizedSha)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'A valid 64-character lowercase SHA-256 hex digest is required to stage upload.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+
+    const stageId = `stg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const expiresAtMs = Date.now() + (payload.ttlMs ?? 5 * 60 * 1000);
+    const record: StagedUploadRecord = {
+      stageId,
+      ownerUserId: user.userId,
+      ownerToken: token!,
+      applicationId: app.applicationId,
+      slotCode: payload.slotCode,
+      fileName: payload.fileName.trim(),
+      mimeType: payload.mimeType,
+      fileSizeBytes: payload.fileSizeBytes,
+      expectedSha256: normalizedSha,
+      maxBytes,
+      expiresAtMs,
+      uploadedBlob: null,
+      uploadedSha256: null,
+      attached: false,
+    };
+    this.stagedUploads.set(stageId, record);
+
+    return {
+      stageId,
+      applicationId: app.applicationId,
+      slotCode: payload.slotCode,
+      uploadUrl: `https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api/uploads/${encodeURIComponent(stageId)}/bytes`,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      maxBytes,
+      expectedSha256: normalizedSha,
+      mimeType: payload.mimeType,
+      requiredHeaders: {
+        'Content-Type': payload.mimeType,
+        'X-OWBD-Stage-Id': stageId,
+      },
+    };
+  }
+
+  /** Step 2: Receive and verify actual binary bytes against staged descriptor and SHA-256 digest. */
+  public uploadStagedDocumentBytes(
+    token: string | null | undefined,
+    stageId: string,
+    fileBlob: Blob,
+    actualSha256: string
+  ): UploadBytesReceipt {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_001');
+    const stage = this.stagedUploads.get(stageId);
+    if (!stage) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Upload stage record not found.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 404,
+      });
+    }
+    if (stage.ownerUserId !== user.userId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'You are not authorized to upload bytes for this staged transfer.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 403,
+      });
+    }
+    if (stage.attached) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'This staged upload has already been attached.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+    if (Date.now() >= stage.expiresAtMs) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Upload stage has expired. Please start a fresh upload.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 410,
+      });
+    }
+    if (!fileBlob || fileBlob.size <= 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Uploaded binary payload is empty (0 bytes).',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+    if (fileBlob.size > stage.maxBytes) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Uploaded binary payload exceeds the staged maxBytes limit.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+    const normalizedSha = actualSha256.trim().toLowerCase();
+    if (!isValidSha256Hex(normalizedSha) || normalizedSha !== stage.expectedSha256) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Uploaded binary SHA-256 checksum does not match staged expectation.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+
+    stage.uploadedBlob = fileBlob;
+    stage.uploadedSha256 = normalizedSha;
+
+    return {
+      stageId,
+      bytesReceived: fileBlob.size,
+      sha256: normalizedSha,
+      etag: `"${normalizedSha.slice(0, 16)}"`,
+    };
+  }
+
+  /** A05: Attach verified staged binary bytes to the target application slot with revision & idempotency checks. */
+  public attachStagedDocument(
+    token: string | null | undefined,
+    stageId: string,
+    payload: {
+      applicationId: string;
+      slotCode: DocumentSlotCode;
+      sha256: string;
+      expectedRevision: number;
+    },
+    idempotencyKey?: string
+  ): CitizenApplication {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_001');
+    if (idempotencyKey && this.idempotencyLedger.has(idempotencyKey)) {
+      return this.idempotencyLedger.get(idempotencyKey) as CitizenApplication;
+    }
+
+    const stage = this.stagedUploads.get(stageId);
+    if (!stage) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Staged upload not found.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 404,
+      });
+    }
+    if (stage.ownerUserId !== user.userId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'You are not authorized to attach this staged upload.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 403,
+      });
+    }
+    if (stage.attached) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Duplicate attachment prevented: staged upload is already attached.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+    if (Date.now() >= stage.expiresAtMs) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Staged upload expired before attachment.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 410,
+      });
+    }
+    if (stage.applicationId !== payload.applicationId || stage.slotCode !== payload.slotCode) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'Staged upload scope does not match target application or document slot.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 403,
+      });
+    }
+    const normalizedSha = payload.sha256.trim().toLowerCase();
+    if (!stage.uploadedBlob || !stage.uploadedSha256 || stage.uploadedSha256 !== normalizedSha) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Staged upload bytes were not uploaded or failed SHA-256 integrity verification.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
+
+    const { app, index } = this.findAuthorizedApp(user, payload.applicationId, 'OW_CIT_DOC_001');
+    const canUploadInEvidence = app.status === 'EVIDENCE_REQUESTED';
+    if (!isEditableStatus(app.status) && !canUploadInEvidence) {
+      throw new ApiClientError({
+        code: 'STATE_TRANSITION_DENIED',
+        message: 'Document upload is not permitted in the current application status.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+    if (!checkRevisionConcurrency(payload.expectedRevision, app.revision)) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Application revision changed. Refresh before attaching documents.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 409,
+      });
+    }
+
+    const existingForSlot = app.documents.find((d) => d.slotCode === payload.slotCode);
+    if (existingForSlot) {
+      this.documentBlobs.delete(existingForSlot.documentId);
+    }
+
+    const nextDoc: ApplicationDocument = {
+      documentId: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      slotCode: payload.slotCode,
+      fileName: stage.fileName,
+      mimeType: stage.mimeType,
+      fileSizeBytes: stage.uploadedBlob.size,
+      status: 'UPLOADED',
+      uploadedAt: new Date().toISOString(),
+      version: (existingForSlot?.version ?? 0) + 1,
+      previewSummary: `${stage.fileName} (${stage.mimeType})`,
+    };
+
+    this.documentBlobs.set(nextDoc.documentId, stage.uploadedBlob);
+    stage.attached = true;
+
+    const filtered = app.documents.filter((d) => d.slotCode !== payload.slotCode);
+    const updated: CitizenApplication = {
+      ...app,
+      revision: app.revision + 1,
+      updatedAt: new Date().toISOString(),
+      documents: [...filtered, nextDoc],
+    };
+    this.applications[index] = updated;
+    if (idempotencyKey) {
+      this.idempotencyLedger.set(idempotencyKey, updated);
+    }
+    return updated;
+  }
+
   public uploadDocument(
     token: string | null | undefined,
     applicationId: string,
     slotCode: DocumentSlotCode,
-    fileMeta: { fileName: string; mimeType: string; fileSizeBytes: number },
+    fileMeta: DocumentUploadPayload,
     expectedRevision: number
   ): CitizenApplication {
     const user = this.requireAuth(token, 'OW_CIT_DOC_001');
@@ -1050,8 +1670,20 @@ class DevelopmentSandboxServer {
         statusCode: 409,
       });
     }
+    if (!fileMeta.fileName.trim() || fileMeta.fileSizeBytes <= 0) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Uploaded document must have a valid file name and non-zero size.',
+        operationId: 'OW_CIT_DOC_001',
+        statusCode: 400,
+      });
+    }
 
     const existingForSlot = app.documents.find((d) => d.slotCode === slotCode);
+    if (existingForSlot) {
+      this.documentBlobs.delete(existingForSlot.documentId);
+    }
+
     const nextDoc: ApplicationDocument = {
       documentId: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       slotCode,
@@ -1063,6 +1695,10 @@ class DevelopmentSandboxServer {
       version: (existingForSlot?.version ?? 0) + 1,
       previewSummary: `${fileMeta.fileName} (${fileMeta.mimeType})`,
     };
+
+    if (fileMeta.file) {
+      this.documentBlobs.set(nextDoc.documentId, fileMeta.file);
+    }
 
     const filtered = app.documents.filter((d) => d.slotCode !== slotCode);
     const updated: CitizenApplication = {
@@ -1100,6 +1736,8 @@ class DevelopmentSandboxServer {
         statusCode: 409,
       });
     }
+
+    this.documentBlobs.delete(documentId);
 
     const updated: CitizenApplication = {
       ...app,
@@ -1178,7 +1816,7 @@ class DevelopmentSandboxServer {
           statusAfter: 'SUBMITTED_PENDING_PAYMENT',
         },
       ],
-      allowedActions: deriveAllowedActions('SUBMITTED_PENDING_PAYMENT', app.paymentStatus, false),
+      allowedActions: deriveAllowedActions('SUBMITTED_PENDING_PAYMENT', requireSandboxPaymentStatus(app, 'OW_CIT_APP_006'), false),
     };
     this.applications[index] = updated;
 
@@ -1210,7 +1848,7 @@ class DevelopmentSandboxServer {
     }
 
     const { app, index } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_PAY_001');
-    const guard = canInitiatePayment(app.status, app.paymentStatus);
+    const guard = canInitiatePayment(app.status, requireSandboxPaymentStatus(app, 'OW_CIT_PAY_001'));
     if (!guard.allowed) {
       throw new ApiClientError({
         code: guard.reason ?? 'STATE_TRANSITION_DENIED',
@@ -1386,15 +2024,6 @@ class DevelopmentSandboxServer {
         statusCode: 409,
       });
     }
-    if (!checkRevisionConcurrency(expectedRevision, app.revision)) {
-      throw new ApiClientError({
-        code: 'CONFLICT_REVISION',
-        message: 'Record revision mismatch. Refresh the page and retry.',
-        operationId: 'OW_CIT_EVD_001',
-        statusCode: 409,
-      });
-    }
-
     const targetReq = app.evidenceRequests.find((r) => r.requestId === requestId && r.status === 'OPEN');
     if (!targetReq) {
       throw new ApiClientError({
@@ -1402,6 +2031,18 @@ class DevelopmentSandboxServer {
         message: 'Open evidence request not found.',
         operationId: 'OW_CIT_EVD_001',
         statusCode: 404,
+      });
+    }
+    const requestVersion = targetReq.version ?? targetReq.revision ?? 1;
+    if (
+      !checkRevisionConcurrency(expectedRevision, requestVersion) &&
+      !checkRevisionConcurrency(expectedRevision, app.revision)
+    ) {
+      throw new ApiClientError({
+        code: 'CONFLICT_REVISION',
+        message: 'Record revision mismatch. Refresh the page and retry.',
+        operationId: 'OW_CIT_EVD_001',
+        statusCode: 409,
       });
     }
 
@@ -1428,6 +2069,7 @@ class DevelopmentSandboxServer {
           ? {
               ...r,
               status: 'SUBMITTED',
+              version: (r.version ?? 1) + 1,
               applicantResponseNote: responseNote.trim(),
               respondedAt: now,
             }
@@ -1446,7 +2088,7 @@ class DevelopmentSandboxServer {
           statusAfter: 'BD_OFFICE_INTAKE',
         },
       ],
-      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', app.paymentStatus, false),
+      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', requireSandboxPaymentStatus(app, 'OW_CIT_EVD_001'), false),
     };
     this.applications[index] = updated;
 
@@ -1481,11 +2123,13 @@ class DevelopmentSandboxServer {
     return app.payment;
   }
 
-  public getAuthorizedDocumentPreview(
+  /** A50: Issue a short-lived scoped file grant bound to actor, session token, application, and fileId. */
+  public createFileGrant(
     token: string | null | undefined,
     applicationId: string,
-    documentId: string
-  ): AuthorizedDocumentPreview {
+    documentId: string,
+    options?: { ttlMs?: number; downloadAllowed?: boolean }
+  ): FileGrantDescriptor {
     const user = this.requireAuth(token, 'OW_CIT_DOC_003');
     const { app } = this.findAuthorizedApp(user, applicationId, 'OW_CIT_DOC_003');
     const doc = app.documents.find((d) => d.documentId === documentId);
@@ -1497,18 +2141,164 @@ class DevelopmentSandboxServer {
         statusCode: 404,
       });
     }
+    const storedBlob = this.documentBlobs.get(doc.documentId);
+    if (!storedBlob || storedBlob.size <= 0) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Private document binary content is not available for preview.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 404,
+      });
+    }
+
+    const grantToken = `grt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const expiresAtMs = Date.now() + (options?.ttlMs ?? 5 * 60 * 1000);
+    const downloadAllowed = options?.downloadAllowed ?? true;
+    const record: ActiveFileGrantRecord = {
+      grantToken,
+      ownerUserId: user.userId,
+      ownerToken: token!,
+      fileId: doc.documentId,
+      applicationId: app.applicationId,
+      slotCode: doc.slotCode,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+      fileSizeBytes: storedBlob.size,
+      expiresAtMs,
+      downloadAllowed,
+      revoked: false,
+    };
+    this.fileGrants.set(grantToken, record);
+
+    return {
+      grantToken,
+      fileId: doc.documentId,
+      applicationId: app.applicationId,
+      slotCode: doc.slotCode,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+      fileSizeBytes: storedBlob.size,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      downloadAllowed,
+      fetchUrl: `https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api/files/grants/${encodeURIComponent(grantToken)}`,
+    };
+  }
+
+  /** A71: Fetch authorized private binary bytes using an active, non-expired, non-revoked A50 file grant. */
+  public fetchFileGrantBytes(
+    token: string | null | undefined,
+    grantToken: string
+  ): { blob: Blob; grant: FileGrantDescriptor; document: ApplicationDocument } {
+    const user = this.requireAuth(token, 'OW_CIT_DOC_003');
+    const record = this.fileGrants.get(grantToken);
+    if (!record) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'File grant token was not found.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 404,
+      });
+    }
+    if (record.revoked) {
+      throw new ApiClientError({
+        code: 'SESSION_REVOKED',
+        message: 'File access grant was revoked.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 403,
+      });
+    }
+    if (Date.now() >= record.expiresAtMs) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'File access grant has expired. Request a new authorized preview.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 403,
+      });
+    }
+    if (record.ownerUserId !== user.userId) {
+      throw new ApiClientError({
+        code: 'FORBIDDEN',
+        message: 'You are not authorized to redeem this file access grant.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 403,
+      });
+    }
+
+    const { app } = this.findAuthorizedApp(user, record.applicationId, 'OW_CIT_DOC_003');
+    const doc = app.documents.find((d) => d.documentId === record.fileId);
+    if (!doc) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Target document is no longer attached to this application.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 404,
+      });
+    }
+    const storedBlob = this.documentBlobs.get(doc.documentId);
+    if (!storedBlob || storedBlob.size <= 0) {
+      throw new ApiClientError({
+        code: 'NOT_FOUND',
+        message: 'Authorized document binary bytes are unavailable.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 404,
+      });
+    }
+
+    return {
+      blob: storedBlob,
+      document: doc,
+      grant: {
+        grantToken: record.grantToken,
+        fileId: record.fileId,
+        applicationId: record.applicationId,
+        slotCode: record.slotCode,
+        fileName: record.fileName,
+        mimeType: record.mimeType,
+        fileSizeBytes: storedBlob.size,
+        expiresAt: new Date(record.expiresAtMs).toISOString(),
+        downloadAllowed: record.downloadAllowed,
+        fetchUrl: `https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api/files/grants/${encodeURIComponent(record.grantToken)}`,
+      },
+    };
+  }
+
+  public getAuthorizedDocumentPreview(
+    token: string | null | undefined,
+    applicationId: string,
+    documentId: string
+  ): AuthorizedDocumentPreview {
+    const grant = this.createFileGrant(token, applicationId, documentId);
+    const { blob, document: doc } = this.fetchFileGrantBytes(token, grant.grantToken);
+    const uploadedAt = doc.uploadedAt;
+    if (!uploadedAt) {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Authorized document is missing its canonical upload timestamp.',
+        operationId: 'OW_CIT_DOC_003',
+        statusCode: 502,
+      });
+    }
+    const previewUrl =
+      typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(blob)
+        : undefined;
+
     return {
       documentId: doc.documentId,
-      applicationId: app.applicationId,
+      applicationId: grant.applicationId,
       slotCode: doc.slotCode,
       fileName: doc.fileName,
       mimeType: doc.mimeType,
       fileSizeBytes: doc.fileSizeBytes,
       version: doc.version,
       status: doc.status,
-      uploadedAt: doc.uploadedAt,
+      uploadedAt,
       previewSummary: doc.previewSummary ?? `${doc.fileName} (${doc.mimeType})`,
-      grantExpiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+      grantExpiresAt: grant.expiresAt,
+      grantToken: grant.grantToken,
+      downloadAllowed: grant.downloadAllowed,
+      byteLength: blob.size,
+      ...(previewUrl ? { previewUrl } : {}),
     };
   }
 
@@ -1592,7 +2382,7 @@ class DevelopmentSandboxServer {
           statusAfter: 'BD_OFFICE_INTAKE',
         },
       ],
-      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', app.paymentStatus, false),
+      allowedActions: deriveAllowedActions('BD_OFFICE_INTAKE', requireSandboxPaymentStatus(app, 'OW_CIT_APP_007'), false),
     };
     this.applications[index] = updated;
 

@@ -1,20 +1,24 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Box, Container } from '@mui/material';
+import { BrowserRouter, Navigate, Route, Routes, Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Box, Button, Card, CardContent, Container, Stack, Typography } from '@mui/material';
+import { BlockOutlined as BlockOutlinedIcon, LogoutOutlined as LogoutOutlinedIcon } from '@mui/icons-material';
 import { useAuth } from '../providers/AuthProvider';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { PortalLayout } from '../layouts/PortalLayout';
+import { AuthModalProvider } from '../../features/authentication/AuthModal';
 import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
-import type { AccountType, CitizenPermission } from '../../api/contracts/types';
+import type { CitizenPermission } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import {
   getDefaultPortalHome,
   hasAccountPermission,
+  isEligibleIndividualClient,
+  isRetiredCitizenPath,
   resolvePostAuthDestination,
   sanitizeInternalRedirect,
 } from '../configuration/sessionRules';
 
-// Route-level lazy loading
+// Route-level lazy loading (issued Citizen client scope only)
 const PublicHomePage = lazy(() =>
   import('../../features/public/PublicHomePage').then((m) => ({ default: m.PublicHomePage }))
 );
@@ -23,9 +27,6 @@ const WellbeingPage = lazy(() =>
 );
 const LoginPage = lazy(() =>
   import('../../features/authentication/LoginPage').then((m) => ({ default: m.LoginPage }))
-);
-const RegisterPage = lazy(() =>
-  import('../../features/authentication/RegisterPage').then((m) => ({ default: m.RegisterPage }))
 );
 const RecoveryPage = lazy(() =>
   import('../../features/authentication/RecoveryPage').then((m) => ({ default: m.RecoveryPage }))
@@ -40,24 +41,9 @@ const IndividualDashboardPage = lazy(() =>
     default: m.IndividualDashboardPage,
   }))
 );
-const CompanyDashboardPage = lazy(() =>
-  import('../../features/company/CompanyDashboardPage').then((m) => ({
-    default: m.CompanyDashboardPage,
-  }))
-);
-const CompanyRosterPage = lazy(() =>
-  import('../../features/company/CompanyRosterPage').then((m) => ({
-    default: m.CompanyRosterPage,
-  }))
-);
 const ApplicationsListPage = lazy(() =>
   import('../../features/applications/ApplicationsListPage').then((m) => ({
     default: m.ApplicationsListPage,
-  }))
-);
-const ApplicationWizardPage = lazy(() =>
-  import('../../features/applications/ApplicationWizardPage').then((m) => ({
-    default: m.ApplicationWizardPage,
   }))
 );
 const ApplicationDetailPage = lazy(() =>
@@ -69,9 +55,6 @@ const EvidenceResponsePage = lazy(() =>
   import('../../features/tracking/EvidenceResponsePage').then((m) => ({
     default: m.EvidenceResponsePage,
   }))
-);
-const PaymentPage = lazy(() =>
-  import('../../features/payments/PaymentPage').then((m) => ({ default: m.PaymentPage }))
 );
 const ReportsPage = lazy(() =>
   import('../../features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage }))
@@ -106,12 +89,68 @@ function RestoreFailedFallback({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+export function AccessUnavailableState({
+  title,
+  message,
+}: {
+  title?: string;
+  message?: string;
+}) {
+  const { dict } = useLocalization();
+  const { isAuthenticated, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSignOut = async () => {
+    const result = await signOut();
+    navigate(result.serverRevoked ? '/auth/login' : '/auth/login?logout=partial', {
+      replace: true,
+      state: null,
+    });
+  };
+
+  return (
+    <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
+      <Card variant="outlined">
+        <CardContent sx={{ p: { xs: 3, sm: 4 }, textAlign: 'center' }}>
+          <BlockOutlinedIcon
+            color="error"
+            sx={{ fontSize: 40, mb: 1.5 }}
+            aria-hidden="true"
+          />
+          <Typography variant="h2" component="h1" sx={{ mb: 1.25 }}>
+            {title ?? dict.auth.accessUnavailableTitle}
+          </Typography>
+          <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
+            {message ?? dict.auth.accessUnavailableBody}
+          </Typography>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            sx={{ justifyContent: 'center' }}
+          >
+            {isAuthenticated && (
+              <Button
+                variant="contained"
+                startIcon={<LogoutOutlinedIcon />}
+                onClick={handleSignOut}
+              >
+                {dict.nav.signOut}
+              </Button>
+            )}
+            <Button component={RouterLink} to="/" variant="outlined">
+              {dict.errors.boundaryReturnHome}
+            </Button>
+          </Stack>
+        </CardContent>
+      </Card>
+    </Container>
+  );
+}
+
 function RequireAuth({
-  allowedAccountType,
   requiredPermission,
   children,
 }: {
-  allowedAccountType?: AccountType;
   requiredPermission?: CitizenPermission;
   children: React.ReactNode;
 }) {
@@ -144,10 +183,10 @@ function RequireAuth({
         />
       );
     }
-    const requested = sanitizeInternalRedirect(
-      `${location.pathname}${location.search}`,
-      '/portal'
-    );
+    const rawRequested = `${location.pathname}${location.search}`;
+    const safeCandidate = isRetiredCitizenPath(location.pathname)
+      ? '/portal/individual'
+      : sanitizeInternalRedirect(rawRequested, '/portal/individual');
     const reasonParam = sessionInvalidationReason
       ? `?reason=${sessionInvalidationReason.toLowerCase()}`
       : '';
@@ -155,18 +194,19 @@ function RequireAuth({
       <Navigate
         to={`/auth/login${reasonParam}`}
         replace
-        state={{ from: requested }}
+        state={{ from: safeCandidate }}
       />
     );
   }
-  if (!hasAccountPermission(user, 'CITIZEN_PORTAL_ACCESS')) {
-    return <Navigate to="/" replace />;
+
+  // Strictly block company-only, staff-only, inactive, suspended, revoked, or inconsistent accounts
+  // with a stable unavailable screen containing Log Out (zero redirect cycles).
+  if (!isEligibleIndividualClient(user)) {
+    return <AccessUnavailableState />;
   }
-  if (allowedAccountType && user.accountType !== allowedAccountType) {
-    return <Navigate to={getDefaultPortalHome(user)} replace />;
-  }
+
   if (requiredPermission && !hasAccountPermission(user, requiredPermission)) {
-    return <Navigate to={getDefaultPortalHome(user)} replace />;
+    return <AccessUnavailableState />;
   }
   return <>{children}</>;
 }
@@ -182,12 +222,32 @@ function RedirectAuthenticated({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function RetiredRegisterRedirect() {
+  const { isAuthenticated, isRestoringSession, user } = useAuth();
+  if (isRestoringSession) return <RouteFallback />;
+  if (isAuthenticated && user && isEligibleIndividualClient(user)) {
+    return <Navigate to="/portal/individual" replace />;
+  }
+  return <Navigate to="/auth/login" replace />;
+}
+
 function PortalIndexRedirect() {
   const { authStatus, user, isRestoringSession, retrySessionRestore } = useAuth();
   if (isRestoringSession) return <RouteFallback />;
   if (authStatus === 'RESTORE_FAILED') return <RestoreFailedFallback onRetry={retrySessionRestore} />;
   if (!user) return <Navigate to="/auth/login" replace />;
+  if (!isEligibleIndividualClient(user)) {
+    return <AccessUnavailableState />;
+  }
   return <Navigate to={getDefaultPortalHome(user)} replace />;
+}
+
+function RedirectToApplicationDetail() {
+  const { applicationId } = useParams<{ applicationId: string }>();
+  if (!applicationId || applicationId.toLowerCase() === 'new') {
+    return <Navigate to="/portal/applications" replace />;
+  }
+  return <Navigate to={`/portal/applications/${encodeURIComponent(applicationId)}`} replace />;
 }
 
 export function AppRouter() {
@@ -197,7 +257,14 @@ export function AppRouter() {
         <Routes>
           {/* Public & Managed Auth Routes */}
           <Route element={<PublicLayout />}>
-            <Route path="/" element={<PublicHomePage />} />
+            <Route
+              path="/"
+              element={
+                <AuthModalProvider>
+                  <PublicHomePage />
+                </AuthModalProvider>
+              }
+            />
             <Route path="/wellbeing" element={<WellbeingPage />} />
             <Route path="/guidance" element={<WellbeingPage />} />
             <Route
@@ -208,19 +275,21 @@ export function AppRouter() {
                 </RedirectAuthenticated>
               }
             />
-            <Route
-              path="/auth/register"
-              element={
-                <RedirectAuthenticated>
-                  <RegisterPage />
-                </RedirectAuthenticated>
-              }
-            />
+            {/* Retired self-registration route: safely resolve without mounting enrollment UI or firing API calls */}
+            <Route path="/auth/register" element={<RetiredRegisterRedirect />} />
+            <Route path="/auth/register/*" element={<RetiredRegisterRedirect />} />
             <Route path="/auth/recovery" element={<RecoveryPage />} />
             <Route path="/auth/activate" element={<ActivateClaimPage />} />
           </Route>
 
-          {/* Authenticated Citizen Portal Routes */}
+          {/* Stable access-unavailable route (outside PortalLayout so denied users never hit portal queries) */}
+          <Route element={<PublicLayout />}>
+            <Route path="/portal/access-unavailable" element={<AccessUnavailableState />} />
+            <Route path="/portal/company" element={<AccessUnavailableState />} />
+            <Route path="/portal/company/*" element={<AccessUnavailableState />} />
+          </Route>
+
+          {/* Authenticated Individual Citizen Portal Routes */}
           <Route
             path="/portal"
             element={
@@ -230,35 +299,17 @@ export function AppRouter() {
             }
           >
             <Route index element={<PortalIndexRedirect />} />
-            <Route
-              path="individual"
-              element={
-                <RequireAuth allowedAccountType="INDIVIDUAL">
-                  <IndividualDashboardPage />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="company"
-              element={
-                <RequireAuth allowedAccountType="COMPANY">
-                  <CompanyDashboardPage />
-                </RequireAuth>
-              }
-            />
-            <Route
-              path="company/roster"
-              element={
-                <RequireAuth allowedAccountType="COMPANY" requiredPermission="MANAGE_COMPANY_ROSTER">
-                  <CompanyRosterPage />
-                </RequireAuth>
-              }
-            />
+            <Route path="individual" element={<IndividualDashboardPage />} />
             <Route path="applications" element={<ApplicationsListPage />} />
-            <Route path="applications/new" element={<ApplicationWizardPage />} />
-            <Route path="applications/:applicationId/edit" element={<ApplicationWizardPage />} />
+            {/* Catch reserved "new" segment explicitly before :applicationId */}
+            <Route path="applications/new" element={<Navigate to="/portal/applications" replace />} />
+            <Route path="applications/new/*" element={<Navigate to="/portal/applications" replace />} />
+            {/* Retired edit and payment action routes resolve safely to authorized detail view */}
+            <Route path="applications/:applicationId/edit" element={<RedirectToApplicationDetail />} />
+            <Route path="applications/:applicationId/edit/*" element={<RedirectToApplicationDetail />} />
+            <Route path="applications/:applicationId/payment" element={<RedirectToApplicationDetail />} />
+            <Route path="applications/:applicationId/payment/*" element={<RedirectToApplicationDetail />} />
             <Route path="applications/:applicationId" element={<ApplicationDetailPage />} />
-            <Route path="applications/:applicationId/payment" element={<PaymentPage />} />
             <Route path="applications/:applicationId/evidence" element={<EvidenceResponsePage />} />
             <Route
               path="reports"
@@ -270,6 +321,7 @@ export function AppRouter() {
             />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="*" element={<Navigate to="/portal/individual" replace />} />
           </Route>
 
           <Route
@@ -285,3 +337,4 @@ export function AppRouter() {
     </BrowserRouter>
   );
 }
+

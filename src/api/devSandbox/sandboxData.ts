@@ -286,7 +286,7 @@ export function createInitialSandboxRoster(): CompanyRosterCitizen[] {
 }
 
 export function createInitialSandboxApplications(): CitizenApplication[] {
-  return [
+  const applications: CitizenApplication[] = [
     {
       applicationId: 'app-ind-2026-001',
       applicationCode: 'OWBD-2026-10421',
@@ -707,6 +707,7 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
             'আপলোড করা চাকরির অফারের ২য় পৃষ্ঠায় নিয়োগকর্তার সিল ও স্বাক্ষর কেটে গেছে। অনুগ্রহ করে মূল আবেদন লক থাকা অবস্থাতেই একটি সম্পূর্ণ ও স্পষ্ট পিডিএফ বা স্ক্যান পুনরায় আপলোড করুন।',
           requiredSlots: ['DOC_JOB_OFFER'],
           allowReopenedCorrection: false,
+          version: 1,
         },
       ],
       payment: {
@@ -1255,11 +1256,12 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
           office: 'BD_OFFICE',
           status: 'OPEN',
           reasonEn:
-            'Contract reference MPS-2026-3104 lists a slightly updated Gazipur street address and salary figure. Review FM02–FM07 and resubmit your corrected application.',
+            'Contract reference MPS-2026-3104 lists a slightly updated Gazipur street address and salary figure. Please provide a clarified response for office review.',
           reasonBn:
-            'চুক্তি রেফারেন্স MPS-2026-3104 অনুযায়ী গাজীপুরের ঠিকানা বা মাসিক বেতনের তথ্য যাচাই করে FM02–FM07 ফর্ম সংশোধন ও পুনরায় জমা দিন।',
+            'চুক্তি রেফারেন্স MPS-2026-3104 অনুযায়ী গাজীপুরের ঠিকানা বা মাসিক বেতনের তথ্য যাচাই করে অফিস পর্যালোচনার জন্য স্পষ্ট ব্যাখ্যা প্রদান করুন।',
           requiredSlots: [],
           allowReopenedCorrection: true,
+          version: 1,
         },
       ],
       payment: {
@@ -1282,6 +1284,41 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
       allowedActions: ['VIEW_RECEIPT', 'CORRECT_REOPENED'],
     },
   ];
+
+  // Sandbox personas are synthetic acceptance fixtures. Keep their canonical FM03/FM04
+  // field values complete so the same submission guards used by the production UI apply.
+  return applications.map((application) => {
+    const names = application.formData.fm02.fm02_full_name_en.trim().split(/\s+/).filter(Boolean);
+    const givenNames = names.length > 1 ? names.slice(0, -1).join(' ') : (names[0] ?? 'Synthetic');
+    const surname = names.length > 1 ? names[names.length - 1] : 'Applicant';
+    return {
+      ...application,
+      formData: {
+        ...application.formData,
+        fm02: {
+          ...application.formData.fm02,
+          fm03_given_names: application.formData.fm02.fm03_given_names || givenNames,
+          fm03_surname: application.formData.fm02.fm03_surname || surname,
+          fm03_birth_surname: application.formData.fm02.fm03_birth_surname || surname,
+          fm03_birth_place: application.formData.fm02.fm03_birth_place || 'Dhaka',
+          fm03_birth_country_code: application.formData.fm02.fm03_birth_country_code || 'BGD',
+          fm03_birth_nationality_code: application.formData.fm02.fm03_birth_nationality_code || 'BGD',
+          fm03_current_nationalities:
+            application.formData.fm02.fm03_current_nationalities?.length
+              ? application.formData.fm02.fm03_current_nationalities
+              : ['BGD'],
+        },
+        fm03: {
+          ...application.formData.fm03,
+          fm03_issuing_country_code: application.formData.fm03.fm03_issuing_country_code || 'BGD',
+        },
+        fm05: {
+          ...application.formData.fm05,
+          fm04_salary_currency: application.formData.fm05.fm04_salary_currency || 'EUR',
+        },
+      },
+    };
+  });
 }
 
 export function createInitialSandboxNotifications(): NotificationItem[] {
@@ -1335,8 +1372,9 @@ export function createInitialSandboxNotifications(): NotificationItem[] {
       bodyEn: 'Share claim code CLM-2026-9910 with Nabila Rahman so she can activate her independent Citizen account.',
       bodyBn: 'স্বতন্ত্র নাগরিক অ্যাকাউন্ট সক্রিয় করতে নাবিলা রহমানের সাথে ক্লেইম কোড CLM-2026-9910 শেয়ার করুন।',
       read: false,
-      actionPath: '/portal/company/roster',
+      actionPath: '/portal/applications',
       relatedApplicationId: 'app-comp-2026-102',
     },
   ];
 }
+

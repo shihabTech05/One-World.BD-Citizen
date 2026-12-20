@@ -66,7 +66,7 @@ test('CIT-01: Centralized operation registry has all 36 unique reconciled operat
 
   // Verified live public paths and Supabase Managed Auth paths
   assert.equal(getOperationContract('PUBLIC_GET_WELLBEING_CONTENT').authoritativePath, '/help');
-  assert.equal(getOperationContract('REF_GET_DATASETS').authoritativePath, '/reference/options');
+  assert.equal(getOperationContract('REF_GET_DATASETS').authoritativePath, '/reference/:set');
   assert.equal(getOperationContract('AUTH_LOGIN').transport, 'SUPABASE_MANAGED_AUTH');
   assert.equal(getOperationContract('AUTH_LOGIN').authoritativePath, '/auth/v1/token?grant_type=password');
   assert.equal(getOperationContract('AUTH_REGISTER').authoritativePath, '/auth/v1/signup');
@@ -77,9 +77,12 @@ test('CIT-01: Centralized operation registry has all 36 unique reconciled operat
   assert.equal(getOperationContract('AUTH_RESEND_VERIFICATION').operationId, 'OW_CIT_AUTH_008');
   assert.equal(getOperationContract('AUTH_REFRESH_SESSION').operationId, 'OW_CIT_AUTH_009');
   assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').ledgerOperationId, 'A19');
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').authoritativePath, '/account/activation/claim');
+  assert.equal(getOperationContract('AUTH_CLAIM_AND_ACTIVATE').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
   assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').operationId, 'OW_CIT_CLAIM_002');
   assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').ledgerOperationId, 'A18');
-  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').handoffStatus, 'CONTRACT_MISMATCH_IN_CANDIDATE');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').authoritativePath, '/account/activation/recover');
+  assert.equal(getOperationContract('AUTH_CLAIM_RECOVER').handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
 });
 
 test('CIT-06: Production API & Managed Auth config forbids sandbox fallback, rejects service_role keys, and sets CORS-safe credentials', () => {
@@ -196,7 +199,7 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, m
     '/portal/applications/app-ind-2026-001'
   );
   assert.equal(resolvePostAuthDestination(indUser, '/portal/company/roster'), '/portal/individual');
-  assert.equal(resolvePostAuthDestination(compUser, '/portal/individual'), '/portal/company');
+  assert.equal(resolvePostAuthDestination(compUser, '/portal/individual'), '/portal/access-unavailable');
 
   // Fail-closed: user without backend-supplied permissions must be denied
   const noPermUser = { accountType: 'INDIVIDUAL' as const, permissions: [] as const };
@@ -355,20 +358,31 @@ test('CIT-02: HTTP client normalizes live contractVersion 1.1 envelopes, CORS he
     'EXPIRED'
   );
 
-  // Supabase Edge Function CORS header compliance (only allowlisted headers emitted)
+  // Supabase Edge Function CORS header compliance (only allowlisted headers emitted, exact INDIVIDUAL/COMPANY x-owbd-context)
   const supabaseHeaders = buildContractRequestHeaders({
     contract: CITIZEN_API_OPERATIONS.APP_CREATE_DRAFT,
     baseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
     hasBody: true,
     accessToken: 'jwt-123',
+    accountContext: 'INDIVIDUAL',
     idempotencyKey: 'idem-1',
     supabaseAnonKey: 'anon-pub-key',
   });
   assert.equal(supabaseHeaders.Authorization, 'Bearer jwt-123');
   assert.equal(supabaseHeaders.apikey, 'anon-pub-key');
-  assert.ok(supabaseHeaders['x-owbd-context']?.includes('idem-1'));
+  assert.equal(supabaseHeaders['x-owbd-context'], 'INDIVIDUAL');
   assert.equal(supabaseHeaders['X-Operation-Id'], undefined);
   assert.equal(supabaseHeaders['X-Idempotency-Key'], undefined);
+
+  const supabaseCompanyHeaders = buildContractRequestHeaders({
+    contract: CITIZEN_API_OPERATIONS.COMPANY_LIST_ROSTER,
+    baseUrl: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api',
+    hasBody: false,
+    accessToken: 'jwt-comp-123',
+    accountContext: 'COMPANY',
+    supabaseAnonKey: 'anon-pub-key',
+  });
+  assert.equal(supabaseCompanyHeaders['x-owbd-context'], 'COMPANY');
 
   // Unconfigured remote API fails safely without network call
   await assert.rejects(

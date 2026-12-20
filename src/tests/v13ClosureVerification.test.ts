@@ -50,22 +50,22 @@ function listSourceFiles(dir: string): string[] {
   return results;
 }
 
-test('Task 04 & Task 07: Shared blue brand tokens, typography, and zero legacy green/font leftovers', () => {
-  assert.equal(DESIGN_TOKENS.colors.brandPrimary, '#0D3F77');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimaryHover, '#092D56');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimarySelected, '#E7EEF6');
+test('Task 04 & Task 07: Shared Execution Master brand tokens, typography, and zero legacy green/font leftovers', () => {
+  assert.equal(DESIGN_TOKENS.colors.brandPrimary, '#0B6258');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimaryHover, '#084B44');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimarySelected, '#E6F2F0');
   assert.equal(DESIGN_TOKENS.colors.surface, '#FFFFFF');
-  assert.equal(DESIGN_TOKENS.colors.canvas, '#F5F7FA');
-  assert.equal(DESIGN_TOKENS.colors.border, '#DCE2E9');
+  assert.equal(DESIGN_TOKENS.colors.canvas, '#F5F7F9');
+  assert.equal(DESIGN_TOKENS.colors.border, '#CBD5DC');
   assert.equal(DESIGN_TOKENS.spacing.unit, 4);
 
   const enTheme = createCitizenTheme('en');
   const bnTheme = createCitizenTheme('bn');
   const srTheme = createCitizenTheme('sr');
 
-  assert.equal(enTheme.palette.primary.main, '#0D3F77');
-  assert.equal(enTheme.palette.primary.dark, '#092D56');
-  assert.equal(enTheme.palette.background.default, '#F5F7FA');
+  assert.equal(enTheme.palette.primary.main, '#0B6258');
+  assert.equal(enTheme.palette.primary.dark, '#084B44');
+  assert.equal(enTheme.palette.background.default, '#F5F7F9');
   assert.ok(String(enTheme.typography.fontFamily).includes('Poppins'));
   assert.ok(String(bnTheme.typography.fontFamily).includes('Noto Sans Bengali'));
   assert.ok(String(srTheme.typography.fontFamily).includes('Noto Sans'));

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { prepareEntryHtml } from './scripts/entry-html.ts';
 import type { IncomingMessage, ServerResponse } from 'http';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 
@@ -168,6 +169,10 @@ export default defineConfig(({ mode, command }) => {
       __OWBD_DEV_SESSION_BRIDGE__: JSON.stringify(enableDevSessionBridge),
     },
     plugins: [
+      {
+        name: 'owbd-vite-entry',
+        transformIndexHtml: { order: 'pre', handler: prepareEntryHtml },
+      },
       react(),
       tailwindcss(),
       ...(enableDevSessionBridge ? [devSandboxSessionBridgePlugin()] : []),
@@ -269,12 +274,17 @@ export default defineConfig(({ mode, command }) => {
         },
       },
     ],
+    // Explicit entry scan keeps dependency optimization intact with the inert source HTML.
+    optimizeDeps: { entries: ['src/main.tsx', 'src/features/**/*.tsx'] },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

@@ -81,7 +81,7 @@ export function formatFileSize(bytes: number, language: LanguageCode): string {
   return `${toLocaleDigits(mb, language)} MB`;
 }
 
-export function createIdempotencyKey(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 10);
-  return `${prefix}-${Date.now()}-${rand}`;
+/** FINAL R3 requestKey is a UUID. Never encode business identifiers or timestamps in it. */
+export function createIdempotencyKey(_prefix: string): string {
+  return globalThis.crypto.randomUUID();
 }
