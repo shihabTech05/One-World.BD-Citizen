@@ -199,7 +199,7 @@ test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, m
     '/portal/applications/app-ind-2026-001'
   );
   assert.equal(resolvePostAuthDestination(indUser, '/portal/company/roster'), '/portal/individual');
-  assert.equal(resolvePostAuthDestination(compUser, '/portal/individual'), '/portal/company');
+  assert.equal(resolvePostAuthDestination(compUser, '/portal/individual'), '/portal/access-unavailable');
 
   // Fail-closed: user without backend-supplied permissions must be denied
   const noPermUser = { accountType: 'INDIVIDUAL' as const, permissions: [] as const };

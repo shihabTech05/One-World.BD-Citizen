@@ -11,6 +11,7 @@ import {
 import {
   LockOutlined as LockOutlinedIcon,
   PersonOutlined as PersonOutlineIcon,
+  PublicOutlined as PublicOutlinedIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
@@ -19,6 +20,7 @@ import {
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { resolveDestinationCountry } from '../../app/configuration/destinationCountry';
 import { appConfig } from '../../app/configuration/env';
 import {
   isValidLoginIdentifier,
@@ -32,7 +34,6 @@ import {
 } from '../../design-system/components/FormControls';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
-import { isValidEmail } from '../../utilities/validation';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
 
 declare const __OWBD_DEV_SESSION_BRIDGE__: boolean | undefined;
@@ -68,6 +69,7 @@ export function LoginPage({
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
   const queryParams = new URLSearchParams(location.search);
+  const selectedDestination = resolveDestinationCountry(queryParams.get('country'));
   const searchReason = queryParams.get('reason')?.toUpperCase();
   const showLogoutRevocationWarning =
     logoutRevocationFailed || queryParams.get('logout')?.toLowerCase() === 'partial';
@@ -137,8 +139,41 @@ export function LoginPage({
   const formId = 'owbd-login-form';
   const isSubmitReady = Boolean(identifier.trim() && password.trim().length >= 6);
 
+  const destinationBadge = (
+    <Box
+      sx={{
+        mb: 2,
+        px: 1.5,
+        py: 1,
+        borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+        border: '1px solid',
+        borderColor: DESIGN_TOKENS.colors.border,
+        backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 1,
+      }}
+    >
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+        <PublicOutlinedIcon
+          sx={{ fontSize: 18, color: DESIGN_TOKENS.colors.brandPrimary, flexShrink: 0 }}
+          aria-hidden="true"
+        />
+        <Typography variant="body2" sx={{ color: DESIGN_TOKENS.colors.inkSecondary, fontWeight: 500 }}>
+          {dict.common.destination}
+        </Typography>
+      </Stack>
+      <Typography variant="body2" sx={{ color: DESIGN_TOKENS.colors.inkPrimary, fontWeight: 700, whiteSpace: 'nowrap' }}>
+        {selectedDestination === 'RS' ? dict.common.serbiaRs : selectedDestination}
+      </Typography>
+    </Box>
+  );
+
   const noticesBlock = (
     <>
+      {destinationBadge}
+
       {apiMisconfigured && (
         <Alert severity="error" sx={{ mb: 2.5 }}>
           <Typography variant="subtitle2">{dict.auth.apiConfigErrorTitle}</Typography>
@@ -169,33 +204,6 @@ export function LoginPage({
           <Box>{errorMessage}</Box>
           {verificationRequiredError && (
             <Stack direction="row" spacing={2} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
-              {isValidEmail(identifier) && (
-                embeddedInModal && onSwitchMode ? (
-                  <MuiLink
-                    component="button"
-                    type="button"
-                    onClick={() =>
-                      onSwitchMode('register', {
-                        verifyEmail: identifier.trim(),
-                        verifyStep: true,
-                      })
-                    }
-                    underline="hover"
-                    sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 40 }}
-                  >
-                    {dict.auth.verifyContactLink}
-                  </MuiLink>
-                ) : (
-                  <MuiLink
-                    component={RouterLink}
-                    to={`/auth/register?verify=1&email=${encodeURIComponent(identifier.trim())}`}
-                    underline="hover"
-                    sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
-                  >
-                    {dict.auth.verifyContactLink}
-                  </MuiLink>
-                )
-              )}
               {embeddedInModal && onSwitchMode ? (
                 <MuiLink
                   component="button"
@@ -271,21 +279,6 @@ export function LoginPage({
         >
           {dict.auth.useIndividualRefDev}
         </Button>
-        <Button
-          type="button"
-          variant="outlined"
-          size="small"
-          fullWidth
-          onClick={() => {
-            setIdentifier('rep@dhakatalent.example.test');
-            setPassword('dev-synthetic-pass');
-            setErrorMessage(null);
-            setFieldErrors({});
-            setVerificationRequiredError(false);
-          }}
-        >
-          {dict.auth.useCompanyDev}
-        </Button>
       </Stack>
     </Box>
   ) : null;
@@ -296,7 +289,7 @@ export function LoginPage({
         title={dict.auth.loginTitle}
         titleId="owbd-auth-modal-title"
         formId={formId}
-        submitLabel={submitting ? dict.common.loading : dict.auth.signInBtn}
+        submitLabel={submitting ? dict.common.loading : dict.nav.signIn}
         submitDisabled={submitting || apiMisconfigured}
         submitReady={isSubmitReady}
         onBack={onBack}
@@ -342,7 +335,6 @@ export function LoginPage({
           </Stack>
         </Box>
 
-        {/* Reference inline recovery row: "Forgot your details?" ... "Recover account" */}
         <Stack
           direction="row"
           spacing={1.5}
@@ -382,26 +374,10 @@ export function LoginPage({
           useFlexGap
           sx={{
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: 'center',
             flexWrap: 'wrap',
           }}
         >
-          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-            {dict.auth.noAccount}{' '}
-            <MuiLink
-              component="button"
-              type="button"
-              onClick={() => onSwitchMode?.('register')}
-              underline="hover"
-              sx={{
-                fontWeight: 600,
-                color: DESIGN_TOKENS.colors.brandPrimary,
-                verticalAlign: 'baseline',
-              }}
-            >
-              {dict.auth.createAccountLink}
-            </MuiLink>
-          </Typography>
           <MuiLink
             component="button"
             type="button"
@@ -413,8 +389,7 @@ export function LoginPage({
               color: DESIGN_TOKENS.colors.brandPrimary,
               display: 'inline-flex',
               alignItems: 'center',
-              minHeight: 36,
-              whiteSpace: 'nowrap',
+              minHeight: 40,
             }}
           >
             {dict.auth.claimLink}
@@ -467,7 +442,7 @@ export function LoginPage({
             fullWidth
             disabled={submitting || apiMisconfigured}
           >
-            {submitting ? dict.common.loading : dict.auth.signInBtn}
+            {submitting ? dict.common.loading : dict.nav.signIn}
           </Button>
         </Stack>
       </Box>
@@ -496,20 +471,6 @@ export function LoginPage({
           {dict.auth.claimLink}
         </MuiLink>
       </Stack>
-
-      <Divider sx={{ my: 2.5 }} />
-
-      <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
-        {dict.auth.noAccount}{' '}
-        <MuiLink
-          component={RouterLink}
-          to="/auth/register"
-          underline="hover"
-          sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44, px: 0.5 }}
-        >
-          {dict.auth.createAccountLink}
-        </MuiLink>
-      </Typography>
 
       {devHelpersBlock}
     </AuthLayoutFrame>

@@ -17,7 +17,6 @@ import {
   type EmbeddedAuthProps,
 } from './AuthModalShell';
 import { LoginPage } from './LoginPage';
-import { RegisterPage } from './RegisterPage';
 import { ActivateClaimPage } from './ActivateClaimPage';
 import { RecoveryPage } from './RecoveryPage';
 
@@ -37,7 +36,6 @@ const AuthModalContext = createContext<AuthModalContextValue | null>(null);
 
 const AUTH_ROUTE_MODE_MAP: Record<string, AuthModalMode> = {
   '/auth/login': 'login',
-  '/auth/register': 'register',
   '/auth/activate': 'activate',
   '/auth/recovery': 'recovery',
 };
@@ -64,7 +62,7 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
       !isRestoringSession &&
       isAuthenticated &&
       user &&
-      (routeMode === 'login' || routeMode === 'register')
+      routeMode === 'login'
     ) {
       const requestedFrom = (location.state as { from?: string } | null)?.from;
       setLocalMode(null);
@@ -75,30 +73,12 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!routeMode) return;
-    const params = new URLSearchParams(location.search);
-    const nextOptions: AuthModalOptions = {};
-    if (routeMode === 'register') {
-      const typeParam = params.get('type');
-      if (typeParam === 'COMPANY' || typeParam === 'INDIVIDUAL') {
-        Object.assign(nextOptions, { accountType: typeParam });
-      }
-      const emailParam = params.get('email')?.trim();
-      if (emailParam) {
-        Object.assign(nextOptions, {
-          verifyEmail: emailParam,
-          verifyStep: params.get('verify') === '1',
-        });
-      }
-    }
-    if (Object.keys(nextOptions).length > 0) {
-      setOptions(nextOptions);
-    }
     setLocalMode(routeMode);
   }, [routeMode, location.search]);
 
   const openAuthModal = useCallback(
     (nextMode: AuthModalMode, nextOptions: AuthModalOptions = {}) => {
-      if (isAuthenticated && user && (nextMode === 'login' || nextMode === 'register')) {
+      if (isAuthenticated && user && nextMode === 'login') {
         navigate(resolvePostAuthDestination(user, undefined), { replace: false });
         return;
       }
@@ -174,10 +154,8 @@ export function useAuthModal(): AuthModalContextValue {
 }
 
 export function AuthModal() {
-  const { isOpen, mode, options, switchAuthMode, goBackInAuthModal, closeAuthModal } =
+  const { isOpen, mode, switchAuthMode, goBackInAuthModal, closeAuthModal } =
     useAuthModal();
-
-  const isWideMode = mode === 'register';
 
   return (
     <Dialog
@@ -189,7 +167,7 @@ export function AuthModal() {
       slotProps={{
         backdrop: {
           sx: {
-            backgroundColor: 'rgba(15, 23, 42, 0.52)',
+            backgroundColor: 'rgba(23, 43, 54, 0.52)',
             backdropFilter: 'blur(3px)',
           },
         },
@@ -197,13 +175,13 @@ export function AuthModal() {
           elevation: 0,
           sx: {
             width: '100%',
-            maxWidth: isWideMode ? 620 : 580,
+            maxWidth: 560,
             m: { xs: 1.5, sm: 2.5 },
-            borderRadius: '20px',
+            borderRadius: '8px',
             overflow: 'hidden',
             border: '1px solid',
-            borderColor: 'rgba(15, 23, 42, 0.08)',
-            boxShadow: '0 24px 64px rgba(15, 23, 42, 0.22)',
+            borderColor: 'divider',
+            boxShadow: '0 20px 56px rgba(23, 43, 54, 0.2)',
           },
         },
       }}
@@ -214,17 +192,6 @@ export function AuthModal() {
           onBack={goBackInAuthModal}
           onClose={closeAuthModal}
           onSwitchMode={switchAuthMode}
-        />
-      )}
-      {mode === 'register' && (
-        <RegisterPage
-          embeddedInModal
-          onBack={goBackInAuthModal}
-          onClose={closeAuthModal}
-          onSwitchMode={switchAuthMode}
-          initialAccountType={options.accountType}
-          initialVerifyEmail={options.verifyEmail}
-          initialVerifyStep={options.verifyStep}
         />
       )}
       {mode === 'activate' && (

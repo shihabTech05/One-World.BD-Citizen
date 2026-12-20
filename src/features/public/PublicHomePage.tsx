@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -8,29 +8,39 @@ import {
   Card,
   CardContent,
   Container,
+  FormControl,
   Grid,
+  InputLabel,
   Link as MuiLink,
+  MenuItem,
+  Select,
   Stack,
   Typography,
 } from '@mui/material';
 import {
   ArrowForward as ArrowForwardIcon,
-  BusinessOutlined as BusinessOutlinedIcon,
   CheckCircleOutlined as CheckCircleOutlineIcon,
   ExpandMore as ExpandMoreIcon,
-  PersonOutlined as PersonOutlineIcon,
+  PublicOutlined as PublicOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalization } from '../../localization/i18n';
+import {
+  DEFAULT_DESTINATION_COUNTRY,
+  persistSelectedDestinationCountry,
+  readSelectedDestinationCountry,
+  type SupportedDestinationCode,
+} from '../../app/configuration/destinationCountry';
 import { BRAND_ASSETS } from '../../app/configuration/env';
+import { citizenQueryKeys } from '../../app/configuration/queryKeys';
+import { getDefaultPortalHome } from '../../app/configuration/sessionRules';
+import { useAuth } from '../../app/providers/AuthProvider';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { toLocaleDigits } from '../../utilities/format';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
-import { citizenQueryKeys } from '../../app/configuration/queryKeys';
-import { useAuthModal } from '../authentication/AuthModal';
 import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
 import { selectLocalizedStringList, selectLocalizedText } from '../../utilities/localizeRecord';
 
@@ -81,7 +91,26 @@ function WellbeingGuidesSection() {
 
 export function PublicHomePage() {
   const { dict, language } = useLocalization();
-  const { openAuthModal } = useAuthModal();
+  const { isAuthenticated, user } = useAuth();
+  const navigate = useNavigate();
+
+  const [selectedCountry, setSelectedCountry] = useState<SupportedDestinationCode>(() =>
+    readSelectedDestinationCountry()
+  );
+
+  const handleCountryChange = (nextCode: SupportedDestinationCode) => {
+    setSelectedCountry(nextCode);
+    persistSelectedDestinationCountry(nextCode);
+  };
+
+  const handleApplicationAction = () => {
+    persistSelectedDestinationCountry(selectedCountry);
+    if (isAuthenticated) {
+      navigate(getDefaultPortalHome(user));
+      return;
+    }
+    navigate(`/auth/login?country=${encodeURIComponent(selectedCountry)}`);
+  };
 
   const trustPoints = [
     { label: dict.publicHome.trustPoint1Label, value: dict.publicHome.trustPoint1Value },
@@ -112,9 +141,9 @@ export function PublicHomePage() {
   ];
 
   return (
-      <Box>
-      {/* Hero Container (Figma 67:142 adapted to One World.BD Blue System) */}
-      <Box id="overview"
+    <Box>
+      <Box
+        id="overview"
         sx={{
           backgroundColor: DESIGN_TOKENS.colors.surface,
           borderBottom: '1px solid',
@@ -126,7 +155,7 @@ export function PublicHomePage() {
           <Box
             sx={{
               backgroundColor: DESIGN_TOKENS.colors.heroSurface,
-              borderRadius: { xs: `${DESIGN_TOKENS.radius.xl}px`, md: `${DESIGN_TOKENS.radius.hero}px` },
+              borderRadius: { xs: `${DESIGN_TOKENS.radius.lg}px`, md: `${DESIGN_TOKENS.radius.hero}px` },
               border: '1px solid',
               borderColor: DESIGN_TOKENS.colors.border,
               p: { xs: 3, sm: 4.5, md: 6 },
@@ -154,10 +183,11 @@ export function PublicHomePage() {
                 <Typography
                   variant="h1"
                   sx={{
-                    fontSize: { xs: '1.875rem', sm: '2.25rem', md: '3rem', lg: '3.125rem' },
+                    fontSize: { xs: '1.5rem', sm: '2rem', md: '2.5rem' },
+                    lineHeight: { xs: 1.33, sm: 1.25 },
                     textWrap: 'balance',
                     color: DESIGN_TOKENS.colors.inkPrimary,
-                    mb: 2.25,
+                    mb: 2,
                   }}
                 >
                   {dict.publicHome.heroTitle}
@@ -171,34 +201,68 @@ export function PublicHomePage() {
                   {dict.publicHome.heroSubtitle}
                 </Typography>
 
+                {/* Primary Hero Actions: 1. Country Selection (RS only), 2. Application */}
                 <Stack
                   direction={{ xs: 'column', sm: 'row' }}
-                  spacing={1.5}
-                  sx={{ alignItems: { xs: 'stretch', sm: 'center' } }}
+                  spacing={2}
+                  sx={{ alignItems: { xs: 'stretch', sm: 'flex-end' }, maxWidth: 560 }}
                 >
+                  <FormControl fullWidth sx={{ flex: 1 }}>
+                    <InputLabel id="country-selection-label" shrink>
+                      {dict.publicHome.countrySelectionLabel}
+                    </InputLabel>
+                    <Select
+                      labelId="country-selection-label"
+                      id="country-selection"
+                      value={selectedCountry}
+                      label={dict.publicHome.countrySelectionLabel}
+                      onChange={(e) =>
+                        handleCountryChange(
+                          (e.target.value as SupportedDestinationCode) || DEFAULT_DESTINATION_COUNTRY
+                        )
+                      }
+                      startAdornment={
+                        <PublicOutlinedIcon
+                          sx={{ mr: 1, fontSize: 20, color: DESIGN_TOKENS.colors.brandPrimary }}
+                          aria-hidden="true"
+                        />
+                      }
+                      sx={{
+                        backgroundColor: DESIGN_TOKENS.colors.surface,
+                        minHeight: 48,
+                        borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+                      }}
+                    >
+                      <MenuItem value="RS">{dict.common.serbiaRs}</MenuItem>
+                    </Select>
+                  </FormControl>
+
                   <Button
-                    onClick={() => openAuthModal('login')}
+                    type="button"
+                    onClick={handleApplicationAction}
                     variant="contained"
                     size="large"
                     endIcon={<ArrowForwardIcon />}
+                    sx={{
+                      minHeight: 48,
+                      minWidth: { sm: 200 },
+                      px: 3,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
                   >
-                    {dict.publicHome.heroPrimaryCta}
-                  </Button>
-                  <Button
-                    onClick={() => openAuthModal('register')}
-                    variant="outlined"
-                    size="large"
-                    sx={{ backgroundColor: DESIGN_TOKENS.colors.surface }}
-                  >
-                    {dict.publicHome.heroSecondaryCta}
+                    {dict.publicHome.applicationActionLabel}
                   </Button>
                 </Stack>
 
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.25 }}>
+                  {dict.publicHome.countrySelectionDesc}
+                </Typography>
+
                 <Box sx={{ mt: 2 }}>
                   <MuiLink
-                    component="button"
-                    type="button"
-                    onClick={() => openAuthModal('activate')}
+                    component={RouterLink}
+                    to="/auth/activate"
                     underline="hover"
                     sx={{
                       minHeight: DESIGN_TOKENS.controls.touchTargetMin,
@@ -218,8 +282,8 @@ export function PublicHomePage() {
                 <Box
                   sx={{
                     width: '100%',
-                    height: { xs: 240, sm: 320, lg: 380 },
-                    borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
+                    height: { xs: 240, sm: 320, lg: 360 },
+                    borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
                     overflow: 'hidden',
                     border: '1px solid',
                     borderColor: DESIGN_TOKENS.colors.borderStrong,
@@ -242,7 +306,7 @@ export function PublicHomePage() {
               </Grid>
             </Grid>
 
-            {/* 4-Column Trust Strip Inside Hero */}
+            {/* 4-Column Trust Strip */}
             <Grid
               container
               spacing={2.5}
@@ -258,7 +322,10 @@ export function PublicHomePage() {
                   <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
                     {pt.label}
                   </Typography>
-                  <Typography variant="subtitle1" sx={{ mt: 0.35, fontWeight: 700, fontSize: '1rem', color: 'text.primary' }}>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{ mt: 0.35, fontWeight: 700, fontSize: '1rem', color: 'text.primary' }}
+                  >
                     {pt.value}
                   </Typography>
                 </Grid>
@@ -268,12 +335,12 @@ export function PublicHomePage() {
         </Container>
       </Box>
 
-      {/* Connected 4-Stage Process Timeline */}
+      {/* Office-Led 4-Stage Process Timeline */}
       <Container id="how-it-works" maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
         <Box sx={{ maxWidth: 700, mb: 5 }}>
           <Typography
             variant="h2"
-            sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
+            sx={{ fontSize: { xs: '1.5rem', md: '1.75rem' }, textWrap: 'balance' }}
           >
             {dict.publicHome.servicesTitle}
           </Typography>
@@ -290,7 +357,7 @@ export function PublicHomePage() {
                 sx={{
                   height: '100%',
                   position: 'relative',
-                  borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
+                  borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
                 }}
               >
                 <CardContent sx={{ p: 3 }}>
@@ -337,7 +404,8 @@ export function PublicHomePage() {
       </Container>
 
       {/* Eligibility & Office Coordination */}
-      <Box id="eligibility"
+      <Box
+        id="eligibility"
         sx={{
           backgroundColor: 'background.paper',
           borderTop: '1px solid',
@@ -354,7 +422,7 @@ export function PublicHomePage() {
                   width: '100%',
                   height: { xs: 250, md: '100%' },
                   minHeight: { md: 360 },
-                  borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
+                  borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
                   overflow: 'hidden',
                   border: '1px solid',
                   borderColor: 'divider',
@@ -370,7 +438,10 @@ export function PublicHomePage() {
                 />
               </Box>
             </Grid>
-            <Grid size={{ xs: 12, md: 7 }} sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <Grid
+              size={{ xs: 12, md: 7 }}
+              sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
+            >
               <Typography
                 variant="body2"
                 sx={{ color: DESIGN_TOKENS.colors.brandPrimary, fontWeight: 700, mb: 1 }}
@@ -379,7 +450,7 @@ export function PublicHomePage() {
               </Typography>
               <Typography
                 variant="h2"
-                sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
+                sx={{ fontSize: { xs: '1.5rem', md: '1.75rem' }, textWrap: 'balance' }}
               >
                 {dict.publicHome.eligibilityTitle}
               </Typography>
@@ -392,7 +463,7 @@ export function PublicHomePage() {
                     key={item}
                     sx={{
                       p: 2,
-                      borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
+                      borderRadius: `${DESIGN_TOKENS.radius.md}px`,
                       backgroundColor: DESIGN_TOKENS.colors.canvas,
                       border: '1px solid',
                       borderColor: 'divider',
@@ -413,118 +484,11 @@ export function PublicHomePage() {
         </Container>
       </Box>
 
-      {/* Account Pathways: Individual vs Authorized Company */}
-      <Container id="pathways" maxWidth="lg" sx={{ py: { xs: 6, md: 9 } }}>
-        <Typography
-          variant="h2"
-          sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, mb: 4, textWrap: 'balance' }}
-        >
-          {dict.publicHome.accountSplitTitle}
-        </Typography>
-
-        <Grid container spacing={3}>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card
-              variant="outlined"
-              sx={{
-                height: '100%',
-                borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
-                display: 'flex',
-                flexDirection: 'column',
-              }}
-            >
-              <CardContent sx={{ p: { xs: 3, sm: 4 }, flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <Box>
-                  <Box
-                    aria-hidden="true"
-                    sx={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: 2,
-                      backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
-                      color: DESIGN_TOKENS.colors.brandPrimary,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      mb: 2,
-                    }}
-                  >
-                    <PersonOutlineIcon />
-                  </Box>
-                  <Typography variant="h5" sx={{ mb: 1.5, fontWeight: 700 }}>
-                    {dict.publicHome.indCardTitle}
-                  </Typography>
-                  <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-                    {dict.publicHome.indCardDesc}
-                  </Typography>
-                </Box>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <Button onClick={() => openAuthModal('register')} variant="contained">
-                    {dict.nav.register}
-                  </Button>
-                  <Button onClick={() => openAuthModal('activate')} variant="outlined">
-                    {dict.publicHome.claimActionLabel}
-                  </Button>
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid>
-
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card
-              variant="outlined"
-              sx={{
-                height: '100%',
-                borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
-                display: 'flex',
-                flexDirection: 'column',
-              }}
-            >
-              <CardContent sx={{ p: { xs: 3, sm: 4 }, flexGrow: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <Box>
-                  <Box
-                    aria-hidden="true"
-                    sx={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: 2,
-                      backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
-                      color: DESIGN_TOKENS.colors.brandPrimary,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      mb: 2,
-                    }}
-                  >
-                    <BusinessOutlinedIcon />
-                  </Box>
-                  <Typography variant="h5" sx={{ mb: 1.5, fontWeight: 700 }}>
-                    {dict.publicHome.compCardTitle}
-                  </Typography>
-                  <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-                    {dict.publicHome.compCardDesc}
-                  </Typography>
-                </Box>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                  <Button onClick={() => openAuthModal('register', { accountType: 'COMPANY' })} variant="contained">
-                    {dict.nav.register}
-                  </Button>
-                  <Button onClick={() => openAuthModal('login')} variant="outlined">
-                    {dict.nav.signIn}
-                  </Button>
-                </Stack>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
-      </Container>
-
       {/* Help, Wellbeing Guidance & Interactive FAQ Accordion */}
-      <Box id="wellbeing"
+      <Box
+        id="wellbeing"
         sx={{
-          backgroundColor: 'background.paper',
-          borderTop: '1px solid',
-          borderColor: 'divider',
+          backgroundColor: DESIGN_TOKENS.colors.canvas,
           py: { xs: 6, md: 9 },
         }}
       >
@@ -534,8 +498,8 @@ export function PublicHomePage() {
               <Card
                 variant="outlined"
                 sx={{
-                  borderRadius: `${DESIGN_TOKENS.radius.xl}px`,
-                  backgroundColor: DESIGN_TOKENS.colors.sectionAltSurface,
+                  borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
+                  backgroundColor: DESIGN_TOKENS.colors.surface,
                   overflow: 'hidden',
                 }}
               >
@@ -554,7 +518,11 @@ export function PublicHomePage() {
                   }}
                 />
                 <CardContent sx={{ p: { xs: 3, sm: 3.5 } }}>
-                  <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.75rem', md: '1.875rem' }, mb: 1.5 }}>
+                  <Typography
+                    variant="h4"
+                    component="h2"
+                    sx={{ fontSize: { xs: '1.375rem', md: '1.5rem' }, mb: 1.5 }}
+                  >
                     {dict.publicHome.wellbeingTeaserTitle}
                   </Typography>
                   <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
@@ -577,7 +545,7 @@ export function PublicHomePage() {
               <Box sx={{ mb: 3 }}>
                 <Typography
                   variant="h2"
-                  sx={{ fontSize: { xs: '1.75rem', md: '2.125rem' }, textWrap: 'balance' }}
+                  sx={{ fontSize: { xs: '1.5rem', md: '1.75rem' }, textWrap: 'balance' }}
                 >
                   {dict.publicHome.faqTitle}
                 </Typography>
@@ -627,4 +595,3 @@ export function PublicHomePage() {
     </Box>
   );
 }
-

@@ -23,8 +23,8 @@ import { DESIGN_TOKENS } from '../tokens/tokens';
 
 const TOP_LABELED_INPUT_SX = {
   '& .MuiOutlinedInput-root': {
-    borderRadius: '12px',
-    minHeight: 52,
+    borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+    minHeight: 48,
     backgroundColor: DESIGN_TOKENS.colors.surface,
     fontSize: '0.975rem',
     '& fieldset': {
@@ -35,8 +35,8 @@ const TOP_LABELED_INPUT_SX = {
       borderColor: DESIGN_TOKENS.colors.borderStrong,
     },
     '&.Mui-focused fieldset': {
-      borderColor: DESIGN_TOKENS.colors.brandPrimary,
-      borderWidth: '1.5px',
+      borderColor: DESIGN_TOKENS.colors.focusRing,
+      borderWidth: '2px',
     },
   },
   '& .MuiOutlinedInput-input': {

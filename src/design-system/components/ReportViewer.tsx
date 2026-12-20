@@ -46,75 +46,44 @@ export function ReportViewer({
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  const canDownload = report.status === 'RELEASED';
+  // Only allow authorized downloads for active RELEASED reports with a server authorization callback.
+  const canDownload = report.status === 'RELEASED' && typeof onAuthorizeDownload === 'function';
 
   const handleDownload = async () => {
-    if (!canDownload || downloading) return;
+    if (!canDownload || downloading || !onAuthorizeDownload) return;
     setDownloadError(null);
     setDownloading(true);
+    let createdBlobUrl: string | null = null;
     try {
-      let summaryText: string | null = null;
-      let authorizedUrl: string | undefined;
-      let downloadFileName = `${report.applicationCode}-verification-report-v${report.version}.txt`;
-      if (onAuthorizeDownload) {
-        const authorized = await onAuthorizeDownload(report.reportId);
-        authorizedUrl = authorized.downloadUrl;
-        if (authorized.fileName) {
-          downloadFileName = authorized.fileName;
+      const authorized = await onAuthorizeDownload(report.reportId);
+      const downloadFileName =
+        authorized.fileName || `${report.applicationCode}-verification-report-v${report.version}.txt`;
+      let targetUrl = authorized.downloadUrl;
+      if (!targetUrl) {
+        if (!authorized.contentText) {
+          setDownloadError(dict.common.somethingWentWrong);
+          return;
         }
-        summaryText = authorized.contentText;
-      } else {
-        const localizedSummary = selectLocalizedText(language, {
-          en: report.verificationSummaryEn,
-          bn: report.verificationSummaryBn,
-          sr: report.verificationSummarySr,
-        });
-        summaryText = [
-          dict.reports.exportHeading,
-          `${dict.reports.reportIdLabel}: ${report.reportId}`,
-          `${dict.common.applicationId}: ${report.applicationCode}`,
-          `${dict.common.applicant}: ${report.applicantNameEn} (${report.applicantNameBn})`,
-          `${dict.reports.versionLabel}: ${report.version}`,
-          `${dict.common.status}: ${dict.status[report.status]}`,
-          `${dict.reports.issuedAt}: ${formatDateTime(report.issuedAt, language, true)}`,
-          ``,
-          `${dict.reports.summaryHeading}:`,
-          localizedSummary,
-          ``,
-          `${dict.reports.findingsHeading}:`,
-          ...report.findings.map(
-            (f) =>
-              `- ${selectLocalizedText(language, {
-                en: f.checkNameEn,
-                bn: f.checkNameBn,
-                sr: f.checkNameSr,
-              })}: [${f.outcome}] ${selectLocalizedText(language, {
-                en: f.detailEn,
-                bn: f.detailBn,
-                sr: f.detailSr,
-              })}`
-          ),
-          ``,
-          dict.reports.nonGovNotice,
-        ].join('\n');
+        createdBlobUrl = URL.createObjectURL(
+          new Blob([authorized.contentText], { type: authorized.mimeType || 'text/plain;charset=utf-8' })
+        );
+        targetUrl = createdBlobUrl;
       }
 
-      const url =
-        authorizedUrl ?? URL.createObjectURL(new Blob([summaryText ?? ''], { type: 'text/plain;charset=utf-8' }));
       const link = document.createElement('a');
-      link.href = url;
+      link.href = targetUrl;
       link.download = downloadFileName;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      if (url.startsWith('blob:')) {
-        URL.revokeObjectURL(url);
-      }
       setDownloadedNotice(true);
     } catch (err) {
       reportClientDiagnostic('ReportViewer.handleDownload', err);
       setDownloadError(formatUserFacingApiError(err, dict));
     } finally {
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+      }
       setDownloading(false);
     }
   };

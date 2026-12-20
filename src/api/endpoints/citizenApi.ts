@@ -2631,15 +2631,6 @@ export const citizenApi = {
     options?: EvidenceResponseOptions
   ): Promise<EvidenceRequestResponseView> {
     const operationId = CITIZEN_API_OPERATIONS.EVIDENCE_SUBMIT_RESPONSE.operationId;
-    if (responseNote.trim().length < 3) {
-      throw new ApiClientError({
-        code: 'VALIDATION_ERROR',
-        message: 'Evidence response note must be at least 3 characters.',
-        operationId,
-        statusCode: 400,
-        fieldErrors: { responseNote: 'validation.requiredMin3' },
-      });
-    }
     const requestVersion = expectedRevision;
     if (!Number.isSafeInteger(requestVersion) || requestVersion < 1) {
       throw new ApiClientError({
@@ -2668,6 +2659,26 @@ export const citizenApi = {
         operationId,
         statusCode: 400,
         fieldErrors: { 'F-0474': 'validation.documentParentMismatch' },
+      });
+    }
+    const trimmedNote = responseNote.trim();
+    const unicodeNoteLength = Array.from(trimmedNote).length;
+    if (unicodeNoteLength > 2000) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Evidence response note must not exceed 2000 characters.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { responseNote: 'validation.maxLength' },
+      });
+    }
+    if (!responseDocument && unicodeNoteLength < 3) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Evidence response note must be at least 3 characters.',
+        operationId,
+        statusCode: 400,
+        fieldErrors: { responseNote: 'validation.requiredMin3' },
       });
     }
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {

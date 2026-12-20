@@ -24,8 +24,7 @@ export function ReportsPage() {
     enabled: Boolean(accessToken),
   });
 
-  const dashboardHome =
-    user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+  const dashboardHome = '/portal/individual';
 
   return (
     <Box>

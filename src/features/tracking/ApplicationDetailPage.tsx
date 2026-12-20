@@ -1,23 +1,29 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
   Grid,
   Stack,
   Typography,
 } from '@mui/material';
-import { PaymentOutlined as PaymentOutlinedIcon } from '@mui/icons-material';
-import { ReceiptLongOutlined as ReceiptLongOutlinedIcon } from '@mui/icons-material';
-import { UploadFileOutlined as UploadFileOutlinedIcon } from '@mui/icons-material';
-import { VerifiedUserOutlined as VerifiedUserOutlinedIcon } from '@mui/icons-material';
-import { EditNoteOutlined as EditNoteOutlinedIcon } from '@mui/icons-material';
+import {
+  ReceiptLongOutlined as ReceiptLongOutlinedIcon,
+  UploadFileOutlined as UploadFileOutlinedIcon,
+  VerifiedUserOutlined as VerifiedUserOutlinedIcon,
+} from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
+import { ApiClientError } from '../../api/client/httpClient';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
@@ -27,7 +33,7 @@ import { StatusChip } from '../../design-system/components/StatusChip';
 import { LifecycleTimeline } from '../../design-system/components/LifecycleTimeline';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
 import { formatCurrencyEur, formatDateTime, toLocaleDigits } from '../../utilities/format';
-import { selectLocalizedText } from '../../utilities/localizeRecord';
+import type { PaymentOrder } from '../../api/contracts/types';
 
 function DetailField({ label, value }: { label: string; value: string }) {
   return (
@@ -42,11 +48,19 @@ function DetailField({ label, value }: { label: string; value: string }) {
   );
 }
 
+function formatReceiptAmount(order: PaymentOrder): string {
+  const numeric = Number(order.amountBdt);
+  if (!Number.isFinite(numeric)) return '—';
+  return `${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${order.currency}`;
+}
+
 export function ApplicationDetailPage() {
   const { applicationId } = useParams<{ applicationId: string }>();
   const { user, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
+
+  const [receiptOpen, setReceiptOpen] = useState(false);
 
   const queryScope = useMemo(
     () => buildQueryScope(user, sessionGeneration),
@@ -81,8 +95,12 @@ export function ApplicationDetailPage() {
     enabled: Boolean(accessToken),
   });
 
-  const dashboardHome =
-    user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+  const receiptQuery = useQuery({
+    queryKey: ['citizen', queryScope, 'receipt', applicationId],
+    queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal),
+    enabled: Boolean(receiptOpen && accessToken && applicationId),
+    retry: false,
+  });
 
   if (appQuery.isLoading || refQuery.isLoading) return <LoadingSkeleton rows={6} />;
   if (appQuery.error || !appQuery.data || !refQuery.data) {
@@ -103,6 +121,15 @@ export function ApplicationDetailPage() {
   }
 
   const app = appQuery.data;
+  const resolvedRequests =
+    requestsQuery.data && requestsQuery.data.length > 0
+      ? requestsQuery.data
+      : app.evidenceRequests;
+  const hasOpenEvidenceRequest = resolvedRequests.some((req) => req.status === 'OPEN');
+  const canRespondEvidence =
+    app.allowedActions.includes('RESPOND_EVIDENCE') && hasOpenEvidenceRequest;
+  const canViewReceipt = app.allowedActions.includes('VIEW_RECEIPT');
+
   const embeddedReleased = app.reports.find((r) => r.status === 'RELEASED');
   const releasedReport =
     releasedReportQuery.data !== undefined
@@ -113,61 +140,40 @@ export function ApplicationDetailPage() {
         : undefined
       : embeddedReleased;
 
+  const claimStatusLabel =
+    app.citizenClaimStatus && Object.prototype.hasOwnProperty.call(dict.status, app.citizenClaimStatus)
+      ? dict.status[app.citizenClaimStatus]
+      : app.citizenClaimStatus
+        ? dict.common.statusUnavailable
+        : '—';
+
+  const receiptMissing =
+    receiptQuery.error instanceof ApiClientError && receiptQuery.error.shape.statusCode === 404;
+
   return (
     <Box>
       <PageHeader
         title={app.applicationCode}
         subtitle={`${dict.tracking.subtitle} · ${dict.common.revisionLabel} ${toLocaleDigits(app.revision, language)}`}
         breadcrumbs={[
-          { label: dict.nav.portal, to: dashboardHome },
+          { label: dict.nav.portal, to: '/portal/individual' },
           { label: dict.nav.applications, to: '/portal/applications' },
           { label: app.applicationCode },
         ]}
         actions={
-          <Stack direction="row" spacing={1.25} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+          <Stack direction="row" spacing={1.25} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <StatusChip status={app.status} />
-            {app.allowedActions.includes('EDIT_DRAFT') && (
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<EditNoteOutlinedIcon />}
-                onClick={() => navigate(`/portal/applications/${app.applicationId}/edit`)}
-              >
-                {dict.tracking.resumeDraft}
-              </Button>
-            )}
-            {app.allowedActions.includes('INITIATE_PAYMENT') && (
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<PaymentOutlinedIcon />}
-                onClick={() => navigate(`/portal/applications/${app.applicationId}/payment`)}
-              >
-                {dict.tracking.goToPayment}
-              </Button>
-            )}
-            {app.allowedActions.includes('VIEW_RECEIPT') && (
+            {canViewReceipt && (
               <Button
                 variant="outlined"
                 size="small"
                 startIcon={<ReceiptLongOutlinedIcon />}
-                onClick={() => navigate(`/portal/applications/${app.applicationId}/payment`)}
+                onClick={() => setReceiptOpen(true)}
               >
                 {dict.tracking.viewReceipt}
               </Button>
             )}
-            {app.allowedActions.includes('CORRECT_REOPENED') && (
-              <Button
-                variant="contained"
-                color="warning"
-                size="small"
-                startIcon={<EditNoteOutlinedIcon />}
-                onClick={() => navigate(`/portal/applications/${app.applicationId}/edit`)}
-              >
-                {dict.tracking.correctReopened}
-              </Button>
-            )}
-            {app.allowedActions.includes('RESPOND_EVIDENCE') && (
+            {canRespondEvidence && (
               <Button
                 variant="contained"
                 color="error"
@@ -192,42 +198,9 @@ export function ApplicationDetailPage() {
         }
       />
 
-      {app.status === 'REOPENED_FOR_CORRECTION' && (
+      {canRespondEvidence && (
         <Alert
           severity="warning"
-          sx={{ mb: 3 }}
-          action={
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => navigate(`/portal/applications/${app.applicationId}/edit`)}
-            >
-              {dict.tracking.correctReopened}
-            </Button>
-          }
-        >
-          {(() => {
-            const resolvedRequests =
-              requestsQuery.data && requestsQuery.data.length > 0
-                ? requestsQuery.data
-                : app.evidenceRequests;
-            const reopenPrompt = resolvedRequests.find(
-              (req) => req.status === 'OPEN' && req.allowReopenedCorrection
-            );
-            return reopenPrompt
-              ? selectLocalizedText(language, {
-                  en: reopenPrompt.reasonEn,
-                  bn: reopenPrompt.reasonBn,
-                  sr: reopenPrompt.reasonSr,
-                })
-              : dict.wizard.reopenedBannerBody;
-          })()}
-        </Alert>
-      )}
-
-      {app.status === 'EVIDENCE_REQUESTED' && (
-        <Alert
-          severity="error"
           sx={{ mb: 3 }}
           action={
             <Button
@@ -248,11 +221,39 @@ export function ApplicationDetailPage() {
           <Stack spacing={3}>
             <Card variant="outlined">
               <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 2 }}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  useFlexGap
+                  sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', mb: 2 }}
+                >
                   <Typography variant="h6">{dict.tracking.lockedSnapshot}</Typography>
-                  {app.paymentStatus ? <StatusChip status={app.paymentStatus} /> : <Typography variant="body2" color="text.secondary">—</Typography>}
+                  {app.paymentStatus ? (
+                    <StatusChip status={app.paymentStatus} />
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      —
+                    </Typography>
+                  )}
                 </Stack>
                 <Grid container spacing={1.75}>
+                  <DetailField label={dict.common.destination} value={dict.common.serbiaRs} />
+                  <DetailField
+                    label={dict.common.submittedDate}
+                    value={
+                      app.submittedAt
+                        ? formatDateTime(app.submittedAt, language, true)
+                        : app.createdAt
+                          ? formatDateTime(app.createdAt, language, true)
+                          : '—'
+                    }
+                  />
+                  {app.submittedByCompanyName && (
+                    <DetailField
+                      label={dict.common.submittingCompany}
+                      value={app.submittedByCompanyName}
+                    />
+                  )}
                   <DetailField
                     label={dict.wizard.fm02.fullNameEn}
                     value={app.formData.fm02.fm02_full_name_en}
@@ -306,10 +307,7 @@ export function ApplicationDetailPage() {
                     label={dict.common.updated}
                     value={app.updatedAt ? formatDateTime(app.updatedAt, language, true) : '—'}
                   />
-                  <DetailField
-                    label={dict.company.claimStatusCol}
-                    value={app.citizenClaimStatus ? dict.status[app.citizenClaimStatus] : '—'}
-                  />
+                  <DetailField label={dict.company.claimStatusCol} value={claimStatusLabel} />
                 </Grid>
               </CardContent>
             </Card>
@@ -343,6 +341,71 @@ export function ApplicationDetailPage() {
           </Card>
         </Grid>
       </Grid>
+
+      {/* Read-only authorized payment receipt dialog (SC14 — zero checkout/retry/payment controls) */}
+      <Dialog
+        open={receiptOpen}
+        onClose={() => setReceiptOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        aria-labelledby="receipt-dialog-title"
+      >
+        <DialogTitle id="receipt-dialog-title">{dict.receipt.readOnlyTitle}</DialogTitle>
+        <DialogContent dividers>
+          {receiptQuery.isLoading ? (
+            <Stack sx={{ alignItems: 'center', py: 3 }}>
+              <CircularProgress size={28} />
+            </Stack>
+          ) : receiptMissing ? (
+            <Alert severity="info">{dict.receipt.missingReceiptNotice}</Alert>
+          ) : receiptQuery.error ? (
+            <Alert severity="warning">
+              {formatUserFacingApiError(receiptQuery.error, dict)}
+            </Alert>
+          ) : receiptQuery.data ? (
+            <Stack spacing={2}>
+              <Grid container spacing={1.75}>
+                <DetailField
+                  label={dict.receipt.transactionRef}
+                  value={receiptQuery.data.receiptNumber || receiptQuery.data.orderReference}
+                />
+                <DetailField label={dict.common.applicationId} value={app.applicationCode} />
+                <DetailField
+                  label={dict.payment.totalAmount}
+                  value={formatReceiptAmount(receiptQuery.data)}
+                />
+                <DetailField
+                  label={dict.payment.paidAt}
+                  value={
+                    receiptQuery.data.paidAt
+                      ? formatDateTime(receiptQuery.data.paidAt, language, true)
+                      : formatDateTime(receiptQuery.data.createdAt, language, true)
+                  }
+                />
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                    {dict.common.status}
+                  </Typography>
+                  <StatusChip status={receiptQuery.data.status} />
+                </Grid>
+                {user?.clientReference && (
+                  <DetailField
+                    label={dict.receipt.clientIdLabel}
+                    value={user.clientReference}
+                  />
+                )}
+              </Grid>
+            </Stack>
+          ) : (
+            <Alert severity="info">{dict.receipt.missingReceiptNotice}</Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReceiptOpen(false)} variant="outlined">
+            {dict.common.close}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

@@ -112,8 +112,7 @@ export function ProfilePage() {
 
   if (!user) return null;
 
-  const dashboardHome =
-    user.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+  const dashboardHome = '/portal/individual';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

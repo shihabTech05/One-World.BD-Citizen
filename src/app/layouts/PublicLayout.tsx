@@ -29,20 +29,20 @@ import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { useAuth } from '../providers/AuthProvider';
 
+import { getDefaultPortalHome } from '../configuration/sessionRules';
+
 export function PublicLayout() {
   const { dict } = useLocalization();
   const { isAuthenticated, user } = useAuth();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const portalDestination =
-    user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
+  const portalDestination = user ? getDefaultPortalHome(user) : '/auth/login';
 
   const navItems = [
     { label: dict.nav.home, to: '/' },
     { label: dict.nav.wellbeing, to: '/wellbeing' },
     { label: dict.nav.activateClaim, to: '/auth/activate' },
-    { label: dict.nav.register, to: '/auth/register' },
   ];
 
   return (
@@ -156,7 +156,7 @@ export function PublicLayout() {
                         backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
                       },
                       '&:focus-visible': {
-                        outline: `2px solid ${DESIGN_TOKENS.colors.brandPrimary}`,
+                        outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
                         outlineOffset: 2,
                       },
                     }}
@@ -314,15 +314,6 @@ export function PublicLayout() {
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
                 >
                   {dict.nav.signIn}
-                </MuiLink>
-                <MuiLink
-                  component={RouterLink}
-                  to="/auth/register"
-                  underline="hover"
-                  color="text.secondary"
-                  sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
-                >
-                  {dict.nav.register}
                 </MuiLink>
                 <MuiLink
                   component={RouterLink}

@@ -90,10 +90,13 @@ function getToneIcon(statusKey: string, tone: StatusTone) {
 }
 
 export function StatusChip({ status }: { status: string }) {
-  const { t } = useLocalization();
-  const tone = STATUS_TONE_MAP[status] ?? 'neutral';
+  const { dict, t } = useLocalization();
+  const isKnownStatus =
+    typeof status === 'string' &&
+    Object.prototype.hasOwnProperty.call(dict.status, status);
+  const tone = isKnownStatus ? (STATUS_TONE_MAP[status] ?? 'neutral') : 'neutral';
   const style = TONE_STYLES[tone];
-  const label = t(`status.${status}`);
+  const label = isKnownStatus ? t(`status.${status}`) : dict.common.statusUnavailable;
 
   return (
     <Box

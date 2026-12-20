@@ -29,12 +29,12 @@ function flattenKeys(obj: unknown, prefix = ''): string[] {
 
 test('V2.2 UI-01: Centralized palette, 4px grid, typography scale, and touch target theme tokens', () => {
   const citizenTheme = createCitizenTheme('en');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimary, '#0D3F77');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimaryDark, '#092D56');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimaryLight, '#E7EEF6');
-  assert.equal(DESIGN_TOKENS.colors.canvas, '#F5F7FA');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimary, '#0B6258');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimaryDark, '#084B44');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimaryLight, '#E6F2F0');
+  assert.equal(DESIGN_TOKENS.colors.canvas, '#F5F7F9');
   assert.equal(DESIGN_TOKENS.colors.surface, '#FFFFFF');
-  assert.equal(DESIGN_TOKENS.colors.border, '#DCE2E9');
+  assert.equal(DESIGN_TOKENS.colors.border, '#CBD5DC');
   assert.equal(DESIGN_TOKENS.spacing.unit, 4);
   assert.equal(DESIGN_TOKENS.controls.buttonMinHeight, 44);
   assert.equal(DESIGN_TOKENS.controls.touchTargetMin, 44);
@@ -79,7 +79,6 @@ test('V2.2 UI-05 / UI-07: Vertical WizardStepRail and unified AuthLayoutFrame ad
 
   const authFiles = [
     'src/features/authentication/LoginPage.tsx',
-    'src/features/authentication/RegisterPage.tsx',
     'src/features/authentication/RecoveryPage.tsx',
     'src/features/authentication/ActivateClaimPage.tsx',
   ];
@@ -114,24 +113,29 @@ test('V2.2 UI-12 / UI-15: 100% EN / BN / SR dictionary key parity across public,
   }
 });
 
-test('V2.3 P02 / P03 / P04: Non-competing wizard layout, single Save Draft action, and FormControls purity', () => {
+test('V2.3 P02 / P03 / P04: Retired wizard/company navigation removed from PortalLayout and FormControls purity maintained', () => {
   const portalLayout = fs.readFileSync(path.join(ROOT, 'src/app/layouts/PortalLayout.tsx'), 'utf8');
   assert.equal(
+    portalLayout.includes('/portal/applications/new'),
+    false,
+    'PortalLayout must not link to retired application creation route'
+  );
+  assert.equal(
+    portalLayout.includes('/portal/company/roster'),
+    false,
+    'PortalLayout must not link to retired company roster route'
+  );
+  assert.equal(
     portalLayout.includes('isWizardFocusRoute'),
-    true,
-    'PortalLayout must collapse permanent desktop sidebar on wizard focus routes'
+    false,
+    'PortalLayout no longer needs retired wizard focus collapse branch'
   );
 
-  const wizardPage = fs.readFileSync(
-    path.join(ROOT, 'src/features/applications/ApplicationWizardPage.tsx'),
-    'utf8'
-  );
-  const saveDraftOccurrences = wizardPage.match(/saveDraftMutation\.mutate\(\)/g)?.length ?? 0;
-  assert.equal(
-    saveDraftOccurrences,
-    1,
-    'ApplicationWizardPage must render only one Save Draft button (consolidated in form footer)'
-  );
+  const routerSrc = fs.readFileSync(path.join(ROOT, 'src/app/router/AppRouter.tsx'), 'utf8');
+  assert.equal(routerSrc.includes('ApplicationWizardPage'), false, 'AppRouter must not mount ApplicationWizardPage');
+  assert.equal(routerSrc.includes('RegisterPage'), false, 'AppRouter must not mount RegisterPage');
+  assert.equal(routerSrc.includes('CompanyDashboardPage'), false, 'AppRouter must not mount CompanyDashboardPage');
+  assert.equal(routerSrc.includes('PaymentPage'), false, 'AppRouter must not mount PaymentPage');
 
   const featuresDir = path.join(ROOT, 'src/features');
   const walkTsx = (dir: string): string[] => {

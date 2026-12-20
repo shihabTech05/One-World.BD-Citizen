@@ -17,7 +17,7 @@ import {
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
-import type { CitizenApplication, RequestResponseUploadAttachment } from '../../api/contracts/types';
+import type { RequestResponseUploadAttachment } from '../../api/contracts/types';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
@@ -30,6 +30,17 @@ import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/com
 import { CitizenTextField } from '../../design-system/components/FormControls';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { StatusChip } from '../../design-system/components/StatusChip';
+
+const MAX_RESPONSE_NOTE_CHARS = 2000;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MiB
+const ALLOWED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+const ALLOWED_EXTENSIONS = /\.(pdf|jpe?g|png)$/i;
+
+function isRequestExpired(dueDateIso: string | undefined): boolean {
+  if (!dueDateIso) return false;
+  const ms = Date.parse(dueDateIso);
+  return Number.isFinite(ms) && ms < Date.now();
+}
 
 export function EvidenceResponsePage() {
   const { applicationId } = useParams<{ applicationId: string }>();
@@ -48,6 +59,7 @@ export function EvidenceResponsePage() {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [responseAttachment, setResponseAttachment] = useState<RequestResponseUploadAttachment | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isConflictError, setIsConflictError] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const appQuery = useQuery({
@@ -62,11 +74,22 @@ export function EvidenceResponsePage() {
     enabled: Boolean(accessToken && applicationId),
   });
 
+  const app = appQuery.data;
+  const resolvedRequests = requestsQuery.data ?? app?.evidenceRequests ?? [];
+  const openRequest = resolvedRequests.find((r) => r.status === 'OPEN');
+
   const respondMutation = useMutation({
     mutationFn: () => {
-      const app = appQuery.data!;
-      const resolvedRequests = requestsQuery.data ?? app.evidenceRequests;
-      const openReq = resolvedRequests.find((r) => r.status === 'OPEN');
+      if (!app) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: dict.common.somethingWentWrong,
+          operationId: 'A27',
+          statusCode: 400,
+        });
+      }
+      const latestRequests = requestsQuery.data ?? app.evidenceRequests;
+      const openReq = latestRequests.find((r) => r.status === 'OPEN');
       const requestVersion = openReq?.version ?? openReq?.revision;
       if (!openReq || !Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
         throw new ApiClientError({
@@ -107,6 +130,7 @@ export function EvidenceResponsePage() {
     },
     onSuccess: (updated) => {
       setConfirmOpen(false);
+      setIsConflictError(false);
       queryClient.setQueryData(
         citizenQueryKeys.applicationDetail(queryScope, applicationId),
         updated
@@ -125,6 +149,8 @@ export function EvidenceResponsePage() {
     onError: (err) => {
       setConfirmOpen(false);
       reportClientDiagnostic('EvidenceResponsePage.respond', err);
+      const conflict = err instanceof ApiClientError && err.shape.statusCode === 409;
+      setIsConflictError(conflict);
       setErrorMsg(formatUserFacingApiError(err, dict));
     },
   });
@@ -133,6 +159,23 @@ export function EvidenceResponsePage() {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
+
+    if (file.size <= 0) {
+      setErrorMsg(dict.validation.emptyFile);
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setErrorMsg(dict.validation.fileTooLarge);
+      return;
+    }
+    const validType =
+      (file.type && ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) ||
+      ALLOWED_EXTENSIONS.test(file.name);
+    if (!validType) {
+      setErrorMsg(dict.validation.invalidFileType);
+      return;
+    }
+
     const latestRequest = resolvedRequests.find((request) => request.requestId === openRequest?.requestId);
     const currentVersion = latestRequest?.version ?? latestRequest?.revision;
     const existingAttachmentForRequest =
@@ -144,8 +187,10 @@ export function EvidenceResponsePage() {
       setErrorMsg(dict.evidence.missingRequestVersion);
       return;
     }
+
     setUploadingFile(true);
     setErrorMsg(null);
+    setIsConflictError(false);
     try {
       const attachment = await citizenApi.uploadEvidenceResponseDocument(
         accessToken,
@@ -157,17 +202,16 @@ export function EvidenceResponsePage() {
       await requestsQuery.refetch();
     } catch (err) {
       reportClientDiagnostic('EvidenceResponsePage.uploadRequestScopedEvidence', err);
+      const conflict = err instanceof ApiClientError && err.shape.statusCode === 409;
+      setIsConflictError(conflict);
       setErrorMsg(formatUserFacingApiError(err, dict));
     } finally {
       setUploadingFile(false);
     }
   };
 
-  const dashboardHome =
-    user?.accountType === 'COMPANY' ? '/portal/company' : '/portal/individual';
-
   if (appQuery.isLoading || requestsQuery.isLoading) return <LoadingSkeleton rows={4} />;
-  if (appQuery.error || !appQuery.data) {
+  if (appQuery.error || !app) {
     const errObj = appQuery.error;
     return (
       <ErrorState
@@ -180,25 +224,78 @@ export function EvidenceResponsePage() {
     );
   }
 
-  const app = appQuery.data;
-  const resolvedRequests = requestsQuery.data ?? app.evidenceRequests;
-  const openRequest = resolvedRequests.find((r) => r.status === 'OPEN');
+  const hasValidVersion = Boolean(
+    openRequest &&
+      Number.isSafeInteger(openRequest.version ?? openRequest.revision) &&
+      ((openRequest.version ?? openRequest.revision) as number) >= 1
+  );
+  const expired = openRequest ? isRequestExpired(openRequest.dueDate) : false;
+  const permittedByServer = app.allowedActions.includes('RESPOND_EVIDENCE');
 
-  if (!openRequest) {
+  if (!openRequest || !permittedByServer || !hasValidVersion || expired) {
+    const message = !openRequest
+      ? dict.evidence.noOpenRequest
+      : expired
+        ? dict.evidence.expiredNotice
+        : !hasValidVersion
+          ? dict.evidence.missingRequestVersion
+          : dict.evidence.unavailableNotice;
+
     return (
       <Box>
         <PageHeader
           title={dict.evidence.title}
           breadcrumbs={[
-            { label: dict.nav.portal, to: dashboardHome },
+            { label: dict.nav.portal, to: '/portal/individual' },
             { label: app.applicationCode, to: `/portal/applications/${app.applicationId}` },
             { label: dict.tracking.respondEvidence },
           ]}
         />
-        <Alert severity="info">{dict.evidence.noOpenRequest}</Alert>
+        <Alert severity="info" sx={{ mb: 2.5 }}>
+          {message}
+        </Alert>
+        <Button
+          variant="outlined"
+          onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+        >
+          {dict.common.back}
+        </Button>
       </Box>
     );
   }
+
+  const requiresDocument = openRequest.requiredSlots.length > 0;
+  const hasVerifiedAttachment = Boolean(
+    responseAttachment &&
+      responseAttachment.parentType === 'REQUEST_RESPONSE' &&
+      responseAttachment.parentId === openRequest.requestId &&
+      responseAttachment.fieldId === 'F-0474'
+  );
+  const noteCharCount = Array.from(responseNote.trim()).length;
+
+  const handleValidateAndOpenConfirm = () => {
+    if (respondMutation.isPending || uploadingFile) return;
+
+    if (requiresDocument && !hasVerifiedAttachment) {
+      setErrorMsg(dict.evidence.responseFileRequired);
+      return;
+    }
+
+    if (noteCharCount > MAX_RESPONSE_NOTE_CHARS) {
+      setNoteError(dict.validation.maxLength);
+      return;
+    }
+
+    // Allow empty/optional note when a verified document is attached for document-only requests.
+    if (!hasVerifiedAttachment && noteCharCount < 3) {
+      setNoteError(dict.validation.requiredMin3);
+      return;
+    }
+
+    setNoteError(undefined);
+    setErrorMsg(null);
+    setConfirmOpen(true);
+  };
 
   return (
     <Box>
@@ -206,7 +303,7 @@ export function EvidenceResponsePage() {
         title={dict.evidence.title}
         subtitle={dict.evidence.subtitle}
         breadcrumbs={[
-          { label: dict.nav.portal, to: dashboardHome },
+          { label: dict.nav.portal, to: '/portal/individual' },
           { label: app.applicationCode, to: `/portal/applications/${app.applicationId}` },
           { label: dict.tracking.respondEvidence },
         ]}
@@ -228,7 +325,30 @@ export function EvidenceResponsePage() {
       )}
 
       {errorMsg && (
-        <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setErrorMsg(null)}>
+        <Alert
+          severity="error"
+          sx={{ mb: 2.5 }}
+          onClose={() => {
+            setErrorMsg(null);
+            setIsConflictError(false);
+          }}
+          action={
+            isConflictError ? (
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => {
+                  setIsConflictError(false);
+                  setErrorMsg(null);
+                  appQuery.refetch();
+                  requestsQuery.refetch();
+                }}
+              >
+                {dict.common.refresh}
+              </Button>
+            ) : undefined
+          }
+        >
           {errorMsg}
         </Alert>
       )}
@@ -236,7 +356,11 @@ export function EvidenceResponsePage() {
       <Stack spacing={3}>
         <Card variant="outlined">
           <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ justifyContent: 'space-between', mb: 1.5 }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1}
+              sx={{ justifyContent: 'space-between', mb: 1.5 }}
+            >
               <Typography variant="h6">{dict.evidence.officePrompt}</Typography>
               <Typography variant="body2" color="error.main" sx={{ fontWeight: 700 }}>
                 {dict.evidence.dueBy}: {formatDateTime(openRequest.dueDate, language)}
@@ -265,7 +389,7 @@ export function EvidenceResponsePage() {
             <Stack spacing={1.5}>
               <Typography variant="h6">{dict.evidence.requiredSlotsHeading}</Typography>
               <Typography variant="body2" color="text.secondary">
-                {dict.evidence.attachRequestDocument}
+                {dict.evidence.attachRequestDocument} {dict.evidence.fileLimitNotice}
               </Typography>
               {responseAttachment && (
                 <Alert severity="success">
@@ -275,7 +399,8 @@ export function EvidenceResponsePage() {
               <Button
                 component="label"
                 variant="outlined"
-                disabled={uploadingFile}
+                disabled={uploadingFile || respondMutation.isPending}
+                sx={{ alignSelf: 'flex-start' }}
               >
                 {uploadingFile ? dict.common.loading : dict.wizard.fm06.uploadBtn}
                 <input
@@ -292,23 +417,44 @@ export function EvidenceResponsePage() {
         <Card variant="outlined">
           <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
             <Stack spacing={2.5}>
-              <CitizenTextField
-                id="evidence-response-note"
-                label={dict.evidence.responseNoteLabel}
-                placeholder={dict.evidence.responseNotePlaceholder}
-                multiline
-                minRows={3}
-                required
-                value={responseNote}
-                errorText={noteError}
-                onValueChange={(nextValue) => {
-                  setResponseNote(nextValue);
-                  if (noteError) setNoteError(undefined);
-                }}
-              />
-              <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1.5} sx={{ justifyContent: 'flex-end' }}>
+              <Box>
+                <CitizenTextField
+                  id="evidence-response-note"
+                  label={dict.evidence.responseNoteLabel}
+                  placeholder={dict.evidence.responseNotePlaceholder}
+                  helperText={
+                    requiresDocument
+                      ? dict.evidence.documentOnlyHint
+                      : `${dict.evidence.characterCount}: ${noteCharCount} / ${MAX_RESPONSE_NOTE_CHARS}`
+                  }
+                  multiline
+                  minRows={3}
+                  required={!requiresDocument && !hasVerifiedAttachment}
+                  value={responseNote}
+                  errorText={noteError}
+                  onValueChange={(nextValue) => {
+                    setResponseNote(nextValue);
+                    if (noteError) setNoteError(undefined);
+                  }}
+                />
+                {requiresDocument && (
+                  <Typography
+                    variant="caption"
+                    color={noteCharCount > MAX_RESPONSE_NOTE_CHARS ? 'error.main' : 'text.secondary'}
+                    sx={{ display: 'block', mt: 0.75 }}
+                  >
+                    {dict.evidence.characterCount}: {noteCharCount} / {MAX_RESPONSE_NOTE_CHARS}
+                  </Typography>
+                )}
+              </Box>
+              <Stack
+                direction={{ xs: 'column-reverse', sm: 'row' }}
+                spacing={1.5}
+                sx={{ justifyContent: 'flex-end' }}
+              >
                 <Button
                   variant="outlined"
+                  disabled={respondMutation.isPending}
                   onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
                 >
                   {dict.common.cancel}
@@ -316,27 +462,8 @@ export function EvidenceResponsePage() {
                 <Button
                   variant="contained"
                   endIcon={<SendOutlinedIcon />}
-                  disabled={respondMutation.isPending}
-                  onClick={() => {
-                    if (responseNote.trim().length < 3) {
-                      setNoteError(dict.validation.requiredMin3);
-                      return;
-                    }
-                    if (
-                      openRequest?.requiredSlots.length &&
-                      (
-                        !responseAttachment ||
-                        responseAttachment.parentType !== 'REQUEST_RESPONSE' ||
-                        responseAttachment.parentId !== openRequest.requestId ||
-                        responseAttachment.fieldId !== 'F-0474'
-                      )
-                    ) {
-                      setErrorMsg(dict.evidence.responseFileRequired);
-                      return;
-                    }
-                    setNoteError(undefined);
-                    setConfirmOpen(true);
-                  }}
+                  disabled={respondMutation.isPending || uploadingFile}
+                  onClick={handleValidateAndOpenConfirm}
                 >
                   {dict.evidence.submitResponseBtn}
                 </Button>
@@ -358,4 +485,3 @@ export function EvidenceResponsePage() {
     </Box>
   );
 }
-

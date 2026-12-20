@@ -16,10 +16,8 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  AddCircleOutlined as AddCircleOutlineIcon,
   DashboardOutlined as DashboardOutlinedIcon,
   DescriptionOutlined as DescriptionOutlinedIcon,
-  GroupsOutlined as GroupsOutlinedIcon,
   LogoutOutlined as LogoutOutlinedIcon,
   ManageAccountsOutlined as ManageAccountsOutlinedIcon,
   Menu as MenuIcon,
@@ -61,10 +59,6 @@ export function PortalLayout() {
   });
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const isCompany = user?.accountType === 'COMPANY';
-  const isWizardFocusRoute = /^\/portal\/applications\/(?:new|[^/]+\/edit)\/?$/.test(
-    location.pathname
-  );
 
   const rawNavLinks: Array<{
     label: string;
@@ -72,23 +66,13 @@ export function PortalLayout() {
     icon: React.ReactNode;
     badge?: number;
     permission?: CitizenPermission;
-  }> = isCompany
-    ? [
-        { label: dict.nav.dashboard, to: '/portal/company', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.roster, to: '/portal/company/roster', icon: <GroupsOutlinedIcon fontSize="small" />, permission: 'MANAGE_COMPANY_ROSTER' },
-        { label: dict.nav.applications, to: '/portal/applications', icon: <DescriptionOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" />, permission: 'VIEW_VERIFICATION_REPORTS' },
-        { label: dict.nav.notifications, to: '/portal/notifications', icon: <NotificationsNoneOutlinedIcon fontSize="small" />, badge: unreadCount },
-        { label: dict.nav.profile, to: '/portal/profile', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
-      ]
-    : [
-        { label: dict.nav.dashboard, to: '/portal/individual', icon: <DashboardOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.newApplication, to: '/portal/applications/new', icon: <AddCircleOutlineIcon fontSize="small" />, permission: 'MANAGE_INDIVIDUAL_APPLICATIONS' },
-        { label: dict.nav.applications, to: '/portal/applications', icon: <DescriptionOutlinedIcon fontSize="small" /> },
-        { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" />, permission: 'VIEW_VERIFICATION_REPORTS' },
-        { label: dict.nav.notifications, to: '/portal/notifications', icon: <NotificationsNoneOutlinedIcon fontSize="small" />, badge: unreadCount },
-        { label: dict.nav.profile, to: '/portal/profile', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
-      ];
+  }> = [
+    { label: dict.nav.dashboard, to: '/portal/individual', icon: <DashboardOutlinedIcon fontSize="small" /> },
+    { label: dict.nav.applications, to: '/portal/applications', icon: <DescriptionOutlinedIcon fontSize="small" /> },
+    { label: dict.nav.reports, to: '/portal/reports', icon: <VerifiedUserOutlinedIcon fontSize="small" />, permission: 'VIEW_VERIFICATION_REPORTS' },
+    { label: dict.nav.notifications, to: '/portal/notifications', icon: <NotificationsNoneOutlinedIcon fontSize="small" />, badge: unreadCount },
+    { label: dict.nav.profile, to: '/portal/profile', icon: <ManageAccountsOutlinedIcon fontSize="small" /> },
+  ];
 
   const navLinks = rawNavLinks.filter(
     (item) => !item.permission || hasAccountPermission(user, item.permission)
@@ -109,7 +93,7 @@ export function PortalLayout() {
         <BrandIdentity
           variant="sidebar"
           to="/"
-          subtitle={isCompany ? dict.common.accountTypeCompany : dict.common.accountTypeIndividual}
+          subtitle={dict.common.accountTypeIndividual}
         />
       </Box>
 
@@ -127,7 +111,7 @@ export function PortalLayout() {
             {selectDisplayName(language, user.fullNameEn, user.fullNameBn)}
           </Typography>
           <Typography variant="body2" color="text.secondary" noWrap sx={{ fontSize: '0.875rem' }}>
-            {isCompany ? user.companyName : user.email}
+            {user.clientReference || user.email}
           </Typography>
         </Box>
       )}
@@ -137,8 +121,7 @@ export function PortalLayout() {
           const isSelected =
             location.pathname === item.to ||
             (item.to === '/portal/applications' &&
-              location.pathname.startsWith('/portal/applications/') &&
-              location.pathname !== '/portal/applications/new');
+              location.pathname.startsWith('/portal/applications/'));
           return (
             <ListItemButton
               key={item.to}
@@ -205,12 +188,11 @@ export function PortalLayout() {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: 'background.default' }}>
-      {/* Portal Navigation Drawer (collapsed to temporary toggle during wizard focus so stepper rail stands alone) */}
       <Box
         component="nav"
         aria-label={dict.nav.portalNavLabel}
         sx={{
-          width: isWizardFocusRoute ? 0 : { lg: SIDEBAR_WIDTH },
+          width: { lg: SIDEBAR_WIDTH },
           flexShrink: { lg: 0 },
         }}
       >
@@ -220,30 +202,28 @@ export function PortalLayout() {
           onClose={() => setMobileOpen(false)}
           ModalProps={{ keepMounted: true }}
           sx={{
-            display: isWizardFocusRoute ? 'block' : { xs: 'block', lg: 'none' },
+            display: { xs: 'block', lg: 'none' },
             '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, borderRight: '1px solid', borderColor: 'divider' },
           }}
         >
           {sidebarContent}
         </Drawer>
-        {!isWizardFocusRoute && (
-          <Drawer
-            variant="permanent"
-            open
-            sx={{
-              display: { xs: 'none', lg: 'block' },
-              '& .MuiDrawer-paper': {
-                width: SIDEBAR_WIDTH,
-                boxSizing: 'border-box',
-                borderRight: '1px solid',
-                borderColor: 'divider',
-                backgroundColor: 'background.paper',
-              },
-            }}
-          >
-            {sidebarContent}
-          </Drawer>
-        )}
+        <Drawer
+          variant="permanent"
+          open
+          sx={{
+            display: { xs: 'none', lg: 'block' },
+            '& .MuiDrawer-paper': {
+              width: SIDEBAR_WIDTH,
+              boxSizing: 'border-box',
+              borderRight: '1px solid',
+              borderColor: 'divider',
+              backgroundColor: 'background.paper',
+            },
+          }}
+        >
+          {sidebarContent}
+        </Drawer>
       </Box>
 
       {/* Main viewport */}
@@ -264,7 +244,7 @@ export function PortalLayout() {
                 onClick={() => setMobileOpen(true)}
                 aria-label={dict.nav.openPortalNavLabel}
                 sx={{
-                  display: isWizardFocusRoute ? 'inline-flex' : { xs: 'inline-flex', lg: 'none' },
+                  display: { xs: 'inline-flex', lg: 'none' },
                   flexShrink: 0,
                 }}
               >
@@ -272,18 +252,16 @@ export function PortalLayout() {
               </IconButton>
               <Box
                 sx={{
-                  display: isWizardFocusRoute ? 'inline-flex' : { xs: 'inline-flex', lg: 'none' },
+                  display: { xs: 'inline-flex', lg: 'none' },
                   minWidth: 0,
                   overflow: 'hidden',
                 }}
               >
                 <BrandIdentity variant="header" to="/" />
               </Box>
-              {!isWizardFocusRoute && (
-                <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', display: { xs: 'none', lg: 'block' } }}>
-                  {dict.nav.portal}
-                </Typography>
-              )}
+              <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: '1.05rem', display: { xs: 'none', lg: 'block' } }}>
+                {dict.nav.portal}
+              </Typography>
             </Stack>
 
             <Stack direction="row" spacing={{ xs: 0.25, sm: 1.25 }} sx={{ alignItems: 'center', flexShrink: 0 }}>
@@ -313,8 +291,8 @@ export function PortalLayout() {
           sx={{
             flexGrow: 1,
             minWidth: 0,
-            p: isWizardFocusRoute ? { xs: 1.5, sm: 2.5, md: 3.5 } : { xs: 2, sm: 3, md: 4 },
-            maxWidth: isWizardFocusRoute ? 1200 : 1280,
+            p: { xs: 2, sm: 3, md: 4 },
+            maxWidth: 1280,
             width: '100%',
             mx: 'auto',
           }}

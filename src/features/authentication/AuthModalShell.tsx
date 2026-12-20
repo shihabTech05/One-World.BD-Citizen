@@ -15,7 +15,7 @@ import type { AccountType } from '../../api/contracts/types';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 
-export type AuthModalMode = 'login' | 'register' | 'activate' | 'recovery';
+export type AuthModalMode = 'login' | 'activate' | 'recovery';
 
 export interface AuthModalOptions {
   readonly accountType?: AccountType;

@@ -231,14 +231,18 @@ test('V5.5 — ApplicationsListPage, ApplicationDetailPage, and EvidenceResponse
   const evidenceSrc = readSrc('src/features/tracking/EvidenceResponsePage.tsx');
 
   assert.ok(
-    listSrc.includes("value: 'REOPENED_FOR_CORRECTION'"),
-    'ApplicationsListPage filterOptions must include REOPENED_FOR_CORRECTION'
+    listSrc.includes("BD_OFFICE_INTAKE") && listSrc.includes("EVIDENCE_REQUESTED") && listSrc.includes("REPORT_RELEASED"),
+    'ApplicationsListPage filterOptions must include client-visible lifecycle statuses'
+  );
+  assert.equal(
+    listSrc.includes('/portal/applications/new') || listSrc.includes('/edit') || listSrc.includes('/payment'),
+    false,
+    'ApplicationsListPage must not surface retired creation, edit, or payment actions'
   );
   assert.ok(
-    listSrc.includes('dict.tracking.correctReopened') && listSrc.includes('dict.tracking.respondEvidence'),
-    'ApplicationsListPage must surface quick actions for REOPENED_FOR_CORRECTION and EVIDENCE_REQUESTED'
+    listSrc.includes('noMatchesTitle={dict.common.noMatchesTitle}'),
+    'ApplicationsListPage must distinguish empty state from no-matches filter state'
   );
-  assert.ok(listSrc.includes('emptyAction={'), 'ApplicationsListPage must provide DataTable emptyAction');
 
   assert.ok(
     detailSrc.includes('appQuery.refetch();') && detailSrc.includes('refQuery.refetch();'),
@@ -249,9 +253,9 @@ test('V5.5 — ApplicationsListPage, ApplicationDetailPage, and EvidenceResponse
       evidenceSrc.includes('requestsQuery.refetch();'),
     'EvidenceResponsePage ErrorState onRetry must refetch its application and request queries'
   );
-  assert.equal(
-    (evidenceSrc.match(/const resolvedRequests = requestsQuery\.data \?\? app\.evidenceRequests;/g) ?? []).length,
-    2,
+  assert.ok(
+    evidenceSrc.includes('requestsQuery.data ?? app?.evidenceRequests') &&
+      evidenceSrc.includes('requestsQuery.data ?? app.evidenceRequests'),
     'An empty authoritative A16 request list must not be replaced by stale CaseView evidenceRequests'
   );
 });

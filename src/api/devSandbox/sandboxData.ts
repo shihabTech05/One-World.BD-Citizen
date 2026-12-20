@@ -1256,9 +1256,9 @@ export function createInitialSandboxApplications(): CitizenApplication[] {
           office: 'BD_OFFICE',
           status: 'OPEN',
           reasonEn:
-            'Contract reference MPS-2026-3104 lists a slightly updated Gazipur street address and salary figure. Review FM02–FM07 and resubmit your corrected application.',
+            'Contract reference MPS-2026-3104 lists a slightly updated Gazipur street address and salary figure. Please provide a clarified response for office review.',
           reasonBn:
-            'চুক্তি রেফারেন্স MPS-2026-3104 অনুযায়ী গাজীপুরের ঠিকানা বা মাসিক বেতনের তথ্য যাচাই করে FM02–FM07 ফর্ম সংশোধন ও পুনরায় জমা দিন।',
+            'চুক্তি রেফারেন্স MPS-2026-3104 অনুযায়ী গাজীপুরের ঠিকানা বা মাসিক বেতনের তথ্য যাচাই করে অফিস পর্যালোচনার জন্য স্পষ্ট ব্যাখ্যা প্রদান করুন।',
           requiredSlots: [],
           allowReopenedCorrection: true,
           version: 1,
@@ -1372,7 +1372,7 @@ export function createInitialSandboxNotifications(): NotificationItem[] {
       bodyEn: 'Share claim code CLM-2026-9910 with Nabila Rahman so she can activate her independent Citizen account.',
       bodyBn: 'স্বতন্ত্র নাগরিক অ্যাকাউন্ট সক্রিয় করতে নাবিলা রহমানের সাথে ক্লেইম কোড CLM-2026-9910 শেয়ার করুন।',
       read: false,
-      actionPath: '/portal/company/roster',
+      actionPath: '/portal/applications',
       relatedApplicationId: 'app-comp-2026-102',
     },
   ];
