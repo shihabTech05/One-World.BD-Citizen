@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { evaluateLiveReleaseGate } from '../../scripts/verify-release-gate';
 import {
   DEFAULT_DESTINATION_COUNTRY,
   isSupportedDestinationCode,
@@ -181,3 +183,44 @@ test('Localized essential labels match Execution Master wording across EN/BN/SR'
   assert.equal(en.publicHome.countrySelectionLabel, 'Country Selection');
   assert.equal(en.publicHome.applicationActionLabel, 'Application');
 });
+
+test('Offline release gate stays BLOCKED_PENDING_HOSTED_BACKEND when clean and FAILS when public/assets/aistudio exists', async () => {
+  const cleanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'owbd-gate-clean-'));
+  const dirtyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'owbd-gate-dirty-'));
+  try {
+    const previewClean = await evaluateLiveReleaseGate({
+      channel: 'preview',
+      offline: true,
+      workspaceRoot: cleanDir,
+    });
+    assert.equal(previewClean.report.checks.localUnitAndSecurity, 'PASS');
+    assert.equal(previewClean.report.evaluation.overallStatus, 'BLOCKED_PENDING_HOSTED_BACKEND');
+    assert.equal(previewClean.report.certifiedReleasePermitted, false);
+    assert.equal(previewClean.exitCode, 0);
+
+    const certifiedClean = await evaluateLiveReleaseGate({
+      channel: 'certified-production',
+      offline: true,
+      workspaceRoot: cleanDir,
+    });
+    assert.equal(certifiedClean.report.checks.localUnitAndSecurity, 'PASS');
+    assert.equal(certifiedClean.report.evaluation.overallStatus, 'BLOCKED_PENDING_HOSTED_BACKEND');
+    assert.equal(certifiedClean.report.certifiedReleasePermitted, false);
+    assert.equal(certifiedClean.exitCode, 1);
+
+    fs.mkdirSync(path.join(dirtyDir, 'public', 'assets', 'aistudio'), { recursive: true });
+    const previewDirty = await evaluateLiveReleaseGate({
+      channel: 'preview',
+      offline: true,
+      workspaceRoot: dirtyDir,
+    });
+    assert.equal(previewDirty.report.checks.localUnitAndSecurity, 'FAIL');
+    assert.equal(previewDirty.report.evaluation.overallStatus, 'FAILED');
+    assert.equal(previewDirty.report.certifiedReleasePermitted, false);
+    assert.equal(previewDirty.exitCode, 1);
+  } finally {
+    fs.rmSync(cleanDir, { recursive: true, force: true });
+    fs.rmSync(dirtyDir, { recursive: true, force: true });
+  }
+});
+
