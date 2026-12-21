@@ -286,8 +286,11 @@ test('V4.4 Payment Lifecycle Contracts (A09 order, A10 simulate, A11 cancel, A12
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     calls.push({ url, method, body });
 
-    if (url.endsWith('/payments/app-ind-2026-001/order') || url.endsWith('/cases/app-ind-2026-001/receipt')) {
-      return makeJsonResponse(sampleOrder);
+    if (url.endsWith('/payments/app-ind-2026-001/order')) return makeJsonResponse(sampleOrder);
+    if (url.endsWith('/cases/app-ind-2026-001/receipt?locale=EN')) {
+      return makeJsonResponse({ receiptId: 'receipt-id', receiptRef: 'RCPT-2026-001',
+        caseId: 'app-ind-2026-001', caseRef: 'CASE-001', issuedAt: '2026-12-14T10:05:00Z',
+        subtotal: '1000.00', tax: '100.00', total: '1100.00', currency: 'BDT', isSimulated: true });
     }
     if (url.endsWith('/orders/pay-ord-001/status')) {
       return makeJsonResponse({
@@ -344,8 +347,8 @@ test('V4.4 Payment Lifecycle Contracts (A09 order, A10 simulate, A11 cancel, A12
       baseUrlOverride: PROD_BASE_URL,
     });
     assert.equal(calls[4].method, 'GET');
-    assert.equal(calls[4].url, `${PROD_BASE_URL}/cases/app-ind-2026-001/receipt`);
-    assert.equal(receipt.receiptNumber, 'RCPT-2026-001');
+    assert.equal(calls[4].url, `${PROD_BASE_URL}/cases/app-ind-2026-001/receipt?locale=EN`);
+    assert.equal(receipt.receiptRef, 'RCPT-2026-001');
 
     // Negative A12 validator check
     assert.throws(

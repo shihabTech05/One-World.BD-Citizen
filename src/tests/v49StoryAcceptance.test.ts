@@ -637,7 +637,7 @@ test('V4.9 US-IND-06: BDT 1,100 payment order, FAIL -> Retry -> SUCCEED, duplica
     (err: unknown) => err instanceof ApiClientError && err.shape.code === 'DUPLICATE_PAYMENT'
   );
   const receipt = await citizenApi.getPaymentReceipt(accessToken, sub.applicationId);
-  assert.ok(receipt.receiptNumber?.startsWith('RCP-'));
+  assert.ok(receipt.receiptRef?.startsWith('RCP-'));
 });
 
 test('V4.9 US-IND-07: Case detail snapshot, timeline attribution, and A80 report availability gating', async () => {

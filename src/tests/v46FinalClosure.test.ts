@@ -233,7 +233,7 @@ test('V4.6 Batch G: Complete Individual Citizen end-to-end sandbox lifecycle (Dr
   );
 
   const receipt = await citizenApi.getPaymentReceipt(token, submitted.applicationId);
-  assert.equal(receipt.receiptNumber, paidApp.payment.receiptNumber);
+  assert.equal(receipt.receiptRef, paidApp.payment.receiptNumber);
 
   // 6. Verify Ariful seeded case reports (A80), evidence requests (A70), & notifications
   const arifulSummary = await citizenApi.getDashboardSummary(arifulSession.accessToken);
