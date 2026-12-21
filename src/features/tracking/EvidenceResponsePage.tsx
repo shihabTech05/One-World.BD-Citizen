@@ -104,7 +104,7 @@ export function EvidenceResponsePage() {
         responseAttachment.parentId === openReq.requestId &&
         responseAttachment.fieldId === 'F-0474';
       if (
-        (openReq.requiredSlots.length > 0 && !responseAttachment) ||
+        ((openReq.responseDocumentRequired ?? openReq.requiredSlots.length > 0) && !responseAttachment) ||
         (responseAttachment !== null && !responseAttachmentMatchesRequest)
       ) {
         throw new ApiClientError({
@@ -264,7 +264,7 @@ export function EvidenceResponsePage() {
     );
   }
 
-  const requiresDocument = openRequest.requiredSlots.length > 0;
+  const requiresDocument = openRequest.responseDocumentRequired ?? openRequest.requiredSlots.length > 0;
   const hasVerifiedAttachment = Boolean(
     responseAttachment &&
       responseAttachment.parentType === 'REQUEST_RESPONSE' &&
@@ -362,9 +362,11 @@ export function EvidenceResponsePage() {
               sx={{ justifyContent: 'space-between', mb: 1.5 }}
             >
               <Typography variant="h6">{dict.evidence.officePrompt}</Typography>
-              <Typography variant="body2" color="error.main" sx={{ fontWeight: 700 }}>
-                {dict.evidence.dueBy}: {formatDateTime(openRequest.dueDate, language)}
-              </Typography>
+              {openRequest.dueDate && (
+                <Typography variant="body2" color="error.main" sx={{ fontWeight: 700 }}>
+                  {dict.evidence.dueBy}: {formatDateTime(openRequest.dueDate, language)}
+                </Typography>
+              )}
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
               {dict.tracking.officeLabels[openRequest.office]} · {formatDateTime(openRequest.createdAt, language)}
