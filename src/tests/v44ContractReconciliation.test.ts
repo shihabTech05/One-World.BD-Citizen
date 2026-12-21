@@ -163,8 +163,8 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     calls.push({ url, method, body, headers });
 
-    if (url.endsWith(`/cases/${sampleApp.applicationId}/requests`)) {
-      return makeJsonResponse([
+    if (new URL(url).pathname.endsWith(`/cases/${sampleApp.applicationId}/requests`)) {
+      return makeJsonResponse({ items: [
         {
           requestId: 'req-ev-01',
           applicationId: sampleApp.applicationId,
@@ -177,7 +177,7 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
           reasonEn: 'Clarify passport scan',
           reasonBn: 'পাসপোর্ট স্ক্যান স্পষ্ট করুন',
         },
-      ]);
+      ], total: 1 });
     }
     return makeJsonResponse(sampleApp);
   }) as typeof fetch;
@@ -214,7 +214,7 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
       baseUrlOverride: PROD_BASE_URL,
     });
     assert.equal(calls[2].method, 'GET');
-    assert.equal(calls[2].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/preview`);
+    assert.equal(calls[2].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/preview?locale=EN`);
 
     // A08 POST /cases/:applicationId/finalize
     await citizenApi.submitApplication(
@@ -235,7 +235,7 @@ test('V4.4 Case Lifecycle Contracts (A01, A02 PATCH, A03, A07, A08, A17, A70): e
       baseUrlOverride: PROD_BASE_URL,
     });
     assert.equal(calls[4].method, 'GET');
-    assert.equal(calls[4].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/requests`);
+    assert.equal(calls[4].url, `${PROD_BASE_URL}/cases/${sampleApp.applicationId}/requests?locale=EN&limit=50`);
     assert.equal(reqs.length, 1);
     assert.equal(reqs[0].requestId, 'req-ev-01');
 
@@ -453,16 +453,17 @@ test('V4.4 Released Report (A80 -> A50 -> A71), Public A62 Payment Catalogs, and
         total: 1,
       });
     }
-    if (url.endsWith('/cases')) {
-      return makeJsonResponse([sampleApp]);
+    if (new URL(url).pathname.endsWith('/me/cases')) {
+      return makeJsonResponse({ items: [{ caseId: sampleApp.applicationId, reference: sampleApp.applicationCode }], total: 1 });
     }
+    if (new URL(url).pathname.endsWith(`/cases/${sampleApp.applicationId}`)) return makeJsonResponse(sampleApp);
     if (url.includes('/company/citizens')) {
       return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not published' } }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
-    if (url.endsWith(`/cases/${sampleApp.applicationId}/released-report`)) {
+    if (new URL(url).pathname.endsWith(`/cases/${sampleApp.applicationId}/released-report`)) {
       const projection: ReleasedReportProjection = {
         reportId: 'rpt-v44-001',
         applicationId: sampleApp.applicationId,
@@ -480,24 +481,22 @@ test('V4.4 Released Report (A80 -> A50 -> A71), Public A62 Payment Catalogs, and
     }
     if (url.endsWith('/files/file-rpt-pdf-1/grant')) {
       return makeJsonResponse({
-        grantToken: 'grant-tok-v44',
+        grantUrl: `${PROD_BASE_URL}/files/grants/${'a'.repeat(64)}`,
         fileId: 'file-rpt-pdf-1',
-        applicationId: sampleApp.applicationId,
-        fileName: 'verification-report.pdf',
+        filename: 'verification-report.pdf',
         mimeType: 'application/pdf',
         fileSizeBytes: 4,
         expiresAt: new Date(Date.now() + 600_000).toISOString(),
         downloadAllowed: true,
-        fetchUrl: `${PROD_BASE_URL}/files/grants/grant-tok-v44`,
       });
     }
-    if (url.endsWith('/files/grants/grant-tok-v44')) {
+    if (url.endsWith('/files/grants/' + 'a'.repeat(64))) {
       return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
         status: 200,
         headers: { 'Content-Type': 'application/pdf' },
       });
     }
-    if (url.endsWith('/cases/app-withdrawn/released-report')) {
+    if (new URL(url).pathname.endsWith('/cases/app-withdrawn/released-report')) {
       return makeJsonResponse({
         reportId: 'rpt-withdrawn',
         applicationId: 'app-withdrawn',
@@ -551,7 +550,7 @@ test('V4.4 Released Report (A80 -> A50 -> A71), Public A62 Payment Catalogs, and
     assert.equal(authorized.mimeType, 'application/pdf');
     assert.ok(authorized.downloadUrl?.startsWith('blob:'));
     assert.ok(urls.some((u) => u.endsWith('/files/file-rpt-pdf-1/grant')));
-    assert.ok(urls.some((u) => u.endsWith('/files/grants/grant-tok-v44')));
+    assert.ok(urls.some((u) => u.endsWith('/files/grants/' + 'a'.repeat(64))));
 
     // Withdrawn report MUST fail closed with 403 FORBIDDEN (never granting download)
     await assert.rejects(

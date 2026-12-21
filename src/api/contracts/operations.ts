@@ -434,7 +434,7 @@ export const CITIZEN_API_OPERATIONS = {
     liveProbeStatus: 'AUTH_GATE_VERIFIED_CANDIDATE_V15',
     method: 'GET',
     path: '/me/cases',
-    authoritativePath: '/me/cases',
+    authoritativePath: null,
     module: 'C05',
     authRequired: true,
     authorizedAccounts: ['INDIVIDUAL', 'COMPANY'],
@@ -442,7 +442,7 @@ export const CITIZEN_API_OPERATIONS = {
     requiresIdempotency: false,
     requiresRevisionCheck: false,
     lifecyclePaths: {
-      casesCollection: '/cases',
+      casesCollection: '/me/cases',
       caseDetail: '/cases/:applicationId',
     },
   },
