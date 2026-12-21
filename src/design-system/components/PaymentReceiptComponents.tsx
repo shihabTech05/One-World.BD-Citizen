@@ -162,7 +162,7 @@ export function ReceiptViewer({
         <Stack spacing={1.25}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
-              {dict.payment.receiptRef}
+              {dict.payment.receiptNumber}
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 700, fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
               {payment.receiptRef}
