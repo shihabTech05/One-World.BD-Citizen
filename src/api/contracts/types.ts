@@ -470,6 +470,23 @@ export interface EvidenceRequestItem {
   readonly respondedAt?: string;
 }
 
+/** A14 is an issued simulated receipt, not an order. */
+export interface PaymentReceipt {
+  readonly receiptId: string;
+  readonly receiptRef: string;
+  readonly caseId: string;
+  readonly caseRef: string;
+  readonly issuedAt: string;
+  readonly subtotal: number;
+  readonly tax: number;
+  readonly total: number;
+  readonly currency: 'BDT';
+  readonly isSimulated: true;
+  readonly channel?: string;
+  readonly method?: string;
+  readonly transactionRef?: string;
+}
+
 export interface PaymentOrder {
   readonly paymentId: string;
   readonly orderReference: string;
@@ -595,7 +612,7 @@ export interface AuthorizedDocumentPreview {
   readonly fileSizeBytes: number;
   readonly version: number;
   readonly status: DocumentUploadStatus;
-  readonly uploadedAt: string;
+  readonly uploadedAt?: string;
   readonly previewSummary: string;
   readonly grantExpiresAt: string;
   readonly grantToken?: string;
@@ -762,6 +779,7 @@ export interface ReferenceGeoUpazila {
 }
 
 export interface ApplicationListQuery {
+  readonly locale?: LanguageCode;
   readonly status?: ApplicationStatus;
   readonly search?: string;
   readonly limit?: number;
