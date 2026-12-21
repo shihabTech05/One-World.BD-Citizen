@@ -2506,6 +2506,26 @@ function validateEvidenceRequestItem(
   if (!isPlainObject(raw)) {
     throwUnexpectedResponse(operationId, 'Evidence request item must be an object.');
   }
+  // The hosted A70 projection uses caseId, instructions, issuedAt and dueAt.
+  // Preserve only the published request fields and the source office.
+  if (typeof raw.caseId === 'string' && isPlainObject(raw.instructions)) {
+    const statusMap: Record<string, string> = {
+      OPEN: 'OPEN', RESPONDED: 'SUBMITTED', RESOLVED: 'RESOLVED',
+      CANCELLED: 'RESOLVED', SUPERSEDED: 'RESOLVED',
+    };
+    const status = typeof raw.status === 'string' ? statusMap[raw.status] : undefined;
+    if (!status || (raw.type !== 'INFORMATION' && raw.type !== 'DOCUMENT')) {
+      throwUnexpectedResponse(operationId, 'A70 request has invalid status or type.');
+    }
+    const canonical = {
+      requestId: raw.requestId, applicationId: raw.caseId, createdAt: raw.issuedAt,
+      ...(raw.dueAt ? { dueDate: raw.dueAt } : {}), office: raw.office, status,
+      reasonEn: raw.instructions.en, reasonBn: raw.instructions.bn, reasonSr: raw.instructions.sr,
+      requiredSlots: [], allowReopenedCorrection: false,
+      responseDocumentRequired: raw.type === 'DOCUMENT', revision: raw.revision,
+    };
+    return validateEvidenceRequestItem(canonical, operationId, expectedApplicationId);
+  }
   const applicationId = requireNonEmptyString(raw, 'applicationId', operationId, 'EvidenceRequestItem');
   if (applicationId !== expectedApplicationId) {
     throwUnexpectedResponse(
@@ -2536,7 +2556,7 @@ function validateEvidenceRequestItem(
     requestId: requireNonEmptyString(raw, 'requestId', operationId, 'EvidenceRequestItem'),
     applicationId,
     createdAt: requireIsoTimestamp(raw, 'createdAt', operationId, 'EvidenceRequestItem'),
-    dueDate: requireIsoTimestamp(raw, 'dueDate', operationId, 'EvidenceRequestItem'),
+    dueDate: optionalIsoTimestamp(raw, 'dueDate', operationId, 'EvidenceRequestItem'),
     office: requireEnum(raw, 'office', VALID_OFFICE_ORIGINS, operationId, 'EvidenceRequestItem'),
     status: requireEnum(raw, 'status', VALID_EVIDENCE_STATUSES, operationId, 'EvidenceRequestItem'),
     reasonEn: requireNonEmptyString(raw, 'reasonEn', operationId, 'EvidenceRequestItem'),
@@ -2549,6 +2569,7 @@ function validateEvidenceRequestItem(
       operationId,
       'EvidenceRequestItem'
     ),
+    ...(typeof raw.responseDocumentRequired === 'boolean' ? { responseDocumentRequired: raw.responseDocumentRequired } : {}),
     ...(version !== undefined ? { version } : {}),
     ...(revision !== undefined ? { revision } : {}),
     applicantResponseNote: optionalString(
@@ -2685,6 +2706,7 @@ export function validateCitizenApplication(
     ...(updatedAt ? { updatedAt } : {}),
     ...(submittedAt !== undefined ? { submittedAt } : {}),
     ...(partial ? { projectionPartial: true } : {}),
+    ...(normalized.trackingOnly === true ? { trackingOnly: true } : {}),
     formData,
     documents,
     timeline,

@@ -76,7 +76,8 @@ export function ApplicationDetailPage() {
   const requestsQuery = useQuery({
     queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal),
-    enabled: Boolean(accessToken && applicationId),
+    enabled: Boolean(accessToken && applicationId && appQuery.data &&
+      (!appQuery.data.trackingOnly || appQuery.data.allowedActions.includes('RESPOND_EVIDENCE'))),
   });
 
   const releasedReportQuery = useQuery({
@@ -184,7 +185,7 @@ export function ApplicationDetailPage() {
                 {dict.tracking.respondEvidence}
               </Button>
             )}
-            {releasedReport && (
+            {(releasedReport || app.allowedActions.includes('VIEW_REPORT')) && (
               <Button
                 variant="contained"
                 size="small"
@@ -216,6 +217,24 @@ export function ApplicationDetailPage() {
         </Alert>
       )}
 
+      {app.trackingOnly ? (
+        <Card variant="outlined">
+          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+            <Typography variant="h6" sx={{ mb: 2 }}>{dict.tracking.title}</Typography>
+            <Grid container spacing={1.75}>
+              <DetailField label={dict.common.applicationId} value={app.applicationCode} />
+              <DetailField label={dict.common.submittedDate}
+                value={app.submittedAt ? formatDateTime(app.submittedAt, language, true) : '—'} />
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                  {dict.common.status}
+                </Typography>
+                <StatusChip status={app.status} />
+              </Grid>
+            </Grid>
+          </CardContent>
+        </Card>
+      ) : (
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, lg: 7 }}>
           <Stack spacing={3}>
@@ -341,6 +360,7 @@ export function ApplicationDetailPage() {
           </Card>
         </Grid>
       </Grid>
+      )}
 
       {/* Read-only authorized payment receipt dialog (SC14 — zero checkout/retry/payment controls) */}
       <Dialog

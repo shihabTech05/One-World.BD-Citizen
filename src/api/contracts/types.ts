@@ -455,7 +455,7 @@ export interface EvidenceRequestItem {
   readonly requestId: string;
   readonly applicationId: string;
   readonly createdAt: string;
-  readonly dueDate: string;
+  readonly dueDate?: string;
   readonly office: 'BD_OFFICE' | 'SERBIA_OFFICE';
   readonly status: EvidenceRequestStatus;
   readonly reasonEn: string;
@@ -463,6 +463,7 @@ export interface EvidenceRequestItem {
   readonly reasonSr?: string;
   readonly requiredSlots: readonly DocumentSlotCode[];
   readonly allowReopenedCorrection: boolean;
+  readonly responseDocumentRequired?: boolean;
   readonly version?: number;
   readonly revision?: number;
   readonly applicantResponseNote?: string;
@@ -677,6 +678,8 @@ export interface CitizenApplication {
   readonly createdAt?: string;
   readonly updatedAt?: string;
   readonly submittedAt?: string;
+  /** Office intake exposes only the client tracking projection. */
+  readonly trackingOnly?: boolean;
   /** Marks projections where the API does not include timeline/request/report collections. */
   readonly projectionPartial?: boolean;
   readonly formData: ApplicationFormData;
