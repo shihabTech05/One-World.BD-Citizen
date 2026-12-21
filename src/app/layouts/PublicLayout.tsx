@@ -28,21 +28,22 @@ import { LanguageSelector } from '../../design-system/components/LanguageSelecto
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { useAuth } from '../providers/AuthProvider';
-
+import { useAuthModal } from '../../features/authentication/AuthModal';
 import { getDefaultPortalHome } from '../configuration/sessionRules';
 
 export function PublicLayout() {
   const { dict } = useLocalization();
   const { isAuthenticated, user } = useAuth();
+  const { isOpen: authModalOpen, mode: authModalMode, openAuthModal } = useAuthModal();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const portalDestination = user ? getDefaultPortalHome(user) : '/auth/login';
+  const portalDestination = user ? getDefaultPortalHome(user) : '/portal/individual';
 
   const navItems = [
     { label: dict.nav.home, to: '/' },
     { label: dict.nav.wellbeing, to: '/wellbeing' },
-    { label: dict.nav.activateClaim, to: '/auth/activate' },
+    { label: dict.nav.activateClaim, to: '/auth/activate', modalMode: 'activate' as const },
   ];
 
   return (
@@ -83,6 +84,10 @@ export function PublicLayout() {
             <MuiLink
               component={RouterLink}
               to="/auth/activate"
+              onClick={(e) => {
+                e.preventDefault();
+                openAuthModal('activate');
+              }}
               underline="hover"
               sx={{
                 color: '#FFFFFF',
@@ -131,12 +136,22 @@ export function PublicLayout() {
               sx={{ alignItems: 'center', display: { xs: 'none', lg: 'flex' } }}
             >
               {navItems.map((item) => {
-                const active = location.pathname === item.to;
+                const active = item.modalMode
+                  ? authModalOpen && authModalMode === item.modalMode
+                  : !authModalOpen && location.pathname === item.to;
                 return (
                   <MuiLink
                     key={item.to}
                     component={RouterLink}
                     to={item.to}
+                    onClick={
+                      item.modalMode
+                        ? (e) => {
+                            e.preventDefault();
+                            openAuthModal(item.modalMode);
+                          }
+                        : undefined
+                    }
                     underline="none"
                     sx={{
                       minHeight: DESIGN_TOKENS.controls.touchTargetMin,
@@ -171,15 +186,27 @@ export function PublicLayout() {
               <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
                 <LanguageSelector variant="compact" />
               </Box>
-              <Button
-                component={RouterLink}
-                to={isAuthenticated ? portalDestination : '/auth/login'}
-                variant="contained"
-                size="medium"
-                sx={{ display: { xs: 'none', md: 'inline-flex' } }}
-              >
-                {isAuthenticated ? dict.nav.portal : dict.nav.signIn}
-              </Button>
+              {isAuthenticated ? (
+                <Button
+                  component={RouterLink}
+                  to={portalDestination}
+                  variant="contained"
+                  size="medium"
+                  sx={{ display: { xs: 'none', md: 'inline-flex' } }}
+                >
+                  {dict.nav.portal}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  variant="contained"
+                  size="medium"
+                  sx={{ display: { xs: 'none', md: 'inline-flex' } }}
+                >
+                  {dict.nav.signIn}
+                </Button>
+              )}
               <IconButton
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label={dict.nav.openMenuLabel}
@@ -207,28 +234,39 @@ export function PublicLayout() {
         </Stack>
         <Divider sx={{ mb: 1.5 }} />
         <List>
-          {navItems.map((item) => (
-            <ListItemButton
-              key={item.to}
-              component={RouterLink}
-              to={item.to}
-              selected={location.pathname === item.to}
-              onClick={() => setMobileMenuOpen(false)}
-              sx={{
-                borderRadius: 1.5,
-                mb: 0.5,
-                '&.Mui-selected': {
-                  backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
-                  color: DESIGN_TOKENS.colors.brandPrimary,
-                },
-              }}
-            >
-              <ListItemText
-                primary={item.label}
-                slotProps={{ primary: { sx: { fontSize: '1rem', fontWeight: location.pathname === item.to ? 700 : 500 } } }}
-              />
-            </ListItemButton>
-          ))}
+          {navItems.map((item) => {
+            const selected = item.modalMode
+              ? authModalOpen && authModalMode === item.modalMode
+              : !authModalOpen && location.pathname === item.to;
+            return (
+              <ListItemButton
+                key={item.to}
+                component={RouterLink}
+                to={item.to}
+                selected={selected}
+                onClick={(e) => {
+                  setMobileMenuOpen(false);
+                  if (item.modalMode) {
+                    e.preventDefault();
+                    openAuthModal(item.modalMode);
+                  }
+                }}
+                sx={{
+                  borderRadius: 1.5,
+                  mb: 0.5,
+                  '&.Mui-selected': {
+                    backgroundColor: DESIGN_TOKENS.colors.brandPrimarySelected,
+                    color: DESIGN_TOKENS.colors.brandPrimary,
+                  },
+                }}
+              >
+                <ListItemText
+                  primary={item.label}
+                  slotProps={{ primary: { sx: { fontSize: '1rem', fontWeight: selected ? 700 : 500 } } }}
+                />
+              </ListItemButton>
+            );
+          })}
         </List>
         <Divider sx={{ my: 1.5 }} />
         <Stack spacing={2} sx={{ px: 1 }}>
@@ -236,15 +274,29 @@ export function PublicLayout() {
             variant="drawer"
             onSelected={() => setMobileMenuOpen(false)}
           />
-          <Button
-            component={RouterLink}
-            to={isAuthenticated ? portalDestination : '/auth/login'}
-            variant="contained"
-            fullWidth
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            {isAuthenticated ? dict.nav.portal : dict.nav.signIn}
-          </Button>
+          {isAuthenticated ? (
+            <Button
+              component={RouterLink}
+              to={portalDestination}
+              variant="contained"
+              fullWidth
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              {dict.nav.portal}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="contained"
+              fullWidth
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openAuthModal('login');
+              }}
+            >
+              {dict.nav.signIn}
+            </Button>
+          )}
         </Stack>
       </Drawer>
 
@@ -309,6 +361,10 @@ export function PublicLayout() {
                 <MuiLink
                   component={RouterLink}
                   to="/auth/login"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openAuthModal('login');
+                  }}
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}
@@ -318,6 +374,10 @@ export function PublicLayout() {
                 <MuiLink
                   component={RouterLink}
                   to="/auth/activate"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openAuthModal('activate');
+                  }}
                   underline="hover"
                   color="text.secondary"
                   sx={{ py: 0.75, display: 'inline-flex', alignItems: 'center', minHeight: 44, fontSize: '0.9375rem' }}

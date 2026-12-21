@@ -19,12 +19,23 @@ test('One-Page Citizen Website: integrates Overview, Journey, Eligibility, Wellb
   assert.equal(homeSrc.includes('id="pathways"'), false, 'PublicHomePage must remove retired account-pathway registration cards');
   assert.equal(homeSrc.includes('WellbeingGuidesSection'), true, 'PublicHomePage must embed live WellbeingGuidesSection');
   assert.equal(homeSrc.includes("openAuthModal('register'"), false, 'PublicHomePage must not link to self-registration');
+  assert.equal(homeSrc.includes("openAuthModal('login')"), true, 'PublicHomePage must open login inside AuthModal');
+  assert.equal(homeSrc.includes("openAuthModal('activate')"), true, 'PublicHomePage must open claim activation inside AuthModal');
   assert.equal(homeSrc.includes('countrySelectionLabel'), true, 'PublicHomePage must render Country Selection');
   assert.equal(homeSrc.includes('applicationActionLabel'), true, 'PublicHomePage must render Application action');
   assert.equal(homeSrc.includes('/auth/activate'), true, 'PublicHomePage must preserve paid-case claim activation link');
 });
 
 test('Reference Auth Modal: AuthModal hosts Login, Activate/Claim, and Recovery (no self-registration) with EN/BN/SR parity', () => {
+  const layoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/layouts/PublicLayout.tsx'), 'utf8');
+  const routerSrc = fs.readFileSync(path.join(ROOT, 'src/app/router/AppRouter.tsx'), 'utf8');
+  assert.equal(layoutSrc.includes("openAuthModal('login')"), true, 'PublicLayout must open login in AuthModal');
+  assert.equal(layoutSrc.includes("openAuthModal('activate')"), true, 'PublicLayout must open activate in AuthModal');
+  assert.equal(routerSrc.includes('<AuthModalProvider>'), true, 'AppRouter must wrap PublicLayout in AuthModalProvider');
+  assert.equal(routerSrc.includes('<LoginPage'), false, 'AppRouter must not render standalone LoginPage');
+  assert.equal(routerSrc.includes('<ActivateClaimPage'), false, 'AppRouter must not render standalone ActivateClaimPage');
+  assert.equal(routerSrc.includes('<RecoveryPage'), false, 'AppRouter must not render standalone RecoveryPage');
+
   const modalSrc = fs.readFileSync(
     path.join(ROOT, 'src/features/authentication/AuthModal.tsx'),
     'utf8'

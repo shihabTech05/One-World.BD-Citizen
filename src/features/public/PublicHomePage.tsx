@@ -43,6 +43,7 @@ import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { ErrorState, LoadingSkeleton } from '../../design-system/components/FeedbackStates';
 import { selectLocalizedStringList, selectLocalizedText } from '../../utilities/localizeRecord';
+import { useAuthModal } from '../authentication/AuthModal';
 
 function WellbeingGuidesSection() {
   const { dict, language } = useLocalization();
@@ -92,6 +93,7 @@ function WellbeingGuidesSection() {
 export function PublicHomePage() {
   const { dict, language } = useLocalization();
   const { isAuthenticated, user } = useAuth();
+  const { openAuthModal } = useAuthModal();
   const navigate = useNavigate();
 
   const [selectedCountry, setSelectedCountry] = useState<SupportedDestinationCode>(() =>
@@ -109,7 +111,7 @@ export function PublicHomePage() {
       navigate(getDefaultPortalHome(user));
       return;
     }
-    navigate(`/auth/login?country=${encodeURIComponent(selectedCountry)}`);
+    openAuthModal('login');
   };
 
   const trustPoints = [
@@ -263,6 +265,10 @@ export function PublicHomePage() {
                   <MuiLink
                     component={RouterLink}
                     to="/auth/activate"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openAuthModal('activate');
+                    }}
                     underline="hover"
                     sx={{
                       minHeight: DESIGN_TOKENS.controls.touchTargetMin,

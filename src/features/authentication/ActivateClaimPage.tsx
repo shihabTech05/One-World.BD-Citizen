@@ -164,6 +164,7 @@ export function ActivateClaimPage({
           },
         });
       }
+      onClose?.();
       if (result.claimedApplicationId) {
         navigate(`/portal/applications/${result.claimedApplicationId}`, { replace: true });
       } else {
@@ -454,7 +455,7 @@ export function ActivateClaimPage({
     return (
       <AuthModalShell
         title={dict.auth.activateTitle}
-        titleId="owbd-claim-modal-title"
+        titleId="owbd-auth-modal-title"
         formId={formId}
         submitLabel={submitting ? dict.common.loading : dict.auth.activateBtn}
         submitDisabled={submitting || apiMisconfigured}

@@ -20,7 +20,10 @@ import {
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
-import { resolveDestinationCountry } from '../../app/configuration/destinationCountry';
+import {
+  readSelectedDestinationCountry,
+  resolveDestinationCountry,
+} from '../../app/configuration/destinationCountry';
 import { appConfig } from '../../app/configuration/env';
 import {
   isValidLoginIdentifier,
@@ -69,7 +72,9 @@ export function LoginPage({
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
   const queryParams = new URLSearchParams(location.search);
-  const selectedDestination = resolveDestinationCountry(queryParams.get('country'));
+  const selectedDestination = resolveDestinationCountry(
+    queryParams.get('country') ?? readSelectedDestinationCountry()
+  );
   const searchReason = queryParams.get('reason')?.toUpperCase();
   const showLogoutRevocationWarning =
     logoutRevocationFailed || queryParams.get('logout')?.toLowerCase() === 'partial';
