@@ -383,7 +383,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
         applicantResponseNote: 'Uploaded clear passport bio page.',
       });
     }
-    if (method === 'GET' && url.endsWith(`/cases/${sampleApp.applicationId}`)) {
+    if (method === 'GET' && new URL(url).pathname.endsWith(`/cases/${sampleApp.applicationId}`)) {
       return makeEnvelope(sampleApp);
     }
     return makeEnvelope({}, 404);
@@ -424,7 +424,7 @@ test('V5.4 Batch F (A27): validates RequestView response and executes authorized
       'F-0474': '33333333-3333-4333-8333-333333333333',
     });
     assert.equal(calls[1].method, 'GET');
-    assert.ok(calls[1].url.endsWith(`/cases/${sampleApp.applicationId}`));
+    assert.ok(new URL(calls[1].url).pathname.endsWith(`/cases/${sampleApp.applicationId}`));
 
     // Negative: mismatched requestId rejected fail-closed
     assert.throws(

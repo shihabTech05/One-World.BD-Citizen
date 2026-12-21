@@ -11,7 +11,7 @@ import {
 } from '@mui/material';
 import { PrintOutlined as PrintOutlinedIcon } from '@mui/icons-material';
 import { ReceiptLongOutlined as ReceiptLongOutlinedIcon } from '@mui/icons-material';
-import type { CitizenApplication, PaymentOrder } from '../../api/contracts/types';
+import type { CitizenApplication, PaymentOrder, PaymentReceipt } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { formatCurrencyBdt, formatDateTime } from '../../utilities/format';
 import { selectDisplayName } from '../../utilities/localizeRecord';
@@ -122,7 +122,7 @@ export function ReceiptViewer({
   payment,
 }: {
   application: CitizenApplication;
-  payment: PaymentOrder;
+  payment: PaymentReceipt;
 }) {
   const { dict, language } = useLocalization();
 
@@ -146,7 +146,7 @@ export function ReceiptViewer({
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="h6">{dict.payment.receiptHeading}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-word' }}>
-                {dict.brand.name} · {payment.receiptNumber}
+                {dict.brand.name} · {payment.receiptRef}
               </Typography>
             </Box>
           </Stack>
@@ -165,15 +165,15 @@ export function ReceiptViewer({
               {dict.payment.receiptNumber}
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 700, fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
-              {payment.receiptNumber}
+              {payment.receiptRef}
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">
-              {dict.payment.orderRef}
+              {dict.receipt.transactionRef}
             </Typography>
             <Typography variant="body2" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}>
-              {payment.orderReference}
+              {payment.transactionRef || '—'}
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -189,7 +189,7 @@ export function ReceiptViewer({
               {dict.payment.paidAt}
             </Typography>
             <Typography variant="body2" className="tabular-nums">
-              {formatDateTime(payment.paidAt ?? payment.createdAt, language, true)}
+              {formatDateTime(payment.issuedAt, language, true)}
             </Typography>
           </Stack>
           <Divider />
@@ -200,16 +200,14 @@ export function ReceiptViewer({
               className="tabular-nums"
               sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, color: DESIGN_TOKENS.colors.statusSuccess }}
             >
-              {formatCurrencyBdt(payment.amountBdt, language)}
+              {formatCurrencyBdt(payment.total, language)}
             </Typography>
           </Stack>
         </Stack>
 
-        {payment.simulationNote && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
-            {payment.simulationNote}
-          </Typography>
-        )}
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
+          {dict.payment.simulationBanner}
+        </Typography>
       </CardContent>
     </Card>
   );

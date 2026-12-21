@@ -47,6 +47,7 @@ import type {
   HostedAccountPreferences,
   NotificationItem,
   PaymentOrder,
+  PaymentReceipt,
   PaymentOrderStatusSnapshot,
   PaymentStatus,
   PublishedNoticeDescriptor,
@@ -1764,6 +1765,17 @@ export function validateReleasedReportProjection(
   operationId: string,
   expectedApplicationId?: string
 ): ReleasedReportProjection | null {
+  // A80 returns the released SQL projection with a bilingual public explanation.
+  if (isPlainObject(raw) && raw.projection === 'CITIZEN' && raw.status === 'VALID') {
+    if (!isPlainObject(raw.publicExplanation) ||
+      typeof raw.publicExplanation.en !== 'string' || !raw.publicExplanation.en.trim() ||
+      typeof raw.publicExplanation.bn !== 'string' || !raw.publicExplanation.bn.trim()) {
+      throwUnexpectedResponse(operationId, 'A80 is missing the approved bilingual public explanation.');
+    }
+    raw = { ...raw, status: 'RELEASED', reportReference: raw.reportRef,
+      releasedAt: raw.issuedAt, outcome: raw.decisionOutcome,
+      explanationEn: raw.publicExplanation.en, explanationBn: raw.publicExplanation.bn };
+  }
   if (raw === null || raw === undefined) {
     return null;
   }
@@ -2281,7 +2293,7 @@ export function validateAuthorizedDocumentPreview(
     fileSizeBytes: requireNonNegativeNumber(raw, 'fileSizeBytes', operationId, 'AuthorizedDocumentPreview'),
     version,
     status: requireEnum(raw, 'status', VALID_DOCUMENT_STATUSES, operationId, 'AuthorizedDocumentPreview'),
-    uploadedAt: requireIsoTimestamp(raw, 'uploadedAt', operationId, 'AuthorizedDocumentPreview'),
+    uploadedAt: optionalIsoTimestamp(raw, 'uploadedAt', operationId, 'AuthorizedDocumentPreview'),
     previewSummary: requireString(raw, 'previewSummary', operationId, 'AuthorizedDocumentPreview'),
     grantExpiresAt: requireIsoTimestamp(raw, 'grantExpiresAt', operationId, 'AuthorizedDocumentPreview'),
     ...(grantToken ? { grantToken } : {}),
@@ -3047,3 +3059,80 @@ export function formatUserFacingApiError(error: unknown, dict: TranslationDictio
   return dict.common.somethingWentWrong;
 }
 
+
+
+/** A16 returns a paginated case index. Detail is obtained separately through A17. */
+/** A50 grants may only be redeemed at the configured API for the exact requested file. */
+export function validateHostedFileGrant(
+  raw: unknown, operationId: string, fileId: string, baseUrl: string, now = Date.now()
+): { url: string; filename: string; mimeType: string; expiresAt: string } {
+  const invalid = () => throwUnexpectedResponse(operationId, 'A50 returned an invalid scoped grant.');
+  if (!isPlainObject(raw)) return invalid();
+  const prefix = baseUrl.trim().replace(/\/+$/, '') + '/files/grants/';
+  if (raw.fileId !== fileId || typeof raw.grantUrl !== 'string' || !raw.grantUrl.startsWith(prefix) ||
+    !/^[0-9a-f]{64}$/.test(raw.grantUrl.slice(prefix.length)) ||
+    typeof raw.filename !== 'string' || !raw.filename.trim() ||
+    typeof raw.mimeType !== 'string' || !['application/pdf', 'image/jpeg', 'image/png'].includes(raw.mimeType) ||
+    typeof raw.expiresAt !== 'string' || !Number.isFinite(Date.parse(raw.expiresAt)) || Date.parse(raw.expiresAt) <= now) return invalid();
+  return { url: raw.grantUrl, filename: raw.filename, mimeType: raw.mimeType, expiresAt: raw.expiresAt };
+}
+
+export function validateHostedCaseIndexPage(raw: unknown, operationId: string): {
+  items: { caseId: string; reference: string }[];
+  total: number;
+  nextCursor?: string;
+} {
+  if (!isPlainObject(raw) || !Array.isArray(raw.items)) {
+    throwUnexpectedResponse(operationId, 'A16 must return a paginated case index.');
+  }
+  const total = requireNonNegativeNumber(raw, 'total', operationId, 'CaseIndex');
+  if (!Number.isSafeInteger(total) || raw.items.length > total) {
+    throwUnexpectedResponse(operationId, 'A16 returned an invalid total.');
+  }
+  const items = raw.items.map(item => {
+    if (!isPlainObject(item)) throwUnexpectedResponse(operationId, 'A16 returned an invalid case.');
+    return {
+      caseId: requireNonEmptyString(item, 'caseId', operationId, 'CaseIndexItem'),
+      reference: requireNonEmptyString(item, 'reference', operationId, 'CaseIndexItem'),
+    };
+  });
+  const nextCursor = raw.nextCursor == null ? undefined :
+    requireNonEmptyString(raw, 'nextCursor', operationId, 'CaseIndex');
+  if (nextCursor && (!items.length || nextCursor.length > 4096)) {
+    throwUnexpectedResponse(operationId, 'A16 returned an invalid cursor.');
+  }
+  return { items, total, ...(nextCursor ? { nextCursor } : {}) };
+}
+
+/** A14 is an issued receipt and carries exact amounts as decimal strings. */
+export function validateHostedPaymentReceipt(raw: unknown, operationId: string, expectedCaseId: string): PaymentReceipt {
+  if (!isPlainObject(raw) || raw.caseId !== expectedCaseId || raw.currency !== 'BDT' || raw.isSimulated !== true) {
+    throwUnexpectedResponse(operationId, 'A14 receipt identity, currency or simulation flag is invalid.');
+  }
+  const amount = (key: string): number => {
+    const value = raw[key];
+    if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value)) {
+      throwUnexpectedResponse(operationId, 'A14 receipt has an invalid amount.');
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || !Number.isSafeInteger(Math.round(n * 100))) {
+      throwUnexpectedResponse(operationId, 'A14 receipt amount is out of range.');
+    }
+    return n;
+  };
+  const subtotal = amount('subtotal'), tax = amount('tax'), total = amount('total');
+  if (Math.round(subtotal * 100) + Math.round(tax * 100) !== Math.round(total * 100)) {
+    throwUnexpectedResponse(operationId, 'A14 receipt totals do not reconcile.');
+  }
+  return {
+    receiptId: requireNonEmptyString(raw, 'receiptId', operationId, 'PaymentReceipt'),
+    receiptRef: requireNonEmptyString(raw, 'receiptRef', operationId, 'PaymentReceipt'),
+    caseId: expectedCaseId,
+    caseRef: requireNonEmptyString(raw, 'caseRef', operationId, 'PaymentReceipt'),
+    issuedAt: requireIsoTimestamp(raw, 'issuedAt', operationId, 'PaymentReceipt'),
+    subtotal, tax, total, currency: 'BDT', isSimulated: true,
+    channel: optionalString(raw, 'channel', operationId, 'PaymentReceipt'),
+    method: optionalString(raw, 'method', operationId, 'PaymentReceipt'),
+    transactionRef: optionalString(raw, 'transactionRef', operationId, 'PaymentReceipt'),
+  };
+}

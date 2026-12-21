@@ -550,7 +550,7 @@ test('V4.8 US-IND-07..09 & US-SHR-01..02 (Evidence, Reopened Corrections, Report
     if (url.endsWith('/cases/app-ind-2026-003/draft')) {
       return makeJsonEnvelope({ ...reopenedBase, revision: 2 });
     }
-    if (url.endsWith('/cases/app-ind-2026-003/preview')) {
+    if (new URL(url).pathname.endsWith('/cases/app-ind-2026-003/preview')) {
       return makeJsonEnvelope({ ...reopenedBase, revision: 2 });
     }
     const baseApp = url.includes('app-ind-2026-003') ? reopenedBase : evdApp;

@@ -49,7 +49,9 @@ import {
   validateDashboardSummary,
   validateEvidenceRequestResponseView,
   validateFileGrantDescriptor,
-  validateHostedApplicationPage,
+  validateHostedCaseIndexPage,
+  validateHostedFileGrant,
+  validateHostedPaymentReceipt,
   validateHostedHelpResponse,
   validateHostedNoticePage,
   validateNoticeReadConfirmation,
@@ -104,10 +106,10 @@ import {
   type EvidenceRequestItem,
   type EvidenceRequestResponseView,
   type EvidenceResponseOptions,
-  type FileGrantDescriptor,
   type LanguageCode,
   type PortalNotification,
   type PaymentOrder,
+  type PaymentReceipt,
   type PaymentOrderCreateOptions,
   type PaymentOrderStatusSnapshot,
   type PublishedNoticeDescriptor,
@@ -500,6 +502,49 @@ function buildEvidenceResponseViewFromApplication(
       : {}),
     updatedCase: app,
   };
+}
+
+function createHostedBlobUrl(blob: Blob, operationId: string): string {
+  if (typeof URL.createObjectURL !== 'function') throw new ApiClientError({
+    code: 'UNAVAILABLE', message: 'Secure file viewing is unavailable in this browser.', operationId, statusCode: 503,
+  });
+  return URL.createObjectURL(blob);
+}
+
+async function fetchHostedFile(
+  accessToken: string | null, fileId: string, purpose: 'INTAKE' | 'REPORT',
+  signal?: AbortSignal, options?: { baseUrlOverride?: string }
+): Promise<{ blob: Blob; filename: string; mimeType: string; expiresAt: string }> {
+  const contract = CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW;
+  const operationId = contract.operationId;
+  const base = (options?.baseUrlOverride ?? appConfig.apiBaseUrl).trim().replace(/\/+$/, '');
+  const grant = await executeRemoteHttpRequest({
+    contract, baseUrlOverride: options?.baseUrlOverride, accessToken,
+    accountContext: getRegisteredSessionAccountContext(accessToken), pathParams: { fileId },
+    body: { purpose, requestKey: createIdempotencyKey('file-grant') }, signal,
+    responseValidator: (raw, opId) => validateHostedFileGrant(raw, opId, fileId, base),
+  });
+  assertSafeRemoteRequestOrigin(grant.url, { authRequired: true, hasBearerToken: Boolean(accessToken), operationId });
+  const headers: Record<string, string> = { Accept: grant.mimeType, 'x-client-info': 'owbd-citizen/' + appConfig.appVersion };
+  if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
+  if (appConfig.supabaseAnonKey) headers.apikey = appConfig.supabaseAnonKey;
+  const context = getRegisteredSessionAccountContext(accessToken);
+  if (context) headers['x-owbd-context'] = context;
+  const response = await fetch(grant.url, { method: 'GET', headers, credentials: 'omit', redirect: 'error', signal });
+  if (!response.ok) {
+    let raw: unknown = {};
+    try { raw = await response.json(); } catch { /* Non-JSON error response. */ }
+    const error = normalizeApiErrorEnvelope(raw, response.status, operationId);
+    const reason = detectSessionInvalidationFromError(contract, error);
+    if (reason) notifySessionInvalidated(reason);
+    throw new ApiClientError(error);
+  }
+  const blob = await response.blob();
+  if (!blob.size || blob.size > 10 * 1024 * 1024 || (blob.type && blob.type.split(';')[0] !== grant.mimeType)) {
+    throw new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'A71 returned an invalid file.', operationId, statusCode: 502 });
+  }
+  return { blob: blob.type === grant.mimeType ? blob : new Blob([blob], { type: grant.mimeType }),
+    filename: grant.filename, mimeType: grant.mimeType, expiresAt: grant.expiresAt };
 }
 
 export const citizenApi = {
@@ -1531,67 +1576,57 @@ export const citizenApi = {
     }
     const contract = CITIZEN_API_OPERATIONS.APP_LIST;
     const accountContext = getRegisteredSessionAccountContext(accessToken);
-    const items: CitizenApplication[] = [];
+    const indexes: { caseId: string; reference: string }[] = [];
     const seenIds = new Set<string>();
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
-    let expectedTotal: number | undefined;
-
-    const invalidPage = () =>
-      new ApiClientError({
-        code: 'UNEXPECTED_RESPONSE',
-        message: 'Application list snapshot is incomplete or inconsistent.',
-        operationId: contract.operationId,
-        statusCode: 502,
-      });
-
+    let total: number | undefined;
+    const invalidPage = () => new ApiClientError({
+      code: 'UNEXPECTED_RESPONSE',
+      message: 'Application list snapshot is incomplete or inconsistent.',
+      operationId: contract.operationId,
+      statusCode: 502,
+    });
     do {
-      const query: Record<string, string | undefined> = {
-        ...(options?.status ? { status: options.status } : {}),
-        ...(options?.search?.trim() ? { search: options.search.trim() } : {}),
-        ...(options?.limit ? { limit: String(options.limit) } : {}),
-        ...(cursor ? { cursor } : {}),
-      };
-      const hasQuery = Object.keys(query).length > 0;
       const page = await executeRemoteHttpRequest({
-        contract,
-        baseUrlOverride: options?.baseUrlOverride,
-        accessToken,
-        accountContext,
-        ...(hasQuery ? { query } : {}),
-        signal,
-        responseValidator: validateHostedApplicationPage,
+        contract, baseUrlOverride: options?.baseUrlOverride, accessToken, accountContext,
+        query: { locale: options?.locale === 'bn' ? 'BN' : 'EN',
+          limit: String(Math.min(50, Math.max(1, options?.limit ?? 50))), cursor },
+        signal, responseValidator: validateHostedCaseIndexPage,
       });
-
-      if (page.total !== undefined) {
-        expectedTotal ??= page.total;
-        if (page.total !== expectedTotal) throw invalidPage();
+      total ??= page.total;
+      if (total !== page.total) throw invalidPage();
+      for (const item of page.items) {
+        if (seenIds.has(item.caseId)) throw invalidPage();
+        seenIds.add(item.caseId);
+        indexes.push(item);
       }
-      for (const app of page.items) {
-        if (seenIds.has(app.applicationId)) throw invalidPage();
-        seenIds.add(app.applicationId);
-        items.push(app);
-      }
-
       cursor = page.nextCursor;
-      if (
-        (expectedTotal !== undefined && items.length > expectedTotal) ||
-        (!cursor && expectedTotal !== undefined && items.length !== expectedTotal) ||
-        (cursor && (seenCursors.has(cursor) || (expectedTotal !== undefined && items.length >= expectedTotal)))
-      ) {
-        throw invalidPage();
-      }
+      if (seenIds.size > total || (!cursor && seenIds.size !== total) ||
+        (cursor && (seenCursors.has(cursor) || seenIds.size >= total))) throw invalidPage();
       if (cursor) seenCursors.add(cursor);
     } while (cursor);
-
-    return items;
+    const items: CitizenApplication[] = [];
+    // A16 is a summary. A17 supplies the authoritative detail and allowed actions.
+    for (let i = 0; i < indexes.length; i += 6) {
+      const batch = await Promise.all(indexes.slice(i, i + 6).map(async (index) => {
+        const detail = await citizenApi.getApplicationDetail(accessToken, index.caseId, signal, options);
+        if (detail.applicationId !== index.caseId || detail.applicationCode !== index.reference) throw invalidPage();
+        return detail;
+      }));
+      items.push(...batch);
+    }
+    const search = options?.search?.trim().toLowerCase();
+    return items.filter((app) => (!options?.status || app.status === options.status) &&
+      (!search || (app.applicationCode + ' ' + app.formData.fm02.fm02_full_name_en + ' ' +
+        app.formData.fm03.fm03_passport_number).toLowerCase().includes(search)));
   },
 
   async getApplicationDetail(
     accessToken: string | null,
     applicationId: string,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
+    options?: { baseUrlOverride?: string; locale?: LanguageCode }
   ): Promise<CitizenApplication> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
@@ -1606,8 +1641,13 @@ export const citizenApi = {
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
+      query: { locale: options?.locale === 'bn' ? 'BN' : 'EN' },
       signal,
-      responseValidator: validateCitizenApplication,
+      responseValidator: (raw, opId) => {
+        const app = validateCitizenApplication(raw, opId);
+        if (app.applicationId !== applicationId) throw new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'Case identity does not match the requested case.', operationId: opId, statusCode: 502 });
+        return app;
+      },
     });
   },
 
@@ -1616,7 +1656,7 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
+    options?: { baseUrlOverride?: string; locale?: LanguageCode }
   ): Promise<CitizenApplication> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
@@ -1639,8 +1679,13 @@ export const citizenApi = {
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
+      query: { locale: options?.locale === 'bn' ? 'BN' : 'EN' },
       signal,
-      responseValidator: validateCitizenApplication,
+      responseValidator: (raw, opId) => {
+        const app = validateCitizenApplication(raw, opId);
+        if (app.applicationId !== applicationId) throw new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'Case identity does not match the requested case.', operationId: opId, statusCode: 502 });
+        return app;
+      },
     });
   },
 
@@ -1649,7 +1694,7 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
+    options?: { baseUrlOverride?: string; locale?: LanguageCode }
   ): Promise<EvidenceRequestItem[]> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
@@ -1666,15 +1711,33 @@ export const citizenApi = {
       path: '/cases/:applicationId/requests',
       authoritativePath: '/cases/:applicationId/requests',
     };
-    return executeRemoteHttpRequest<EvidenceRequestItem[]>({
-      contract: requestsContract,
-      baseUrlOverride: options?.baseUrlOverride,
-      accessToken,
-      accountContext: getRegisteredSessionAccountContext(accessToken),
-      pathParams: { applicationId },
-      signal,
-      responseValidator: (raw, opId) => validateCaseRequestsList(raw, opId, applicationId),
-    });
+    const items: EvidenceRequestItem[] = [];
+    const seen = new Set<string>(), cursors = new Set<string>();
+    let cursor: string | undefined, total: number | undefined;
+    const invalid = () => new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'A70 request pages are inconsistent.', operationId: requestsContract.operationId, statusCode: 502 });
+    do {
+      const page = await executeRemoteHttpRequest({
+        contract: requestsContract, baseUrlOverride: options?.baseUrlOverride, accessToken,
+        accountContext: getRegisteredSessionAccountContext(accessToken),
+        pathParams: { applicationId }, query: { locale: options?.locale === 'bn' ? 'BN' : 'EN', limit: '50', cursor }, signal,
+        responseValidator: (raw, opId) => {
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalid();
+          const obj = raw as Record<string, unknown>;
+          if (!Number.isSafeInteger(obj.total) || (obj.total as number) < 0 ||
+            (obj.nextCursor != null && (typeof obj.nextCursor !== 'string' || !obj.nextCursor))) throw invalid();
+          return { items: validateCaseRequestsList(obj, opId, applicationId), total: obj.total as number,
+            cursor: typeof obj.nextCursor === 'string' ? obj.nextCursor : undefined };
+        },
+      });
+      total ??= page.total;
+      if (total !== page.total) throw invalid();
+      for (const item of page.items) { if (seen.has(item.requestId)) throw invalid(); seen.add(item.requestId); items.push(item); }
+      cursor = page.cursor;
+      if (seen.size > total || (!cursor && seen.size !== total) ||
+        (cursor && (!page.items.length || cursors.has(cursor) || seen.size >= total))) throw invalid();
+      if (cursor) cursors.add(cursor);
+    } while (cursor);
+    return items;
   },
 
   async createDraft(
@@ -2275,110 +2338,21 @@ export const citizenApi = {
       );
     }
 
-    const accountContext = getRegisteredSessionAccountContext(accessToken);
-
-    // Step 1 (A50): POST /files/:fileId/grant
-    const grant = await executeRemoteHttpRequest<FileGrantDescriptor>({
-      contract: CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
-      baseUrlOverride: options?.baseUrlOverride,
-      accessToken,
-      accountContext,
-      pathParams: { fileId: documentId },
-      body: { applicationId },
-      signal,
-      responseValidator: validateFileGrantDescriptor,
-    });
-
-    if (grant.fileId !== documentId || grant.applicationId !== applicationId) {
-      throw new ApiClientError({
-        code: 'FORBIDDEN',
-        message: 'A50 file grant scope does not match requested document or application.',
-        operationId,
-        statusCode: 403,
-      });
+    const app = await citizenApi.getApplicationDetail(accessToken, applicationId, signal, options);
+    const doc = app.documents.find((item) => item.documentId === documentId);
+    if (!doc) throw new ApiClientError({ code: 'NOT_FOUND', message: 'Document is unavailable for this case.', operationId, statusCode: 404 });
+    const grant = await fetchHostedFile(accessToken, documentId, 'INTAKE', signal, options);
+    if (grant.blob.size !== doc.fileSizeBytes || grant.mimeType !== doc.mimeType ||
+      (doc.sha256 && await computeFileSha256Hex(grant.blob) !== doc.sha256)) {
+      throw new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'Document bytes do not match the case record.', operationId, statusCode: 502 });
     }
-
-    assertSafeRemoteRequestOrigin(grant.fetchUrl, {
-      authRequired: true,
-      hasBearerToken: Boolean(accessToken),
-      operationId,
-    });
-
-    // Step 2 (A71): GET authorized binary bytes from grant.fetchUrl
-    const fetchHeaders: Record<string, string> = {
-      Accept: grant.mimeType || '*/*',
-      'x-client-info': `owbd-citizen/${appConfig.appVersion}`,
-    };
-    if (accessToken) {
-      fetchHeaders.Authorization = `Bearer ${accessToken}`;
-    }
-    if (appConfig.supabaseAnonKey) {
-      fetchHeaders.apikey = appConfig.supabaseAnonKey;
-    }
-
-    const byteRes = await fetch(grant.fetchUrl, {
-      method: 'GET',
-      headers: fetchHeaders,
-      credentials: 'omit',
-      redirect: 'error',
-      signal,
-    });
-    if (!byteRes.ok) {
-      let errBody: unknown = {};
-      try {
-        const errText = await byteRes.text();
-        errBody = errText ? JSON.parse(errText) : {};
-      } catch {
-        // Ignore non-JSON error
-      }
-      const normalized = normalizeApiErrorEnvelope(errBody, byteRes.status, operationId);
-      const invalidationReason = detectSessionInvalidationFromError(
-        CITIZEN_API_OPERATIONS.DOC_GET_AUTHORIZED_PREVIEW,
-        normalized
-      );
-      if (invalidationReason) {
-        notifySessionInvalidated(invalidationReason);
-      }
-      throw new ApiClientError(normalized);
-    }
-
-    const blob = await byteRes.blob();
-    if (!blob || blob.size <= 0) {
-      throw new ApiClientError({
-        code: 'UNEXPECTED_RESPONSE',
-        message: 'A71 file grant endpoint returned an empty binary stream.',
-        operationId,
-        statusCode: 502,
-      });
-    }
-
-    const typedBlob =
-      blob.type === grant.mimeType ? blob : new Blob([blob], { type: grant.mimeType });
-    const previewUrl =
-      typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-        ? URL.createObjectURL(typedBlob)
-        : undefined;
-
-    return validateAuthorizedDocumentPreview(
-      {
-        documentId: grant.fileId,
-        applicationId: grant.applicationId,
-        slotCode: grant.slotCode ?? 'DOC_SUPPORTING',
-        fileName: grant.fileName,
-        mimeType: grant.mimeType,
-        fileSizeBytes: grant.fileSizeBytes || typedBlob.size,
-        version: 1,
-        status: 'UPLOADED',
-        uploadedAt: new Date().toISOString(),
-        previewSummary: `${grant.fileName} (${grant.mimeType})`,
-        grantExpiresAt: grant.expiresAt,
-        grantToken: grant.grantToken,
-        downloadAllowed: grant.downloadAllowed,
-        byteLength: typedBlob.size,
-        ...(previewUrl ? { previewUrl } : {}),
-      },
-      operationId
-    );
+    return validateAuthorizedDocumentPreview({
+      documentId, applicationId, slotCode: doc.slotCode, fileName: grant.filename,
+      mimeType: grant.mimeType, fileSizeBytes: grant.blob.size, version: doc.version, status: doc.status,
+      ...(doc.uploadedAt ? { uploadedAt: doc.uploadedAt } : {}),
+      previewSummary: grant.filename, grantExpiresAt: grant.expiresAt, downloadAllowed: true,
+      byteLength: grant.blob.size, previewUrl: createHostedBlobUrl(grant.blob, operationId),
+    }, operationId);
   },
 
   async submitApplication(
@@ -2596,23 +2570,31 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
-  ): Promise<PaymentOrder> {
+    options?: { baseUrlOverride?: string; locale?: LanguageCode }
+  ): Promise<PaymentReceipt> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
-      return runSandboxOperation(
-        CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
-        () => devSandboxServer.getPaymentReceipt(accessToken, applicationId),
-        signal
-      );
+      return runSandboxOperation(CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT, () => {
+        const order = devSandboxServer.getPaymentReceipt(accessToken, applicationId);
+        if (!order.receiptNumber || !order.paidAt) throw new ApiClientError({
+          code: 'NOT_FOUND', message: 'An issued receipt is unavailable.',
+          operationId: CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT.operationId, statusCode: 404,
+        });
+        const app = devSandboxServer.getApplicationDetail(accessToken, applicationId);
+        const tax = order.taxBdt ?? 0;
+        return { receiptId: order.paymentId, receiptRef: order.receiptNumber, caseId: applicationId,
+          caseRef: app.applicationCode, issuedAt: order.paidAt, subtotal: order.amountBdt - tax,
+          tax, total: order.amountBdt, currency: 'BDT' as const, isSimulated: true as const };
+      }, signal);
     }
-    return executeRemoteHttpRequest<PaymentOrder>({
+    return executeRemoteHttpRequest<PaymentReceipt>({
       contract: CITIZEN_API_OPERATIONS.PAY_GET_RECEIPT,
       baseUrlOverride: options?.baseUrlOverride,
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
+      query: { locale: options?.locale === 'bn' ? 'BN' : 'EN' },
       signal,
-      responseValidator: validatePaymentOrder,
+      responseValidator: (raw, opId) => validateHostedPaymentReceipt(raw, opId, applicationId),
     });
   },
 
@@ -2925,7 +2907,7 @@ export const citizenApi = {
     accessToken: string | null,
     applicationId: string,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
+    options?: { baseUrlOverride?: string; locale?: LanguageCode }
   ): Promise<ReleasedReportProjection | null> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
@@ -2960,6 +2942,7 @@ export const citizenApi = {
       accessToken,
       accountContext: getRegisteredSessionAccountContext(accessToken),
       pathParams: { applicationId },
+      query: { locale: options?.locale === 'bn' ? 'BN' : 'EN' },
       signal,
       responseValidator: (raw, opId) => validateReleasedReportProjection(raw, opId, applicationId),
     });
@@ -3045,46 +3028,20 @@ export const citizenApi = {
       });
     }
 
-    const mappedReport = mapReleasedProjectionToVerificationReport(projection);
-    const contentText = [
-      `One World.BD Verification Report — ${mappedReport.applicationCode}`,
-      `Report ID: ${mappedReport.reportId} (v${mappedReport.version})`,
-      `Status: ${mappedReport.status}`,
-      `Released At: ${mappedReport.issuedAt}`,
-      '',
-      mappedReport.verificationSummaryEn,
-    ].join('\n');
-
-    // Step 2 (A50 -> A71): When backend attaches a private fileId, redeem scoped file grant & binary bytes
-    if (projection.fileId) {
-      const preview = await citizenApi.getAuthorizedDocumentPreview(
-        accessToken,
-        projection.applicationId,
-        projection.fileId,
-        signal,
-        { baseUrlOverride: options?.baseUrlOverride }
-      );
-      return validateAuthorizedReportDownload(
-        {
-          report: mappedReport,
-          grantExpiresAt: preview.grantExpiresAt,
-          contentText,
-          ...(preview.previewUrl ? { downloadUrl: preview.previewUrl } : {}),
-          mimeType: preview.mimeType,
-          fileName: preview.fileName,
-        },
-        operationId
-      );
+    if (!projection.fileId) throw new ApiClientError({
+      code: 'UNAVAILABLE', message: 'The released report artifact is unavailable.', operationId, statusCode: 503,
+    });
+    const grant = await fetchHostedFile(accessToken, projection.fileId, 'REPORT', signal, options);
+    if (projection.contentHash && await computeFileSha256Hex(grant.blob) !== projection.contentHash) {
+      throw new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'Report bytes do not match the released artifact.', operationId, statusCode: 502 });
     }
-
-    return validateAuthorizedReportDownload(
-      {
-        report: mappedReport,
-        grantExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
-        contentText,
-      },
-      operationId
-    );
+    const mappedReport = mapReleasedProjectionToVerificationReport(projection);
+    return validateAuthorizedReportDownload({
+      report: mappedReport, grantExpiresAt: grant.expiresAt,
+      contentText: mappedReport.verificationSummaryEn,
+      downloadUrl: createHostedBlobUrl(grant.blob, operationId),
+      mimeType: grant.mimeType, fileName: grant.filename,
+    }, operationId);
   },
 
   async listNotifications(

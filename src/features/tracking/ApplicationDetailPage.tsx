@@ -33,7 +33,7 @@ import { StatusChip } from '../../design-system/components/StatusChip';
 import { LifecycleTimeline } from '../../design-system/components/LifecycleTimeline';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
 import { formatCurrencyEur, formatDateTime, toLocaleDigits } from '../../utilities/format';
-import type { PaymentOrder } from '../../api/contracts/types';
+import type { PaymentReceipt } from '../../api/contracts/types';
 
 function DetailField({ label, value }: { label: string; value: string }) {
   return (
@@ -48,8 +48,8 @@ function DetailField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatReceiptAmount(order: PaymentOrder): string {
-  const numeric = Number(order.amountBdt);
+function formatReceiptAmount(order: PaymentReceipt): string {
+  const numeric = Number(order.total);
   if (!Number.isFinite(numeric)) return '—';
   return `${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${order.currency}`;
 }
@@ -69,13 +69,13 @@ export function ApplicationDetailPage() {
 
   const appQuery = useQuery({
     queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
-    queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal),
+    queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId),
   });
 
   const requestsQuery = useQuery({
     queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
-    queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal),
+    queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId && appQuery.data &&
       (!appQuery.data.trackingOnly || appQuery.data.allowedActions.includes('RESPOND_EVIDENCE'))),
   });
@@ -98,7 +98,7 @@ export function ApplicationDetailPage() {
 
   const receiptQuery = useQuery({
     queryKey: ['citizen', queryScope, 'receipt', applicationId],
-    queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal),
+    queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(receiptOpen && accessToken && applicationId),
     retry: false,
   });
@@ -387,7 +387,7 @@ export function ApplicationDetailPage() {
               <Grid container spacing={1.75}>
                 <DetailField
                   label={dict.receipt.transactionRef}
-                  value={receiptQuery.data.receiptNumber || receiptQuery.data.orderReference}
+                  value={receiptQuery.data.transactionRef || receiptQuery.data.receiptRef}
                 />
                 <DetailField label={dict.common.applicationId} value={app.applicationCode} />
                 <DetailField
@@ -396,17 +396,13 @@ export function ApplicationDetailPage() {
                 />
                 <DetailField
                   label={dict.payment.paidAt}
-                  value={
-                    receiptQuery.data.paidAt
-                      ? formatDateTime(receiptQuery.data.paidAt, language, true)
-                      : formatDateTime(receiptQuery.data.createdAt, language, true)
-                  }
+                  value={formatDateTime(receiptQuery.data.issuedAt, language, true)}
                 />
                 <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     {dict.common.status}
                   </Typography>
-                  <StatusChip status={receiptQuery.data.status} />
+                  <StatusChip status="PAID" />
                 </Grid>
                 {user?.clientReference && (
                   <DetailField

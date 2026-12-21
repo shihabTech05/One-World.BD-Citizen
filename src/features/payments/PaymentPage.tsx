@@ -111,7 +111,7 @@ export function PaymentPage() {
 
   const receiptQuery = useQuery({
     queryKey: citizenQueryKeys.paymentReceipt(queryScope, applicationId),
-    queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal),
+    queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId && appQuery.data?.paymentStatus === 'PAID'),
   });
 
@@ -215,7 +215,7 @@ export function PaymentPage() {
   }
 
   const app = appQuery.data;
-  const resolvedPayment = receiptQuery.data ?? app.payment;
+  const resolvedPayment = receiptQuery.data;
   const isPaid = app.paymentStatus === 'PAID';
   const canCreateNewOrder =
     app.status === 'SUBMITTED_PENDING_PAYMENT' &&
@@ -261,7 +261,7 @@ export function PaymentPage() {
 
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 5 }}>
-          <PaymentSummaryCard application={app} order={resolvedPayment} />
+          <PaymentSummaryCard application={app} order={app.payment} />
         </Grid>
 
         <Grid size={{ xs: 12, md: 7 }}>

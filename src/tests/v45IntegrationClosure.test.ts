@@ -92,10 +92,13 @@ test('V4.5 Batch C: listApplications exhaustively cursor-paginates GET /cases, r
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     seenUrls.push(url);
-    if (url.includes('cursor=cur-2')) {
-      return makeEnvelope({ items: [appPage2A, appPage2B], total: 3 });
+    const path = new URL(url).pathname;
+    for (const app of [appPage1, appPage2A, appPage2B]) {
+      if (path.endsWith('/cases/' + app.applicationId)) return makeEnvelope(app);
     }
-    return makeEnvelope({ items: [appPage1], total: 3, nextCursor: 'cur-2' });
+    const index = (app: CitizenApplication) => ({ caseId: app.applicationId, reference: app.applicationCode });
+    if (url.includes('cursor=cur-2')) return makeEnvelope({ items: [index(appPage2A), index(appPage2B)], total: 3 });
+    return makeEnvelope({ items: [index(appPage1)], total: 3, nextCursor: 'cur-2' });
   }) as typeof fetch;
 
   try {
@@ -123,7 +126,7 @@ test('V4.5 Batch C: listApplications exhaustively cursor-paginates GET /cases, r
 
     // Cursor cycle must fail closed with UNEXPECTED_RESPONSE
     globalThis.fetch = (async () =>
-      makeEnvelope({ items: [appPage1], total: 3, nextCursor: 'loop-cur' })) as typeof fetch;
+      makeEnvelope({ items: [{ caseId: appPage1.applicationId, reference: appPage1.applicationCode }], total: 3, nextCursor: 'loop-cur' })) as typeof fetch;
     await assert.rejects(
       () =>
         citizenApi.listApplications('tok-v45-ind', undefined, {
@@ -446,7 +449,7 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     if (url.endsWith(`/cases/${sample.applicationId}/draft`)) {
       return makeEnvelope(savedAfterDraft);
     }
-    if (url.endsWith(`/cases/${sample.applicationId}/preview`)) {
+    if (new URL(url).pathname.endsWith(`/cases/${sample.applicationId}/preview`)) {
       return makeEnvelope(savedAfterDraft);
     }
     if (url.endsWith('/me/requests/req-1/response')) {
@@ -517,7 +520,7 @@ test('V4.5/V5.2 Batch H: Remote A27 evidence response & sequential A02->A07->A08
     assert.equal(reopenedCalls[0].body?.expectedVersion, 5);
     assert.equal(reopenedCalls[0].body?.formId, 'FM05');
     assert.equal(reopenedCalls[1].method, 'GET');
-    assert.ok(reopenedCalls[1].url.endsWith(`/cases/${sample.applicationId}/preview`));
+    assert.ok(new URL(reopenedCalls[1].url).pathname.endsWith(`/cases/${sample.applicationId}/preview`));
     assert.equal(reopenedCalls[2].method, 'POST');
     assert.ok(reopenedCalls[2].url.endsWith(`/cases/${sample.applicationId}/finalize`));
     assert.equal(reopenedCalls[2].body?.expectedVersion, 6);
@@ -592,10 +595,13 @@ test('V4.5 Batch I: listReports trusts authoritative A80 over stale embedded app
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     fetchCount += 1;
     const url = String(input);
-    if (url.endsWith('/cases')) {
-      return makeEnvelope([appWithStaleWithdrawn, appWithStaleReissued]);
+    if (new URL(url).pathname.endsWith('/me/cases')) {
+      return makeEnvelope({ items: [appWithStaleWithdrawn, appWithStaleReissued].map(a => ({ caseId: a.applicationId, reference: a.applicationCode })), total: 2 });
     }
-    if (url.endsWith('/cases/app-rpt-1/released-report')) {
+    for (const app of [appWithStaleWithdrawn, appWithStaleReissued]) {
+      if (new URL(url).pathname.endsWith('/cases/' + app.applicationId)) return makeEnvelope(app);
+    }
+    if (new URL(url).pathname.endsWith('/cases/app-rpt-1/released-report')) {
       // Authoritative A80 marks it WITHDRAWN, overriding stale embedded RELEASED
       return makeEnvelope({
         reportId: 'rpt-stale-v1',
@@ -608,7 +614,7 @@ test('V4.5 Batch I: listReports trusts authoritative A80 over stale embedded app
         withdrawalReason: 'Withdrawn by Serbia verification office.',
       });
     }
-    if (url.endsWith('/cases/app-rpt-2/released-report')) {
+    if (new URL(url).pathname.endsWith('/cases/app-rpt-2/released-report')) {
       // Authoritative A80 returns reissued v2, overriding stale embedded v1
       return makeEnvelope({
         reportId: 'rpt-reissued-v2',

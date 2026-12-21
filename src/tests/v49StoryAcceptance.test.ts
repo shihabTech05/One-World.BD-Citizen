@@ -408,12 +408,14 @@ test('V4.9 US-IND-01: Exhaustive A16 multi-page cursor pagination aggregation & 
     user: { ...sampleSession.user, accountType: 'INDIVIDUAL' },
   });
   let pageCall = 0;
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/cases/' + app1.applicationId)) return makeJsonEnvelope(app1);
+    if (url.pathname.endsWith('/cases/' + app2.applicationId)) return makeJsonEnvelope(app2);
     pageCall += 1;
-    if (pageCall === 1) {
-      return makeJsonEnvelope({ items: [app1], total: 2, nextCursor: 'cursor-page-2' });
-    }
-    return makeJsonEnvelope({ items: [app2], total: 2 });
+    const index = (a: typeof app1) => ({ caseId: a.applicationId, reference: a.applicationCode });
+    if (pageCall === 1) return makeJsonEnvelope({ items: [index(app1)], total: 2, nextCursor: 'cursor-page-2' });
+    return makeJsonEnvelope({ items: [index(app2)], total: 2 });
   }) as typeof fetch;
 
   try {
@@ -423,7 +425,7 @@ test('V4.9 US-IND-01: Exhaustive A16 multi-page cursor pagination aggregation & 
 
     // Repeating cursor cycle rejects with UNEXPECTED_RESPONSE
     globalThis.fetch = (async () =>
-      makeJsonEnvelope({ items: [app1], total: 3, nextCursor: 'loop-cursor' })) as typeof fetch;
+      makeJsonEnvelope({ items: [{ caseId: app1.applicationId, reference: app1.applicationCode }], total: 3, nextCursor: 'loop-cursor' })) as typeof fetch;
     await assert.rejects(
       () => citizenApi.listApplications(token, undefined, { baseUrlOverride: PROD_API_URL }),
       (err: unknown) => err instanceof ApiClientError && err.shape.code === 'UNEXPECTED_RESPONSE'
@@ -637,7 +639,7 @@ test('V4.9 US-IND-06: BDT 1,100 payment order, FAIL -> Retry -> SUCCEED, duplica
     (err: unknown) => err instanceof ApiClientError && err.shape.code === 'DUPLICATE_PAYMENT'
   );
   const receipt = await citizenApi.getPaymentReceipt(accessToken, sub.applicationId);
-  assert.ok(receipt.receiptNumber?.startsWith('RCP-'));
+  assert.ok(receipt.receiptRef?.startsWith('RCP-'));
 });
 
 test('V4.9 US-IND-07: Case detail snapshot, timeline attribution, and A80 report availability gating', async () => {
@@ -746,7 +748,7 @@ test('V4.9/V5.2 US-IND-08: Evidence replacement + A27 submission and Reopened Co
     if (url.endsWith(`/cases/${reopened.applicationId}/draft`)) {
       return makeJsonEnvelope({ ...reopened, revision: reopened.revision + 1 });
     }
-    if (url.endsWith(`/cases/${reopened.applicationId}/preview`)) {
+    if (new URL(url).pathname.endsWith(`/cases/${reopened.applicationId}/preview`)) {
       return makeJsonEnvelope({ ...reopened, revision: reopened.revision + 1 });
     }
     return makeJsonEnvelope({
