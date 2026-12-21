@@ -152,13 +152,46 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-  # Preview is a downloadable CI artifact only. The public Pages environment is production.
+  # Preview deployment publishes the security-audited compiled dist/ bundle from main
+  # with releaseChannel="preview" and certifiedRelease=false (never certifies production).
   deploy_preview:
-    if: false
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.release_channel == 'preview'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - run: echo "Preview publication intentionally disabled on production Pages."
+      - name: Verify GitHub Actions publication source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          if [ "$source" != workflow ]; then
+            echo "::error::Select GitHub Actions under repository Settings > Pages > Source before deploying."
+            exit 1
+          fi
+      - name: Deploy compiled preview artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Verify published preview commit and compiled entry
+        run: |
+          set -euo pipefail
+          base="https://shihabtech05.github.io/One-World.BD-Citizen"
+          for i in {1..15}; do
+            if curl -fsSL "$base/release.json?run=$GITHUB_RUN_ID" | jq -e '.commit == env.GITHUB_SHA and .releaseChannel == "preview" and .certifiedRelease == false' >/dev/null && curl -fsSL "$base/" | grep -q '/One-World.BD-Citizen/assets/'; then
+              echo "Verified published preview commit $GITHUB_SHA (certifiedRelease=false)"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Published preview metadata or compiled entry missing/mismatched."
+          exit 1
   deploy_certified_production:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.release_channel == 'certified-production'
     needs: build

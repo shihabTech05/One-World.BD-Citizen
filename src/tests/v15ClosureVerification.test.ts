@@ -538,7 +538,11 @@ test('B01: successful provider and A78 reads do not certify unexecuted authentic
   assert.equal(r.report.certifiedReleasePermitted, false);
   assert.equal(r.exitCode, 1);
   const workflow = fs.readFileSync(path.join(WORKSPACE_ROOT, '.github/workflows/citizen-pages.yml'), 'utf8');
-  assert.match(workflow, /deploy_preview:\s*\n\s*if: false/);
+  assert.match(
+    workflow,
+    /deploy_preview:\s*\n\s*if: github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request' && needs\.build\.outputs\.release_channel == 'preview'/
+  );
+  assert.match(workflow, /\.releaseChannel == "preview" and \.certifiedRelease == false/);
 });
 
 test('B01 A77: scoped grant revocation precedes logout and a failed grant check never suppresses provider logout', async () => {
