@@ -292,21 +292,21 @@ export function PublicLayout() {
         <Outlet />
       </Box>
 
-      {/* Compact Balanced Institutional Footer */}
+      {/* Balanced Institutional Footer */}
       <Box
         component="footer"
         sx={{
           mt: 'auto',
           borderTop: '1px solid #DCE5EA',
-          backgroundColor: '#FFFFFF',
-          py: { xs: 3, md: 3.5 },
+          backgroundColor: '#F3F6F8',
+          py: { xs: 3.5, md: 4 },
         }}
       >
         <Container maxWidth="lg">
           <Stack
-            direction={{ xs: 'column', md: 'row' }}
+            direction={{ xs: 'column', sm: 'row' }}
             spacing={2}
-            sx={{ alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between' }}
+            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
           >
             <BrandIdentity variant="header" to="/" />
 
@@ -372,17 +372,24 @@ export function PublicLayout() {
             </Stack>
           </Stack>
 
-          <Divider sx={{ my: 2.25, borderColor: '#EEF2F5' }} />
+          <Typography
+            variant="body2"
+            sx={{ mt: 2, fontSize: '0.875rem', color: '#526470', lineHeight: 1.55, maxWidth: 820 }}
+          >
+            {dict.brand.disclaimer}
+          </Typography>
+
+          <Divider sx={{ my: 2.25, borderColor: '#DCE5EA' }} />
 
           <Stack
-            direction={{ xs: 'column', md: 'row' }}
-            spacing={1.25}
-            sx={{ alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between' }}
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
           >
-            <Typography variant="caption" sx={{ fontSize: '0.8rem', color: '#526470', lineHeight: 1.5, maxWidth: 680 }}>
-              © 2026 {dict.brand.copyright} · {dict.brand.disclaimer}
+            <Typography variant="body2" sx={{ fontSize: '0.875rem', color: '#526470' }}>
+              © 2026 {dict.brand.copyright}
             </Typography>
-            <Typography variant="caption" sx={{ fontSize: '0.8rem', fontWeight: 500, color: '#526470', whiteSpace: 'nowrap' }}>
+            <Typography variant="body2" sx={{ fontSize: '0.875rem', fontWeight: 500, color: '#526470', whiteSpace: 'nowrap' }}>
               {dict.publicHome.trustPoint4Value}
             </Typography>
           </Stack>

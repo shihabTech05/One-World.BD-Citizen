@@ -365,19 +365,21 @@ export function ApplicationDetailPage() {
 
   return (
     <Box>
-      <Box sx={{ mb: 1.5 }}>
+      <Box sx={{ mb: 1.75 }}>
         <Button
           size="small"
-          variant="text"
-          startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 18 }} />}
+          variant="outlined"
+          startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 17 }} />}
           onClick={handleBack}
           sx={{
-            px: 1,
-            minHeight: 34,
-            borderRadius: '9px',
-            color: '#526470',
+            px: 1.5,
+            minHeight: 36,
+            borderRadius: '10px',
+            backgroundColor: '#FFFFFF',
+            borderColor: '#D6E0E2',
+            color: '#14222B',
             fontWeight: 600,
-            '&:hover': { backgroundColor: 'rgba(15, 35, 42, 0.05)', color: '#14222B' },
+            '&:hover': { backgroundColor: '#F4F8FA', borderColor: '#B5C8CF' },
           }}
         >
           {dict.common.back}

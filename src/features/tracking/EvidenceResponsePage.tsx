@@ -8,7 +8,10 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { SendOutlined as SendOutlinedIcon } from '@mui/icons-material';
+import {
+  ArrowBackOutlined as ArrowBackOutlinedIcon,
+  SendOutlined as SendOutlinedIcon,
+} from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiClientError } from '../../api/client/httpClient';
@@ -439,14 +442,30 @@ export function EvidenceResponsePage() {
 
   return (
     <Box>
+      <Box sx={{ mb: 1.75 }}>
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 17 }} />}
+          onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+          sx={{
+            px: 1.5,
+            minHeight: 36,
+            borderRadius: '10px',
+            backgroundColor: '#FFFFFF',
+            borderColor: '#D6E0E2',
+            color: '#14222B',
+            fontWeight: 600,
+            '&:hover': { backgroundColor: '#F4F8FA', borderColor: '#B5C8CF' },
+          }}
+        >
+          {dict.common.back}
+        </Button>
+      </Box>
       <PageHeader
+        compact
         title={dict.evidence.title}
-        subtitle={dict.evidence.subtitle}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: '/portal/individual' },
-          { label: app.applicationCode, to: `/portal/applications/${app.applicationId}` },
-          { label: dict.tracking.respondEvidence },
-        ]}
+        subtitle={app.applicationCode}
         actions={<StatusChip status={openRequest.status} />}
       />
 

@@ -113,7 +113,7 @@ function isReportReady(app: CitizenApplication): boolean {
 }
 
 export function ProfilePage() {
-  const { user, session, accessToken, updateSessionUser, sessionGeneration } = useAuth();
+  const { user, accessToken, updateSessionUser, sessionGeneration } = useAuth();
   const navigate = useNavigate();
   const connected = !appConfig.useDevSandbox;
   const queryClient = useQueryClient();
@@ -290,7 +290,7 @@ export function ProfilePage() {
       activeBorder: '#B97A22',
       iconBg: '#F6E5C6',
       iconColor: '#9A5B13',
-      valueColor: '#9A5B13',
+      valueColor: INK_PRIMARY,
     },
     {
       key: 'ACTIVE',
@@ -302,7 +302,7 @@ export function ProfilePage() {
       activeBorder: '#1E5B75',
       iconBg: '#DCEBF3',
       iconColor: '#1E5B75',
-      valueColor: '#184A5E',
+      valueColor: INK_PRIMARY,
     },
     {
       key: 'READY',
@@ -314,7 +314,7 @@ export function ProfilePage() {
       activeBorder: '#1A6B4A',
       iconBg: '#D4EDE0',
       iconColor: '#1A6B4A',
-      valueColor: '#1A6B4A',
+      valueColor: INK_PRIMARY,
     },
   ];
 
@@ -366,19 +366,20 @@ export function ProfilePage() {
                   {user.companyRegNumber && <Box component="span"> ({user.companyRegNumber})</Box>}
                 </>
               )}
-              {session?.authMode === 'SIMULATION_CODE' && (
-                <>
-                  {' · '}
-                  <Box component="span">{dict.profile.simulationModeBadge}</Box>
-                </>
-              )}
             </Typography>
           </Box>
 
           <Stack
             direction="row"
             spacing={0.4}
-            sx={{ p: 0.35, borderRadius: '10px', backgroundColor: '#FFFFFF', border: '1px solid #DCE5E6', flexShrink: 0 }}
+            sx={{
+              display: { xs: 'none', md: 'inline-flex' },
+              p: 0.35,
+              borderRadius: '10px',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #DCE5E6',
+              flexShrink: 0,
+            }}
           >
             {([
               { code: 'en', label: 'EN' },
@@ -569,34 +570,34 @@ export function ProfilePage() {
             )}
           </Stack>
 
-          {/* Desktop Column Headers — balanced, spacious 5-column layout */}
+          {/* Desktop Column Headers — spacious 5-column layout utilizing full desktop width */}
           {filteredApplications.length > 0 && (
             <Box
               sx={{
                 display: { xs: 'none', md: 'grid' },
-                gridTemplateColumns: '205px minmax(180px, 1fr) 96px 150px 230px',
+                gridTemplateColumns: '205px minmax(200px, 1.5fr) 150px 150px 185px',
                 gap: 2,
                 px: 2.5,
-                py: 1.2,
+                py: 1.25,
                 backgroundColor: '#F8FAFA',
                 borderBottom: '1px solid #ECF1F2',
               }}
             >
-              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.75rem' }}>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
                 {dict.common.applicationId}
               </Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.75rem' }}>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
                 {dict.common.service}
               </Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.75rem' }}>
-                {dict.common.payment}
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
+                {dict.common.updated}
               </Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.75rem' }}>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
                 {dict.common.status}
               </Typography>
               <Typography
                 variant="caption"
-                sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.75rem', textAlign: 'right' }}
+                sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem', textAlign: 'right' }}
               >
                 {dict.common.actions}
               </Typography>
@@ -642,6 +643,7 @@ export function ProfilePage() {
                   (app.status === 'REPORT_RELEASED' ||
                     app.allowedActions.includes('VIEW_REPORT'));
                 const employerName = app.formData.fm05.fm05_serbia_employer_name?.trim();
+                const updatedTs = app.updatedAt || app.submittedAt || app.createdAt;
 
                 return (
                   <Box
@@ -650,7 +652,7 @@ export function ProfilePage() {
                     onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
                     sx={{
                       px: { xs: 2, sm: 2.5 },
-                      py: { xs: 2, md: 1.65 },
+                      py: { xs: 1.85, md: 1.65 },
                       cursor: 'pointer',
                       transition: 'background-color 140ms ease',
                       '&:hover': { backgroundColor: '#F8FBFC' },
@@ -660,8 +662,8 @@ export function ProfilePage() {
                       sx={{
                         display: { xs: 'flex', md: 'grid' },
                         flexDirection: 'column',
-                        gridTemplateColumns: '205px minmax(180px, 1fr) 96px 150px 230px',
-                        gap: { xs: 1.25, md: 2 },
+                        gridTemplateColumns: '205px minmax(200px, 1.5fr) 150px 150px 185px',
+                        gap: { xs: 1.15, md: 2 },
                         alignItems: { xs: 'stretch', md: 'center' },
                       }}
                     >
@@ -682,7 +684,7 @@ export function ProfilePage() {
                         >
                           {visual.icon}
                         </Box>
-                        <Box sx={{ minWidth: 0 }}>
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography
                             variant="subtitle2"
                             noWrap
@@ -703,6 +705,7 @@ export function ProfilePage() {
                             {employerName || dict.common.serbiaRs}
                           </Typography>
                         </Box>
+                        <ChevronRightIcon sx={{ display: { xs: 'block', md: 'none' }, color: '#94A3AD', flexShrink: 0 }} />
                       </Stack>
 
                       {/* Col 2: Employer (Desktop) */}
@@ -710,58 +713,57 @@ export function ProfilePage() {
                         <Typography variant="body2" noWrap sx={{ fontWeight: 600, fontSize: '0.875rem', color: INK_PRIMARY }}>
                           {employerName || dict.common.serbiaRs}
                         </Typography>
-                        <Typography variant="caption" sx={{ fontSize: '0.78rem', color: INK_SECONDARY }}>
+                        <Typography variant="caption" sx={{ fontSize: '0.8rem', color: INK_SECONDARY }}>
                           {dict.common.serbiaRs}
                         </Typography>
                       </Box>
 
-                      {/* Col 3: Payment status */}
-                      <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center' }}>
-                        <Box
-                          component="span"
-                          sx={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 0.6,
-                            px: 1.1,
-                            py: 0.35,
-                            borderRadius: '999px',
-                            backgroundColor: app.paymentStatus === 'PAID' ? '#E9F6EF' : '#F3F6F8',
-                            color: app.paymentStatus === 'PAID' ? '#1A6B4A' : INK_SECONDARY,
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                          }}
+                      {/* Col 3: Last Updated (Desktop) */}
+                      <Box sx={{ display: { xs: 'none', md: 'block' } }}>
+                        <Typography
+                          variant="body2"
+                          className="tabular-nums"
+                          noWrap
+                          sx={{ fontSize: '0.875rem', color: INK_SECONDARY }}
                         >
-                          <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: 'currentColor' }} />
-                          {app.paymentStatus ? (dict.status[app.paymentStatus] ?? app.paymentStatus) : '—'}
-                        </Box>
+                          {updatedTs ? formatDateTime(updatedTs, language) : '—'}
+                        </Typography>
                       </Box>
 
                       {/* Col 4: Status Chip */}
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                         <StatusChip status={app.status} />
-                        {app.paymentStatus && (
-                          <Typography
-                            variant="caption"
+                        {canRespondEvidence && (
+                          <Button
+                            variant="contained"
+                            color="error"
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/portal/applications/${app.applicationId}/evidence`);
+                            }}
                             sx={{
                               display: { xs: 'inline-flex', md: 'none' },
-                              color: '#1A6B4A',
-                              fontWeight: 600,
-                              fontSize: '0.78rem',
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1.5,
+                              fontSize: '0.8rem',
+                              whiteSpace: 'nowrap',
                             }}
                           >
-                            · {dict.status[app.paymentStatus] ?? app.paymentStatus}
-                          </Typography>
+                            {dict.profile.respondEvidenceAction}
+                          </Button>
                         )}
                       </Stack>
 
-                      {/* Col 5: Single Primary Action + Compact Receipt Icon (zero button clutter!) */}
+                      {/* Col 5: Single Clean Action + Subtle Borderless Receipt Icon (Desktop) */}
                       <Stack
                         direction="row"
-                        spacing={0.85}
+                        spacing={0.5}
                         onClick={(e) => e.stopPropagation()}
                         sx={{
-                          justifyContent: { xs: 'flex-start', md: 'flex-end' },
+                          display: { xs: 'none', md: 'flex' },
+                          justifyContent: 'flex-end',
                           alignItems: 'center',
                         }}
                       >
@@ -775,12 +777,11 @@ export function ProfilePage() {
                                 setSelectedReceiptApp(app);
                               }}
                               sx={{
-                                width: 38,
-                                height: 38,
-                                borderRadius: '10px',
-                                border: '1px solid #D6E0E2',
-                                color: INK_PRIMARY,
-                                '&:hover': { backgroundColor: '#F3F7F8' },
+                                width: 34,
+                                height: 34,
+                                borderRadius: '9px',
+                                color: INK_SECONDARY,
+                                '&:hover': { backgroundColor: '#EDF3F6', color: INK_PRIMARY },
                               }}
                             >
                               <ReceiptLongOutlinedIcon sx={{ fontSize: 18 }} />
@@ -793,53 +794,55 @@ export function ProfilePage() {
                             variant="contained"
                             color="error"
                             size="small"
-                            startIcon={<UploadFileOutlinedIcon sx={{ fontSize: 16 }} />}
                             onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
                             sx={{
-                              borderRadius: '10px',
-                              minHeight: 38,
-                              px: 1.75,
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1.5,
+                              fontSize: '0.8125rem',
                               whiteSpace: 'nowrap',
-                              flex: { xs: 1, md: '0 0 auto' },
                             }}
                           >
                             {dict.profile.respondEvidenceAction}
                           </Button>
                         ) : hasReleasedReport ? (
                           <Button
-                            variant="contained"
+                            variant="outlined"
                             size="small"
-                            startIcon={<VerifiedUserOutlinedIcon sx={{ fontSize: 16 }} />}
+                            startIcon={<VerifiedUserOutlinedIcon sx={{ fontSize: 15 }} />}
                             onClick={() => navigate('/portal/reports')}
                             sx={{
-                              borderRadius: '10px',
-                              minHeight: 38,
-                              px: 1.75,
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1.4,
+                              fontSize: '0.8125rem',
                               whiteSpace: 'nowrap',
-                              backgroundColor: '#1E5B75',
-                              '&:hover': { backgroundColor: '#16465B' },
-                              flex: { xs: 1, md: '0 0 auto' },
+                              borderColor: '#C5DAE4',
+                              color: '#1E5B75',
+                              backgroundColor: '#F4F9FC',
+                              '&:hover': { backgroundColor: '#E7F2F8', borderColor: '#1E5B75' },
                             }}
                           >
-                            {dict.profile.viewReportAction}
+                            {dict.nav.reports}
                           </Button>
                         ) : (
                           <Button
-                            variant="outlined"
+                            variant="text"
                             size="small"
                             endIcon={<ChevronRightIcon sx={{ fontSize: 17 }} />}
                             onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
                             sx={{
-                              borderRadius: '10px',
-                              minHeight: 38,
-                              px: 1.75,
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1,
+                              fontSize: '0.8125rem',
+                              fontWeight: 600,
                               whiteSpace: 'nowrap',
-                              borderColor: '#D6E0E2',
-                              color: INK_PRIMARY,
-                              flex: { xs: 1, md: '0 0 auto' },
+                              color: INK_SECONDARY,
+                              '&:hover': { color: INK_PRIMARY, backgroundColor: '#EDF3F6' },
                             }}
                           >
-                            {dict.profile.trackApplicationAction}
+                            {dict.common.open}
                           </Button>
                         )}
                       </Stack>

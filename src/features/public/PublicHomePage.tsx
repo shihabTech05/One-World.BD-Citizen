@@ -224,7 +224,7 @@ function WellbeingGuidesSection() {
                         lineHeight: 1.5,
                         color: INK_SECONDARY,
                         display: '-webkit-box',
-                        WebkitLineClamp: 2,
+                        WebkitLineClamp: 1,
                         WebkitBoxOrient: 'vertical',
                         overflow: 'hidden',
                       }}
@@ -526,60 +526,6 @@ export function PublicHomePage() {
                   referrerPolicy="no-referrer"
                   sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                 />
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    left: 14,
-                    right: 14,
-                    bottom: 14,
-                    px: 1.75,
-                    py: 1.1,
-                    borderRadius: '13px',
-                    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-                    backdropFilter: 'blur(12px)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 1.5,
-                  }}
-                >
-                  <Stack direction="row" spacing={1.1} sx={{ alignItems: 'center', minWidth: 0 }}>
-                    <Box
-                      sx={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: '8px',
-                        backgroundColor: '#E2F3EB',
-                        color: '#1A6B4A',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <TaskAltOutlinedIcon sx={{ fontSize: 16 }} aria-hidden="true" />
-                    </Box>
-                    <Typography variant="body2" noWrap sx={{ fontWeight: 600, fontSize: '0.85rem', color: INK_PRIMARY }}>
-                      {dict.publicHome.trustPoint2Value}
-                    </Typography>
-                  </Stack>
-                  <Typography
-                    variant="caption"
-                    noWrap
-                    sx={{
-                      fontWeight: 700,
-                      fontSize: '0.75rem',
-                      color: DESIGN_TOKENS.colors.brandPrimaryDark,
-                      px: 1.1,
-                      py: 0.35,
-                      borderRadius: '8px',
-                      backgroundColor: '#E8F2F8',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {dict.common.serbiaRs}
-                  </Typography>
-                </Box>
               </Box>
             </Grid>
           </Grid>
@@ -772,80 +718,86 @@ export function PublicHomePage() {
         </Container>
       </Box>
 
-      {/* Guidance & Clean Centered Editorial FAQ */}
+      {/* Applicant Guidance */}
       <Box
         id="wellbeing"
         sx={{
           backgroundColor: '#F3F6F8',
+          borderBottom: '1px solid #E5ECEF',
           py: { xs: 4.5, md: 6 },
         }}
       >
         <Container maxWidth="lg">
           <WellbeingGuidesSection />
+        </Container>
+      </Box>
 
-          <Box
-            id="faq"
-            sx={{
-              mt: { xs: 5, md: 6 },
-              pt: { xs: 4.5, md: 5.5 },
-              borderTop: '1px solid #DFE7EB',
-              maxWidth: 780,
-              mx: 'auto',
-            }}
-          >
-            <Box sx={{ textAlign: 'center', mb: 3 }}>
+      {/* Common Questions — Full-Width 2-Column Editorial Section */}
+      <Box
+        id="faq"
+        sx={{
+          backgroundColor: '#FFFFFF',
+          py: { xs: 5, md: 6.5 },
+        }}
+      >
+        <Container maxWidth="lg">
+          <Grid container spacing={{ xs: 3, md: 6 }} sx={{ alignItems: 'flex-start' }}>
+            <Grid size={{ xs: 12, md: 4 }}>
               <Typography
                 variant="h2"
-                sx={{ fontSize: { xs: '1.35rem', md: '1.5rem' }, fontWeight: 700, letterSpacing: '-0.02em', color: INK_PRIMARY }}
+                sx={{
+                  fontSize: { xs: '1.35rem', md: '1.5rem' },
+                  fontWeight: 700,
+                  letterSpacing: '-0.02em',
+                  color: INK_PRIMARY,
+                }}
               >
                 {dict.publicHome.faqTitle}
               </Typography>
-              <Typography variant="body2" sx={{ mt: 0.5, fontSize: '0.875rem', color: INK_SECONDARY }}>
+              <Typography
+                variant="body2"
+                sx={{ mt: 0.75, fontSize: '0.875rem', lineHeight: 1.55, color: INK_SECONDARY }}
+              >
                 {dict.publicHome.faqSubtitle}
               </Typography>
-            </Box>
+            </Grid>
 
-            <Box
-              sx={{
-                backgroundColor: '#FFFFFF',
-                borderRadius: '18px',
-                border: '1px solid #DFE7EC',
-                overflow: 'hidden',
-              }}
-            >
-              {faqs.map((faq, idx) => (
-                <Accordion
-                  key={faq.q}
-                  defaultExpanded={idx === 0}
-                  elevation={0}
-                  disableGutters
-                  sx={{
-                    backgroundColor: 'transparent',
-                    borderBottom: idx < faqs.length - 1 ? '1px solid #EEF2F5' : 'none',
-                    '&:before': { display: 'none' },
-                  }}
-                >
-                  <AccordionSummary
-                    expandIcon={<ExpandMoreIcon sx={{ color: INK_SECONDARY, fontSize: 20 }} />}
+            <Grid size={{ xs: 12, md: 8 }}>
+              <Box sx={{ borderTop: '1px solid #E5ECEF' }}>
+                {faqs.map((faq, idx) => (
+                  <Accordion
+                    key={faq.q}
+                    defaultExpanded={idx === 0}
+                    elevation={0}
+                    disableGutters
                     sx={{
-                      minHeight: 56,
-                      px: { xs: 2.25, sm: 3 },
-                      '& .MuiAccordionSummary-content': { my: 1.5 },
+                      backgroundColor: 'transparent',
+                      borderBottom: '1px solid #E5ECEF',
+                      '&:before': { display: 'none' },
                     }}
                   >
-                    <Typography variant="subtitle1" sx={{ fontSize: '0.95rem', fontWeight: 600, color: INK_PRIMARY }}>
-                      {faq.q}
-                    </Typography>
-                  </AccordionSummary>
-                  <AccordionDetails sx={{ px: { xs: 2.25, sm: 3 }, pb: 2.25, pt: 0 }}>
-                    <Typography variant="body2" sx={{ fontSize: '0.875rem', lineHeight: 1.6, color: INK_SECONDARY }}>
-                      {faq.a}
-                    </Typography>
-                  </AccordionDetails>
-                </Accordion>
-              ))}
-            </Box>
-          </Box>
+                    <AccordionSummary
+                      expandIcon={<ExpandMoreIcon sx={{ color: INK_SECONDARY, fontSize: 20 }} />}
+                      sx={{
+                        minHeight: 58,
+                        px: 0,
+                        '& .MuiAccordionSummary-content': { my: 1.5, pr: 2 },
+                      }}
+                    >
+                      <Typography variant="subtitle1" sx={{ fontSize: '0.95rem', fontWeight: 600, color: INK_PRIMARY }}>
+                        {faq.q}
+                      </Typography>
+                    </AccordionSummary>
+                    <AccordionDetails sx={{ px: 0, pb: 2.25, pt: 0 }}>
+                      <Typography variant="body2" sx={{ fontSize: '0.875rem', lineHeight: 1.6, color: INK_SECONDARY }}>
+                        {faq.a}
+                      </Typography>
+                    </AccordionDetails>
+                  </Accordion>
+                ))}
+              </Box>
+            </Grid>
+          </Grid>
         </Container>
       </Box>
     </Box>

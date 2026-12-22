@@ -150,6 +150,7 @@ export function PortalLayout() {
 
   const isPathActive = (to: string) =>
     location.pathname === to ||
+    (to === '/portal/individual' && location.pathname === '/portal/profile') ||
     (to === '/portal/applications' && location.pathname.startsWith('/portal/applications/'));
 
   const handleSignOut = async () => {

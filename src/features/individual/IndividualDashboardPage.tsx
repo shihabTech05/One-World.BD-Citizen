@@ -13,14 +13,10 @@ import {
   Block as BlockIcon,
   CheckCircleOutlined as CheckCircleOutlineIcon,
   ChevronRight as ChevronRightIcon,
-  DescriptionOutlined as DescriptionOutlinedIcon,
   ErrorOutlined as ErrorOutlineIcon,
-  NotificationsNoneOutlined as NotificationsNoneOutlinedIcon,
   Schedule as ScheduleIcon,
   TaskAltOutlined as TaskAltOutlinedIcon,
   UploadFileOutlined as UploadFileOutlinedIcon,
-  VerifiedUserOutlined as VerifiedUserOutlinedIcon,
-  VolunteerActivismOutlined as VolunteerActivismOutlinedIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -146,7 +142,7 @@ export function IndividualDashboardPage() {
       activeBorder: '#B97A22',
       iconBg: '#F6E5C6',
       iconColor: '#9A5B13',
-      valueColor: '#9A5B13',
+      valueColor: DESIGN_TOKENS.colors.inkPrimary,
     },
     {
       key: 'ACTIVE',
@@ -158,7 +154,7 @@ export function IndividualDashboardPage() {
       activeBorder: '#1E5B75',
       iconBg: '#DCEBF3',
       iconColor: '#1E5B75',
-      valueColor: '#184A5E',
+      valueColor: DESIGN_TOKENS.colors.inkPrimary,
     },
     {
       key: 'READY',
@@ -170,46 +166,7 @@ export function IndividualDashboardPage() {
       activeBorder: '#1A6B4A',
       iconBg: '#D4EDE0',
       iconColor: '#1A6B4A',
-      valueColor: '#1A6B4A',
-    },
-  ];
-
-  const quickActions = [
-    {
-      label: dict.nav.applications,
-      to: '/portal/applications',
-      icon: <DescriptionOutlinedIcon sx={{ fontSize: 19 }} />,
-      color: '#1E5B75',
-      bg: '#E3F0F8',
-      surface: '#F7FBFD',
-      border: '#DCE9F2',
-    },
-    {
-      label: dict.nav.reports,
-      to: '/portal/reports',
-      icon: <VerifiedUserOutlinedIcon sx={{ fontSize: 19 }} />,
-      color: '#1A6B4A',
-      bg: '#E2F3EB',
-      surface: '#F6FBF8',
-      border: '#D8EBE0',
-    },
-    {
-      label: dict.nav.notifications,
-      to: '/portal/notifications',
-      icon: <NotificationsNoneOutlinedIcon sx={{ fontSize: 19 }} />,
-      color: '#9A5B13',
-      bg: '#FAECD8',
-      surface: '#FDFBF6',
-      border: '#EFE3CE',
-    },
-    {
-      label: dict.nav.wellbeing,
-      to: '/wellbeing',
-      icon: <VolunteerActivismOutlinedIcon sx={{ fontSize: 19 }} />,
-      color: '#2A6F68',
-      bg: '#E2F2F0',
-      surface: '#F6FBFA',
-      border: '#D6EAE8',
+      valueColor: DESIGN_TOKENS.colors.inkPrimary,
     },
   ];
 
@@ -228,51 +185,20 @@ export function IndividualDashboardPage() {
       ) : (
         <Stack spacing={2.5}>
           {/* Clean Open Workspace Header */}
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
-            sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, justifyContent: 'space-between' }}
-          >
-            <Box>
-              <Typography
-                variant="caption"
-                sx={{ display: 'block', color: '#5B707C', fontWeight: 600, fontSize: '0.78rem', mb: 0.4 }}
-              >
-                {dict.nav.portal} &nbsp;›&nbsp; {dict.nav.dashboard}
-              </Typography>
-              <Typography
-                variant="h1"
-                sx={{
-                  fontSize: { xs: '1.5rem', sm: '1.8rem' },
-                  fontWeight: 700,
-                  letterSpacing: '-0.025em',
-                  color: DESIGN_TOKENS.colors.inkPrimary,
-                  lineHeight: 1.18,
-                }}
-              >
-                {firstName || dict.dashboard.individualTitle}
-              </Typography>
-            </Box>
-            <Button
-              component={RouterLink}
-              to="/portal/applications"
-              variant="outlined"
-              size="small"
-              endIcon={<ArrowForwardIcon sx={{ fontSize: 16 }} />}
+          <Box>
+            <Typography
+              variant="h1"
               sx={{
-                borderRadius: '11px',
-                backgroundColor: '#FFFFFF',
-                borderColor: '#D6E0E2',
+                fontSize: { xs: '1.5rem', sm: '1.7rem' },
+                fontWeight: 700,
+                letterSpacing: '-0.025em',
                 color: DESIGN_TOKENS.colors.inkPrimary,
-                fontWeight: 600,
-                minHeight: 40,
-                px: 1.75,
-                '&:hover': { backgroundColor: '#F6FAFA', borderColor: '#B8C9CE' },
+                lineHeight: 1.2,
               }}
             >
-              {dict.nav.applications}
-            </Button>
-          </Stack>
+              {firstName || dict.dashboard.individualTitle}
+            </Typography>
+          </Box>
 
           {/* Interactive Color-Tinted KPI Bento Cards */}
           {summary && (
@@ -413,18 +339,16 @@ export function IndividualDashboardPage() {
             </Box>
           )}
 
-          {/* Main Cases Card + Color-Coded Quick Shortcuts */}
-          <Grid container spacing={2.25} sx={{ alignItems: 'flex-start' }}>
-            <Grid size={{ xs: 12, lg: 8 }}>
-              <Box
-                sx={{
-                  backgroundColor: '#FFFFFF',
-                  borderRadius: '18px',
-                  border: '1px solid #DCE5E6',
-                  boxShadow: '0 4px 16px -14px rgba(15, 35, 42, 0.08)',
-                  overflow: 'hidden',
-                }}
-              >
+          {/* Full-Width Cases Card — clean space usage without redundant sidebar clone */}
+          <Box
+            sx={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '18px',
+              border: '1px solid #DCE5E6',
+              boxShadow: '0 4px 16px -14px rgba(15, 35, 42, 0.08)',
+              overflow: 'hidden',
+            }}
+          >
                 <Stack
                   direction="row"
                   sx={{
@@ -573,78 +497,7 @@ export function IndividualDashboardPage() {
                     })}
                   </Stack>
                 )}
-              </Box>
-            </Grid>
-
-            {/* Color-Coded Bento Quick Actions */}
-            <Grid size={{ xs: 12, lg: 4 }}>
-              <Box
-                sx={{
-                  p: 2,
-                  borderRadius: '18px',
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #DCE5E6',
-                  boxShadow: '0 4px 16px -14px rgba(15, 35, 42, 0.08)',
-                }}
-              >
-                <Typography
-                  variant="subtitle2"
-                  sx={{ fontWeight: 700, color: '#465A66', mb: 1.5, px: 0.5 }}
-                >
-                  {dict.common.actions}
-                </Typography>
-                <Grid container spacing={1.25}>
-                  {quickActions.map((item) => (
-                    <Grid key={item.to} size={{ xs: 6 }}>
-                      <ButtonBase
-                        component={RouterLink}
-                        to={item.to}
-                        sx={{
-                          width: '100%',
-                          p: 1.65,
-                          borderRadius: '14px',
-                          backgroundColor: item.surface,
-                          border: `1px solid ${item.border}`,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 1.15,
-                          minHeight: 84,
-                          transition: 'transform 150ms ease, box-shadow 150ms ease',
-                          '&:hover': {
-                            transform: 'translateY(-1px)',
-                            boxShadow: '0 8px 18px -14px rgba(15, 35, 42, 0.2)',
-                          },
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: '10px',
-                            backgroundColor: item.bg,
-                            color: item.color,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {item.icon}
-                        </Box>
-                        <Typography
-                          variant="body2"
-                          noWrap
-                          sx={{ fontWeight: 600, fontSize: '0.825rem', color: DESIGN_TOKENS.colors.inkPrimary }}
-                        >
-                          {item.label}
-                        </Typography>
-                      </ButtonBase>
-                    </Grid>
-                  ))}
-                </Grid>
-              </Box>
-            </Grid>
-          </Grid>
+          </Box>
         </Stack>
       )}
     </Box>
