@@ -293,40 +293,39 @@ export function PublicLayout() {
         <Outlet />
       </Box>
 
-      {/* Unified Institutional Footer */}
+      {/* Compact Institutional Footer */}
       <Box
         component="footer"
         sx={{
           mt: 'auto',
-          borderTop: '1px solid',
-          borderColor: 'divider',
-          backgroundColor: 'background.paper',
-          py: { xs: 5, md: 7 },
+          borderTop: '1px solid #EAEEF2',
+          backgroundColor: '#FFFFFF',
+          py: { xs: 3.5, md: 4.5 },
         }}
       >
         <Container maxWidth="lg">
-          <Grid container spacing={{ xs: 4, md: 5 }}>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <BrandIdentity variant="document" to="/" />
-              <Typography
-                variant="subtitle1"
-                sx={{ mt: 2, fontWeight: 600, color: DESIGN_TOKENS.colors.inkPrimary }}
-              >
-                {dict.brand.tagline}
-              </Typography>
+          <Grid container spacing={{ xs: 3, md: 4 }} sx={{ alignItems: 'flex-start' }}>
+            <Grid size={{ xs: 12, md: 7 }}>
+              <BrandIdentity variant="header" to="/" />
               <Typography
                 variant="body2"
                 color="text.secondary"
-                sx={{ mt: 1.25, maxWidth: 500, lineHeight: 1.7 }}
+                sx={{ mt: 1.25, maxWidth: 520, fontSize: '0.825rem', lineHeight: 1.6 }}
               >
                 {dict.brand.disclaimer}
               </Typography>
             </Grid>
 
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 2.5 }}>
               <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, mb: 1.5, color: DESIGN_TOKENS.colors.inkPrimary }}
+                variant="caption"
+                sx={{
+                  display: 'block',
+                  fontWeight: 700,
+                  mb: 1,
+                  color: DESIGN_TOKENS.colors.inkPrimary,
+                  fontSize: '0.8125rem',
+                }}
               >
                 {dict.publicHome.footerPortalGroup}
               </Typography>
@@ -337,12 +336,11 @@ export function PublicLayout() {
                   underline="hover"
                   color="text.secondary"
                   sx={{
-                    py: 0.75,
+                    py: 0.5,
                     display: 'inline-flex',
                     alignItems: 'center',
-                    minHeight: 44,
-                    fontSize: '0.9375rem',
-                    transition: 'color 150ms ease',
+                    minHeight: 36,
+                    fontSize: '0.875rem',
                     '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
                   }}
                 >
@@ -354,12 +352,11 @@ export function PublicLayout() {
                   underline="hover"
                   color="text.secondary"
                   sx={{
-                    py: 0.75,
+                    py: 0.5,
                     display: 'inline-flex',
                     alignItems: 'center',
-                    minHeight: 44,
-                    fontSize: '0.9375rem',
-                    transition: 'color 150ms ease',
+                    minHeight: 36,
+                    fontSize: '0.875rem',
                     '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
                   }}
                 >
@@ -368,10 +365,16 @@ export function PublicLayout() {
               </Stack>
             </Grid>
 
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <Grid size={{ xs: 6, md: 2.5 }}>
               <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, mb: 1.5, color: DESIGN_TOKENS.colors.inkPrimary }}
+                variant="caption"
+                sx={{
+                  display: 'block',
+                  fontWeight: 700,
+                  mb: 1,
+                  color: DESIGN_TOKENS.colors.inkPrimary,
+                  fontSize: '0.8125rem',
+                }}
               >
                 {dict.publicHome.footerAccessGroup}
               </Typography>
@@ -383,12 +386,11 @@ export function PublicLayout() {
                     underline="hover"
                     color="text.secondary"
                     sx={{
-                      py: 0.75,
+                      py: 0.5,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      minHeight: 44,
-                      fontSize: '0.9375rem',
-                      transition: 'color 150ms ease',
+                      minHeight: 36,
+                      fontSize: '0.875rem',
                       '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
                     }}
                   >
@@ -406,12 +408,11 @@ export function PublicLayout() {
                       underline="hover"
                       color="text.secondary"
                       sx={{
-                        py: 0.75,
+                        py: 0.5,
                         display: 'inline-flex',
                         alignItems: 'center',
-                        minHeight: 44,
-                        fontSize: '0.9375rem',
-                        transition: 'color 150ms ease',
+                        minHeight: 36,
+                        fontSize: '0.875rem',
                         '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
                       }}
                     >
@@ -427,12 +428,11 @@ export function PublicLayout() {
                       underline="hover"
                       color="text.secondary"
                       sx={{
-                        py: 0.75,
+                        py: 0.5,
                         display: 'inline-flex',
                         alignItems: 'center',
-                        minHeight: 44,
-                        fontSize: '0.9375rem',
-                        transition: 'color 150ms ease',
+                        minHeight: 36,
+                        fontSize: '0.875rem',
                         '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
                       }}
                     >
@@ -444,17 +444,17 @@ export function PublicLayout() {
             </Grid>
           </Grid>
 
-          <Divider sx={{ my: 4 }} />
+          <Divider sx={{ my: 2.75, borderColor: '#EEF2F5' }} />
 
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
+            spacing={1}
             sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
           >
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
               © 2026 {dict.brand.copyright}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
               {dict.publicHome.trustPoint4Value}
             </Typography>
           </Stack>
