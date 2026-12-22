@@ -298,7 +298,7 @@ export function PublicLayout() {
         sx={{
           mt: 'auto',
           borderTop: '1px solid #DCE5EA',
-          backgroundColor: '#F3F6F8',
+          backgroundColor: '#FFFFFF',
           py: { xs: 3.5, md: 4 },
         }}
       >

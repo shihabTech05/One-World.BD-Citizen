@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Box,
   Button,
   Container,
@@ -20,7 +17,6 @@ import {
   AssignmentTurnedInOutlined as AssignmentTurnedInOutlinedIcon,
   BadgeOutlined as BadgeOutlinedIcon,
   DescriptionOutlined as DescriptionOutlinedIcon,
-  ExpandMore as ExpandMoreIcon,
   HealthAndSafetyOutlined as HealthAndSafetyOutlinedIcon,
   MenuBookOutlined as MenuBookOutlinedIcon,
   PublicOutlined as PublicOutlinedIcon,
@@ -354,13 +350,6 @@ export function PublicHomePage() {
       surface: '#F9FAFD',
       border: '#E1E6F5',
     },
-  ];
-
-  const faqs = [
-    { q: dict.wellbeing.faq1Q, a: dict.wellbeing.faq1A },
-    { q: dict.wellbeing.faq2Q, a: dict.wellbeing.faq2A },
-    { q: dict.wellbeing.faq3Q, a: dict.wellbeing.faq3A },
-    { q: dict.wellbeing.faq4Q, a: dict.wellbeing.faq4A },
   ];
 
   return (
@@ -723,81 +712,11 @@ export function PublicHomePage() {
         id="wellbeing"
         sx={{
           backgroundColor: '#F3F6F8',
-          borderBottom: '1px solid #E5ECEF',
           py: { xs: 4.5, md: 6 },
         }}
       >
         <Container maxWidth="lg">
           <WellbeingGuidesSection />
-        </Container>
-      </Box>
-
-      {/* Common Questions — Full-Width 2-Column Editorial Section */}
-      <Box
-        id="faq"
-        sx={{
-          backgroundColor: '#FFFFFF',
-          py: { xs: 5, md: 6.5 },
-        }}
-      >
-        <Container maxWidth="lg">
-          <Grid container spacing={{ xs: 3, md: 6 }} sx={{ alignItems: 'flex-start' }}>
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Typography
-                variant="h2"
-                sx={{
-                  fontSize: { xs: '1.35rem', md: '1.5rem' },
-                  fontWeight: 700,
-                  letterSpacing: '-0.02em',
-                  color: INK_PRIMARY,
-                }}
-              >
-                {dict.publicHome.faqTitle}
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{ mt: 0.75, fontSize: '0.875rem', lineHeight: 1.55, color: INK_SECONDARY }}
-              >
-                {dict.publicHome.faqSubtitle}
-              </Typography>
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 8 }}>
-              <Box sx={{ borderTop: '1px solid #E5ECEF' }}>
-                {faqs.map((faq, idx) => (
-                  <Accordion
-                    key={faq.q}
-                    defaultExpanded={idx === 0}
-                    elevation={0}
-                    disableGutters
-                    sx={{
-                      backgroundColor: 'transparent',
-                      borderBottom: '1px solid #E5ECEF',
-                      '&:before': { display: 'none' },
-                    }}
-                  >
-                    <AccordionSummary
-                      expandIcon={<ExpandMoreIcon sx={{ color: INK_SECONDARY, fontSize: 20 }} />}
-                      sx={{
-                        minHeight: 58,
-                        px: 0,
-                        '& .MuiAccordionSummary-content': { my: 1.5, pr: 2 },
-                      }}
-                    >
-                      <Typography variant="subtitle1" sx={{ fontSize: '0.95rem', fontWeight: 600, color: INK_PRIMARY }}>
-                        {faq.q}
-                      </Typography>
-                    </AccordionSummary>
-                    <AccordionDetails sx={{ px: 0, pb: 2.25, pt: 0 }}>
-                      <Typography variant="body2" sx={{ fontSize: '0.875rem', lineHeight: 1.6, color: INK_SECONDARY }}>
-                        {faq.a}
-                      </Typography>
-                    </AccordionDetails>
-                  </Accordion>
-                ))}
-              </Box>
-            </Grid>
-          </Grid>
         </Container>
       </Box>
     </Box>
