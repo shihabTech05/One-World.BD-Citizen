@@ -16,6 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  DownloadOutlined as DownloadOutlinedIcon,
   ReceiptLongOutlined as ReceiptLongOutlinedIcon,
   UploadFileOutlined as UploadFileOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
@@ -32,6 +33,10 @@ import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/com
 import { StatusChip } from '../../design-system/components/StatusChip';
 import { LifecycleTimeline } from '../../design-system/components/LifecycleTimeline';
 import { DocumentUploader } from '../../design-system/components/DocumentUploader';
+import {
+  canDownloadSimulatedReceipt,
+  downloadAuthorizedSimulatedReceipt,
+} from '../../design-system/components/PaymentReceiptComponents';
 import { formatCurrencyEur, formatDateTime, toLocaleDigits } from '../../utilities/format';
 import type { PaymentReceipt } from '../../api/contracts/types';
 
@@ -61,6 +66,7 @@ export function ApplicationDetailPage() {
   const navigate = useNavigate();
 
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptDownloaded, setReceiptDownloaded] = useState(false);
 
   const queryScope = useMemo(
     () => buildQueryScope(user, sessionGeneration),
@@ -365,7 +371,10 @@ export function ApplicationDetailPage() {
       {/* Read-only authorized payment receipt dialog (SC14 — zero checkout/retry/payment controls) */}
       <Dialog
         open={receiptOpen}
-        onClose={() => setReceiptOpen(false)}
+        onClose={() => {
+          setReceiptOpen(false);
+          setReceiptDownloaded(false);
+        }}
         maxWidth="sm"
         fullWidth
         aria-labelledby="receipt-dialog-title"
@@ -384,7 +393,15 @@ export function ApplicationDetailPage() {
             </Alert>
           ) : receiptQuery.data ? (
             <Stack spacing={2}>
+              <Alert severity="info">{dict.receipt.simulationLabel}</Alert>
+              {receiptDownloaded && (
+                <Alert severity="success">{dict.receipt.downloadSuccess}</Alert>
+              )}
               <Grid container spacing={1.75}>
+                <DetailField
+                  label={dict.payment.receiptNumber}
+                  value={receiptQuery.data.receiptRef}
+                />
                 <DetailField
                   label={dict.receipt.transactionRef}
                   value={receiptQuery.data.transactionRef || receiptQuery.data.receiptRef}
@@ -417,7 +434,41 @@ export function ApplicationDetailPage() {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setReceiptOpen(false)} variant="outlined">
+          {receiptQuery.data && canDownloadSimulatedReceipt(receiptQuery.data, app) && (
+            <Button
+              variant="contained"
+              startIcon={<DownloadOutlinedIcon />}
+              onClick={() => {
+                const ok = downloadAuthorizedSimulatedReceipt(
+                  receiptQuery.data!,
+                  app,
+                  user?.clientReference,
+                  {
+                    heading: dict.payment.receiptHeading,
+                    simulationLabel: dict.receipt.simulationLabel,
+                    receiptNumberLabel: dict.payment.receiptNumber,
+                    transactionRefLabel: dict.receipt.transactionRef,
+                    applicationIdLabel: dict.common.applicationId,
+                    clientIdLabel: dict.receipt.clientIdLabel,
+                    paidAtLabel: dict.payment.paidAt,
+                    statusLabel: dict.receipt.receiptStatusLabel,
+                    paidStatusValue: dict.receipt.receiptPaidStatus,
+                    totalAmountLabel: dict.payment.totalAmount,
+                  }
+                );
+                if (ok) setReceiptDownloaded(true);
+              }}
+            >
+              {dict.receipt.downloadReceiptBtn}
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setReceiptOpen(false);
+              setReceiptDownloaded(false);
+            }}
+            variant="outlined"
+          >
             {dict.common.close}
           </Button>
         </DialogActions>

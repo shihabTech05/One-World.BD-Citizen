@@ -11,6 +11,8 @@ interface DevSandboxCookieSession {
   sessionId: string;
   accessToken: string;
   expiresAt: string;
+  authMode?: string;
+  authTransport?: string;
   revoked?: boolean;
   user: Record<string, unknown>;
 }
@@ -128,6 +130,8 @@ function devSandboxSessionBridgePlugin(): Plugin {
             sessionId: String(body.sessionId),
             accessToken: String(body.accessToken),
             expiresAt: String(body.expiresAt),
+            ...(typeof body.authMode === 'string' ? { authMode: body.authMode } : {}),
+            ...(typeof body.authTransport === 'string' ? { authTransport: body.authTransport } : {}),
             user: body.user as Record<string, unknown>,
           });
           res.setHeader(

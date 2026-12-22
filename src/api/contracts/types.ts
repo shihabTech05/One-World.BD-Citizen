@@ -109,6 +109,7 @@ export interface AuthSession {
   readonly expiresAt: string;
   readonly restoredFromCookie?: boolean;
   readonly authTransport?: 'MANAGED_SUPABASE' | 'REMOTE_GATEWAY' | 'DEV_SANDBOX';
+  readonly authMode?: 'MANAGED_PASSWORD' | 'SIMULATION_CODE';
   readonly accountContext?: AccountType;
   readonly user: AuthUserProfile;
 }
@@ -149,6 +150,10 @@ export interface AuthLoginPayload {
   readonly identifier: string;
   readonly email?: string;
   readonly password: string;
+}
+
+export interface AuthSimulationCodeLoginPayload {
+  readonly loginCode: string;
 }
 
 export interface AuthRecoveryRequestResponse {
@@ -485,6 +490,7 @@ export interface PaymentReceipt {
   readonly channel?: string;
   readonly method?: string;
   readonly transactionRef?: string;
+  readonly downloadAllowed?: boolean;
 }
 
 export interface PaymentOrder {

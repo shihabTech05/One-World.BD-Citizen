@@ -9,8 +9,17 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { PrintOutlined as PrintOutlinedIcon } from '@mui/icons-material';
-import { ReceiptLongOutlined as ReceiptLongOutlinedIcon } from '@mui/icons-material';
+import {
+  DownloadOutlined as DownloadOutlinedIcon,
+  PrintOutlined as PrintOutlinedIcon,
+  ReceiptLongOutlined as ReceiptLongOutlinedIcon,
+} from '@mui/icons-material';
+import {
+  type SimulatedReceiptDocumentLabels,
+  canDownloadSimulatedReceipt,
+  buildAuthorizedSimulatedReceiptText,
+  downloadAuthorizedSimulatedReceipt,
+} from '../../app/configuration/simulatedReceipt';
 import type { CitizenApplication, PaymentOrder, PaymentReceipt } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
 import { formatCurrencyBdt, formatDateTime } from '../../utilities/format';
@@ -18,6 +27,13 @@ import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { BrandIdentity } from './BrandIdentity';
 import { StatusChip } from './StatusChip';
+
+export {
+  type SimulatedReceiptDocumentLabels,
+  canDownloadSimulatedReceipt,
+  buildAuthorizedSimulatedReceiptText,
+  downloadAuthorizedSimulatedReceipt,
+};
 
 export function PaymentSummaryCard({
   application,
@@ -120,14 +136,37 @@ export function PaymentSummaryCard({
 export function ReceiptViewer({
   application,
   payment,
+  clientReference,
 }: {
   application: CitizenApplication;
   payment: PaymentReceipt;
+  clientReference?: string;
 }) {
   const { dict, language } = useLocalization();
+  const [downloaded, setDownloaded] = React.useState(false);
+
+  const allowDownload = canDownloadSimulatedReceipt(payment, application);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownload = () => {
+    const ok = downloadAuthorizedSimulatedReceipt(payment, application, clientReference, {
+      heading: dict.payment.receiptHeading,
+      simulationLabel: dict.receipt.simulationLabel,
+      receiptNumberLabel: dict.payment.receiptNumber,
+      transactionRefLabel: dict.receipt.transactionRef,
+      applicationIdLabel: dict.common.applicationId,
+      clientIdLabel: dict.receipt.clientIdLabel,
+      paidAtLabel: dict.payment.paidAt,
+      statusLabel: dict.receipt.receiptStatusLabel,
+      paidStatusValue: dict.receipt.receiptPaidStatus,
+      totalAmountLabel: dict.payment.totalAmount,
+    });
+    if (ok) {
+      setDownloaded(true);
+    }
   };
 
   return (
@@ -145,19 +184,35 @@ export function ReceiptViewer({
             <ReceiptLongOutlinedIcon color="primary" sx={{ flexShrink: 0 }} />
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="h6">{dict.payment.receiptHeading}</Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-word' }}>
+              <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-word', display: 'block' }}>
                 {dict.brand.name} · {payment.receiptRef}
+              </Typography>
+              <Typography variant="caption" color="primary" sx={{ fontWeight: 600 }}>
+                {dict.receipt.simulationLabel}
               </Typography>
             </Box>
           </Stack>
-          <Button variant="outlined" startIcon={<PrintOutlinedIcon />} onClick={handlePrint}>
-            {dict.common.print}
-          </Button>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+            {allowDownload && (
+              <Button variant="contained" size="small" startIcon={<DownloadOutlinedIcon />} onClick={handleDownload}>
+                {dict.receipt.downloadReceiptBtn}
+              </Button>
+            )}
+            <Button variant="outlined" size="small" startIcon={<PrintOutlinedIcon />} onClick={handlePrint}>
+              {dict.common.print}
+            </Button>
+          </Stack>
         </Stack>
 
-        <Alert severity="success" sx={{ mb: 2.5 }}>
+        <Alert severity="success" sx={{ mb: 2 }}>
           {dict.payment.alreadyPaidNotice}
         </Alert>
+
+        {downloaded && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {dict.receipt.downloadSuccess}
+          </Alert>
+        )}
 
         <Stack spacing={1.25}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -191,6 +246,12 @@ export function ReceiptViewer({
             <Typography variant="body2" className="tabular-nums">
               {formatDateTime(payment.issuedAt, language, true)}
             </Typography>
+          </Stack>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="text.secondary">
+              {dict.receipt.receiptStatusLabel}
+            </Typography>
+            <StatusChip status="PAID" />
           </Stack>
           <Divider />
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>

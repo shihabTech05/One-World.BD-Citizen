@@ -456,6 +456,14 @@ export function RecoveryPage({
       ) : (
         <Box component="form" id={requestFormId} onSubmit={handleRequestSubmit} noValidate>
           <Stack spacing={2.25}>
+            <Alert severity="info">
+              <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
+                {dict.auth.simulationRecoveryTitle}
+              </Typography>
+              <Typography variant="body2">
+                {dict.auth.simulationRecoveryGuidance}
+              </Typography>
+            </Alert>
             {embeddedInModal && (
               <Typography variant="body2" color="text.secondary">
                 {dict.auth.recoveryIdentifierSubtitle}

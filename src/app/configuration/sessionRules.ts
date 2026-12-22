@@ -19,6 +19,10 @@ export function isValidLoginIdentifier(value: string): boolean {
   return isValidEmail(trimmed) || isValidBdPhone(trimmed) || isValidClientReference(trimmed);
 }
 
+export function isValidSimulationLoginCode(value: string): boolean {
+  return /^\d{6}$/.test(value.trim());
+}
+
 export function sanitizeInternalRedirect(
   candidate: string | null | undefined,
   fallback: string

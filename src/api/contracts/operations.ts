@@ -880,6 +880,32 @@ export function getOperationContract(key: CitizenOperationKey): ApiOperationCont
   return CITIZEN_API_OPERATIONS[key];
 }
 
+/**
+ * Isolated simulation-only backend contract definitions that do not alter the
+ * 36 canonical production Citizen contract entries in CITIZEN_API_OPERATIONS.
+ */
+export const SIMULATION_BACKEND_CONTRACTS = {
+  AUTH_SIMULATION_CODE_LOGIN: {
+    operationId: 'OW_CIT_SIM_001',
+    authoritativeRef: 'SIM-CODE-LOGIN',
+    ledgerOperationId: 'SIM-AUTH-01',
+    contractGroup: 'A01-A86',
+    transport: 'EDGE_HTTP',
+    authMechanism: 'NONE',
+    handoffStatus: 'PENDING_BACKEND_HANDOFF',
+    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    method: 'POST',
+    path: '/auth/simulation/code-login',
+    authoritativePath: null,
+    module: 'C02',
+    authRequired: false,
+    authorizedAccounts: ['PUBLIC', 'INDIVIDUAL'],
+    requiredPermissions: [],
+    requiresIdempotency: false,
+    requiresRevisionCheck: false,
+  },
+} as const satisfies Record<string, ApiOperationContract>;
+
 export interface BackendDependencyGap {
   readonly operationId: string;
   readonly authoritativeRef: string;

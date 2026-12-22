@@ -321,6 +321,19 @@ export const en = {
     recentAccountsLabel: 'Recent sign-in on this device',
     sandboxAccountsLabel: 'Sandbox test account',
     removeSuggestionLabel: 'Remove saved identifier',
+    simulationCodeModeLabel: 'Simulation Code',
+    managedLoginModeLabel: 'Issued Account',
+    simulationCodeLabel: '6-Digit Simulation Login Code',
+    simulationCodePlaceholder: 'Enter 6-digit code (e.g. 111111)',
+    simulationCodeHelper:
+      'Use your system-issued 6-digit code for a paid synthetic case. Sample codes: 111111 · 222222 · 333333',
+    simulationIsolationBanner:
+      'Isolated Simulation Access: Synthetic test personas and sample receipts are strictly isolated from production accounts and real applications.',
+    simulationCodeNeutralError:
+      'Login code could not be verified. Check your 6-digit system-issued code for an eligible paid case and try again.',
+    simulationRecoveryTitle: 'Simulation Login Code Recovery Guidance',
+    simulationRecoveryGuidance:
+      'This synthetic simulation does not integrate external SMS or email delivery. Use your office-issued 6-digit code or contact an authorized One World.BD office if a code was misplaced. Managed credentials recovery remains available below for production accounts.',
   },
   dashboard: {
     individualTitle: 'Client Portal Dashboard',
@@ -639,6 +652,12 @@ export const en = {
     missingReceiptNotice: 'No issued payment receipt is currently available for this application.',
     transactionRef: 'Transaction Reference',
     clientIdLabel: 'Client Reference',
+    simulationLabel: 'Synthetic Simulation Receipt — Non-Financial Record',
+    downloadReceiptBtn: 'Download Simulated Receipt',
+    downloadSuccess: 'Authorized simulated receipt copy downloaded.',
+    receiptStatusLabel: 'Receipt Status',
+    receiptPaidStatus: 'PAID',
+    downloadRestrictedNotice: 'Receipt download is not authorized for this record.',
   },
   reports: {
     title: 'Verification Reports',
@@ -685,6 +704,19 @@ export const en = {
     companyScopeHeading: 'Authorized Company Details',
     hostedPreferenceNotice: 'Names and contact details require a separate verified change process. This form saves only the server-supported language preference.',
     hostedSerbianNotice: 'Serbian remains available in the interface. Saving it as an account preference is not supported by the current API.',
+    clientIdLabel: 'Client ID',
+    verificationStatusLabel: 'Account Verification & Scope',
+    verifiedScopeActive: 'Verified Individual Client · Isolated Scope',
+    simulationModeBadge: 'Synthetic Simulation Session',
+    linkedCasesHeading: 'Linked Authorized Applications & Receipts',
+    linkedCasesSubtitle:
+      'Only cases and simulated receipts belonging to your verified Client ID are shown here.',
+    noLinkedCases: 'No authorized applications are currently linked to this Citizen profile.',
+    trackApplicationAction: 'Track Application',
+    viewReceiptAction: 'Payment Receipt',
+    respondEvidenceAction: 'Respond to Evidence',
+    viewReportAction: 'View Report',
+    openDashboardAction: 'Open Portal Dashboard',
   },
   wellbeing: {
     title: 'Applicant Wellbeing & Service Guidance',
@@ -735,6 +767,7 @@ export const en = {
     passwordMismatch: 'Password confirmation does not match.',
     recoveryCodeFormat: 'Enter the 6-digit numeric recovery code.',
     otpFormat: 'Enter the 6-digit numeric verification code.',
+    simulationCodeFormat: 'Enter a valid 6-digit numeric login code.',
   },
   reference: {
     loadingOptions: 'Loading authorized reference options...',

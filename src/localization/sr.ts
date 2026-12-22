@@ -327,6 +327,19 @@ export const sr: TranslationDictionary = {
     recentAccountsLabel: 'Недавне пријаве на овом уређају',
     sandboxAccountsLabel: 'Тест налог у пешчанику',
     removeSuggestionLabel: 'Уклони сачувани идентификатор',
+    simulationCodeModeLabel: 'Симулациони код',
+    managedLoginModeLabel: 'Издати налог',
+    simulationCodeLabel: 'Шестоцифрени симулациони код за пријаву',
+    simulationCodePlaceholder: 'Унесите шестоцифрени код (нпр. 111111)',
+    simulationCodeHelper:
+      'Унесите системски издати шестоцифрени код за плаћени синтетички предмет. Пример кодова: 111111 · 222222 · 333333',
+    simulationIsolationBanner:
+      'Изолован симулациони приступ: Синтетички тест профили и потврде су строго одвојени од продукционих налога и стварних пријава.',
+    simulationCodeNeutralError:
+      'Код за пријаву није могуће потврдити. Проверите системски издат шестоцифрени код за плаћени предмет и покушајте поново.',
+    simulationRecoveryTitle: 'Упутство за опоравак симулационог кода',
+    simulationRecoveryGuidance:
+      'Ова синтетичка симулација не користи спољни СМС или е-пошту. Користите издати шестоцифрени код или контактирајте овлашћену One World.BD канцеларију. Опоравак лозинке за продукционе налоге остаје доступан испод.',
   },
   dashboard: {
     individualTitle: 'Контролна табла портала клијента',
@@ -645,6 +658,12 @@ export const sr: TranslationDictionary = {
     missingReceiptNotice: 'Тренутно нема издате потврде плаћања за ову пријаву.',
     transactionRef: 'Референца трансакције',
     clientIdLabel: 'Референца клијента',
+    simulationLabel: 'Синтетичка симулациона потврда — нефинансијски запис',
+    downloadReceiptBtn: 'Преузми симулирану потврду',
+    downloadSuccess: 'Овлашћена копија симулиране потврде је преузета.',
+    receiptStatusLabel: 'Статус потврде',
+    receiptPaidStatus: 'ПЛАЋЕНО (PAID)',
+    downloadRestrictedNotice: 'Преузимање потврде није овлашћено за овај запис.',
   },
   reports: {
     title: 'Извештаји о верификацији',
@@ -691,6 +710,19 @@ export const sr: TranslationDictionary = {
     companyScopeHeading: 'Подаци о овлашћеној компанији',
     hostedPreferenceNotice: 'За промену имена и контакт података потребан је посебан поступак верификације. Овај образац чува само језичка подешавања која сервер подржава.',
     hostedSerbianNotice: 'Српски је доступан у интерфејсу. Тренутни АПИ не подржава његово чување као језичког подешавања налога.',
+    clientIdLabel: 'ИД клијента',
+    verificationStatusLabel: 'Верификација налога и опсег',
+    verifiedScopeActive: 'Верификовани појединачни клијент · изолован опсег',
+    simulationModeBadge: 'Синтетичка симулациона сесија',
+    linkedCasesHeading: 'Повезане овлашћене пријаве и потврде',
+    linkedCasesSubtitle:
+      'Овде се приказују само предмети и симулиране потврде који припадају вашем верификованом ИД-у клијента.',
+    noLinkedCases: 'Тренутно нема овлашћених пријава повезаних са овим профилом грађанина.',
+    trackApplicationAction: 'Прати пријаву',
+    viewReceiptAction: 'Потврда плаћања',
+    respondEvidenceAction: 'Одговори на захтев за доказе',
+    viewReportAction: 'Погледај извештај',
+    openDashboardAction: 'Отвори контролну таблу',
   },
   wellbeing: {
     title: 'Добробит подносилаца и упутства за услуге',
@@ -741,6 +773,7 @@ export const sr: TranslationDictionary = {
     passwordMismatch: 'Потврда лозинке се не поклапа.',
     recoveryCodeFormat: 'Унесите шестоцифрени нумерички код за опоравак.',
     otpFormat: 'Унесите шестоцифрени нумерички верификациони код.',
+    simulationCodeFormat: 'Унесите важећи шестоцифрени нумерички код за пријаву.',
   },
   reference: {
     loadingOptions: 'Учитавање овлашћених шифарника...',

@@ -323,6 +323,19 @@ export const bn: TranslationDictionary = {
     recentAccountsLabel: 'এই ডিভাইসে সাম্প্রতিক সাইন-ইন',
     sandboxAccountsLabel: 'স্যান্ডবক্স টেস্ট অ্যাকাউন্ট',
     removeSuggestionLabel: 'সংরক্ষিত তথ্য মুছুন',
+    simulationCodeModeLabel: 'সিমুলেশন কোড',
+    managedLoginModeLabel: 'ইস্যুকৃত অ্যাকাউন্ট',
+    simulationCodeLabel: '৬-অঙ্কের সিমুলেশন লগইন কোড',
+    simulationCodePlaceholder: '৬-অঙ্কের কোড লিখুন (যেমন: 111111)',
+    simulationCodeHelper:
+      'পরিশোধিত সিন্থেটিক আবেদনের জন্য সিস্টেম-প্রদত্ত ৬-অঙ্কের কোড লিখুন। নমুনা কোড: 111111 · 222222 · 333333',
+    simulationIsolationBanner:
+      'বিচ্ছিন্ন সিমুলেশন অ্যাক্সেস: সিন্থেটিক পরীক্ষামূলক প্রোফাইল ও নমুনা রশিদ প্রকৃত অ্যাকাউন্ট এবং আবেদন থেকে সম্পূর্ণ আলাদা।',
+    simulationCodeNeutralError:
+      'লগইন কোড যাচাই করা যায়নি। পরিশোধিত যোগ্য আবেদনের জন্য সিস্টেম-প্রদত্ত ৬-অঙ্কের কোডটি পরীক্ষা করে আবার চেষ্টা করুন।',
+    simulationRecoveryTitle: 'সিমুলেশন লগইন কোড পুনরুদ্ধার নির্দেশিকা',
+    simulationRecoveryGuidance:
+      'এই সিন্থেটিক সিমুলেশনে বাহ্যিক এসএমএস বা ইমেইল সেবা সংযুক্ত নেই। কোড হারিয়ে গেলে অনুমোদিত ওয়ান ওয়ার্ল্ড.বিডি অফিসের সাথে যোগাযোগ করুন অথবা প্রদত্ত ৬-অঙ্কের কোড ব্যবহার করুন। প্রোডাকশন অ্যাকাউন্টের পাসওয়ার্ড পুনরুদ্ধার নিচে চালু রয়েছে।',
   },
   dashboard: {
     individualTitle: 'ক্লায়েন্ট পোর্টাল ড্যাশবোর্ড',
@@ -639,6 +652,12 @@ export const bn: TranslationDictionary = {
     missingReceiptNotice: 'এই আবেদনের জন্য বর্তমানে কোনো ইস্যুকৃত পেমেন্ট রশিদ উপলব্ধ নেই।',
     transactionRef: 'লেনদেন রেফারেন্স',
     clientIdLabel: 'ক্লায়েন্ট রেফারেন্স',
+    simulationLabel: 'সিন্থেটিক সিমুলেশন রশিদ — অবিত্তীয় রেকর্ড',
+    downloadReceiptBtn: 'সিমুলেটেড রশিদ ডাউনলোড করুন',
+    downloadSuccess: 'অনুমোদিত সিমুলেটেড রশিদের কপি ডাউনলোড হয়েছে।',
+    receiptStatusLabel: 'রশিদের অবস্থা',
+    receiptPaidStatus: 'পরিশোধিত (PAID)',
+    downloadRestrictedNotice: 'এই রেকর্ডের জন্য রশিদ ডাউনলোড অনুমোদিত নয়।',
   },
   reports: {
     title: 'ভেরিফিকেশন রিপোর্টসমূহ',
@@ -685,6 +704,19 @@ export const bn: TranslationDictionary = {
     companyScopeHeading: 'অনুমোদিত কোম্পানির তথ্য',
     hostedPreferenceNotice: 'নাম ও যোগাযোগের তথ্য পরিবর্তনের জন্য পৃথক যাচাইকৃত প্রক্রিয়া প্রয়োজন। এই ফর্মে কেবল সার্ভার-সমর্থিত ভাষার পছন্দ সংরক্ষণ করা যায়।',
     hostedSerbianNotice: 'ইন্টারফেসে সার্বিয়ান ভাষা ব্যবহার করা যায়। বর্তমান এপিআই অ্যাকাউন্টের ভাষার পছন্দ হিসেবে এটি সংরক্ষণ সমর্থন করে না।',
+    clientIdLabel: 'ক্লায়েন্ট আইডি',
+    verificationStatusLabel: 'অ্যাকাউন্ট যাচাই ও পরিধি',
+    verifiedScopeActive: 'যাচাইকৃত ব্যক্তিগত ক্লায়েন্ট · বিচ্ছিন্ন পরিধি',
+    simulationModeBadge: 'সিন্থেটিক সিমুলেশন সেশন',
+    linkedCasesHeading: 'যুক্ত অনুমোদিত আবেদন ও পেমেন্ট রশিদ',
+    linkedCasesSubtitle:
+      'এখানে শুধুমাত্র আপনার যাচাইকৃত ক্লায়েন্ট আইডির অধীনস্থ আবেদন ও সিমুলেটেড রশিদ প্রদর্শিত হয়।',
+    noLinkedCases: 'এই সিটিজেন প্রোফাইলের সাথে বর্তমানে কোনো অনুমোদিত আবেদন যুক্ত নেই।',
+    trackApplicationAction: 'আবেদন ট্র্যাক করুন',
+    viewReceiptAction: 'পেমেন্ট রশিদ',
+    respondEvidenceAction: 'তথ্য/নথির উত্তর দিন',
+    viewReportAction: 'রিপোর্ট দেখুন',
+    openDashboardAction: 'পোর্টাল ড্যাশবোর্ড খুলুন',
   },
   wellbeing: {
     title: 'আবেদনকারীর কল্যাণ ও সেবা নির্দেশিকা',
@@ -735,6 +767,7 @@ export const bn: TranslationDictionary = {
     passwordMismatch: 'পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।',
     recoveryCodeFormat: '৬-অঙ্কের সংখ্যাভিত্তিক পুনরুদ্ধার কোড লিখুন।',
     otpFormat: '৬-অঙ্কের সংখ্যাভিত্তিক যাচাই কোড লিখুন।',
+    simulationCodeFormat: 'বৈধ ৬-অঙ্কের সংখ্যাভিত্তিক লগইন কোড লিখুন।',
   },
   reference: {
     loadingOptions: 'অনুমোদিত রেফারেন্স তালিকা লোড হচ্ছে...',
