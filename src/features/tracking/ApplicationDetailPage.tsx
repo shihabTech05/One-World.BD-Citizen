@@ -16,7 +16,11 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  CancelOutlined as CancelOutlinedIcon,
+  CheckCircle as CheckCircleIcon,
   DownloadOutlined as DownloadOutlinedIcon,
+  ErrorOutlined as ErrorOutlinedIcon,
+  HourglassEmptyOutlined as HourglassEmptyOutlinedIcon,
   ReceiptLongOutlined as ReceiptLongOutlinedIcon,
   UploadFileOutlined as UploadFileOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
@@ -37,8 +41,175 @@ import {
   canDownloadSimulatedReceipt,
   downloadAuthorizedSimulatedReceipt,
 } from '../../design-system/components/PaymentReceiptComponents';
-import { formatCurrencyEur, formatDateTime, toLocaleDigits } from '../../utilities/format';
-import type { PaymentReceipt } from '../../api/contracts/types';
+import { formatCurrencyEur, formatDateTime } from '../../utilities/format';
+import type { ApplicationStatus, PaymentReceipt } from '../../api/contracts/types';
+
+const CARD_SX = {
+  borderRadius: '18px',
+  borderColor: '#E4E9ED',
+  bgcolor: '#FFFFFF',
+  boxShadow: 'none',
+};
+
+function CaseProgressStrip({
+  status,
+  labels,
+}: {
+  status: ApplicationStatus;
+  labels: {
+    received: string;
+    review: string;
+    actionNeeded: string;
+    ready: string;
+    cancelled: string;
+  };
+}) {
+  if (status === 'CANCELLED') {
+    return (
+      <Card variant="outlined" sx={{ ...CARD_SX, mb: 2.5 }}>
+        <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', color: 'text.secondary' }}>
+            <CancelOutlinedIcon fontSize="small" color="error" />
+            <Typography variant="body2" sx={{ fontWeight: 700, color: 'text.primary' }}>
+              {labels.cancelled}
+            </Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const isActionNeeded = status === 'EVIDENCE_REQUESTED' || status === 'REOPENED_FOR_CORRECTION';
+  const activeIndex =
+    status === 'REPORT_RELEASED'
+      ? 3
+      : status === 'SERBIA_OFFICE_PROCESSING' || isActionNeeded
+        ? 1
+        : 0;
+
+  const steps = [
+    {
+      key: 'received',
+      label: labels.received,
+      state: activeIndex > 0 ? 'done' : 'active',
+    },
+    {
+      key: 'review',
+      label: isActionNeeded ? labels.actionNeeded : labels.review,
+      state: activeIndex > 1 ? 'done' : activeIndex === 1 ? (isActionNeeded ? 'warning' : 'active') : 'todo',
+    },
+    {
+      key: 'ready',
+      label: labels.ready,
+      state: activeIndex >= 3 ? 'done' : 'todo',
+    },
+  ] as const;
+
+  return (
+    <Card variant="outlined" sx={{ ...CARD_SX, mb: 2.5 }}>
+      <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gap: { xs: 1, sm: 2 },
+            position: 'relative',
+          }}
+        >
+          {steps.map((step, idx) => {
+            const isDone = step.state === 'done';
+            const isWarn = step.state === 'warning';
+            const isActive = step.state === 'active';
+
+            const circleBg = isDone
+              ? '#1E7A56'
+              : isWarn
+                ? '#B42318'
+                : isActive
+                  ? '#2A5F82'
+                  : '#EEF2F5';
+            const circleColor = isDone || isWarn || isActive ? '#FFFFFF' : '#7A8794';
+            const labelColor = isDone
+              ? '#1E7A56'
+              : isWarn
+                ? '#B42318'
+                : isActive
+                  ? '#1F3A4D'
+                  : 'text.secondary';
+
+            return (
+              <Stack
+                key={step.key}
+                spacing={0.75}
+                sx={{ alignItems: 'center', textAlign: 'center', position: 'relative' }}
+              >
+                {idx > 0 && (
+                  <Box
+                    aria-hidden
+                    sx={{
+                      position: 'absolute',
+                      top: 14.5,
+                      right: '50%',
+                      left: '-50%',
+                      height: 3,
+                      borderRadius: 2,
+                      bgcolor:
+                        idx <= activeIndex
+                          ? isWarn
+                            ? '#F0C7C3'
+                            : '#B7DFCE'
+                          : '#E4E9ED',
+                      zIndex: 0,
+                    }}
+                  />
+                )}
+                <Box
+                  sx={{
+                    mt: '0 !important',
+                    width: 32,
+                    height: 32,
+                    borderRadius: '50%',
+                    bgcolor: circleBg,
+                    color: circleColor,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    position: 'relative',
+                    zIndex: 1,
+                    boxShadow: isActive ? '0 0 0 4px rgba(42, 95, 130, 0.14)' : isWarn ? '0 0 0 4px rgba(180, 35, 24, 0.14)' : 'none',
+                  }}
+                >
+                  {isDone ? (
+                    <CheckCircleIcon sx={{ fontSize: 18 }} />
+                  ) : isWarn ? (
+                    <ErrorOutlinedIcon sx={{ fontSize: 18 }} />
+                  ) : isActive ? (
+                    <HourglassEmptyOutlinedIcon sx={{ fontSize: 16 }} />
+                  ) : (
+                    idx + 1
+                  )}
+                </Box>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    fontWeight: isDone || isActive || isWarn ? 700 : 500,
+                    color: labelColor,
+                    fontSize: { xs: '0.72rem', sm: '0.8rem' },
+                    lineHeight: 1.25,
+                  }}
+                >
+                  {step.label}
+                </Typography>
+              </Stack>
+            );
+          })}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+}
 
 function DetailField({ label, value }: { label: string; value: string }) {
   return (
@@ -160,15 +331,16 @@ export function ApplicationDetailPage() {
   return (
     <Box>
       <PageHeader
+        compact
         title={app.applicationCode}
-        subtitle={`${dict.tracking.subtitle} · ${dict.common.revisionLabel} ${toLocaleDigits(app.revision, language)}`}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: '/portal/individual' },
-          { label: dict.nav.applications, to: '/portal/applications' },
-          { label: app.applicationCode },
-        ]}
+        subtitle={dict.tracking.subtitle}
         actions={
-          <Stack direction="row" spacing={1.25} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            useFlexGap
+            sx={{ alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}
+          >
             <StatusChip status={app.status} />
             {canViewReceipt && (
               <Button
@@ -176,6 +348,7 @@ export function ApplicationDetailPage() {
                 size="small"
                 startIcon={<ReceiptLongOutlinedIcon />}
                 onClick={() => setReceiptOpen(true)}
+                sx={{ minHeight: 40, borderRadius: '10px' }}
               >
                 {dict.tracking.viewReceipt}
               </Button>
@@ -187,6 +360,7 @@ export function ApplicationDetailPage() {
                 size="small"
                 startIcon={<UploadFileOutlinedIcon />}
                 onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
+                sx={{ minHeight: 40, borderRadius: '10px' }}
               >
                 {dict.tracking.respondEvidence}
               </Button>
@@ -197,6 +371,7 @@ export function ApplicationDetailPage() {
                 size="small"
                 startIcon={<VerifiedUserOutlinedIcon />}
                 onClick={() => navigate('/portal/reports')}
+                sx={{ minHeight: 40, borderRadius: '10px' }}
               >
                 {dict.tracking.viewReport}
               </Button>
@@ -205,15 +380,27 @@ export function ApplicationDetailPage() {
         }
       />
 
+      <CaseProgressStrip
+        status={app.status}
+        labels={{
+          received: dict.status.BD_OFFICE_INTAKE,
+          review: dict.status.SERBIA_OFFICE_PROCESSING,
+          actionNeeded: dict.status.EVIDENCE_REQUESTED,
+          ready: dict.status.REPORT_RELEASED,
+          cancelled: dict.status.CANCELLED,
+        }}
+      />
+
       {canRespondEvidence && (
         <Alert
           severity="warning"
-          sx={{ mb: 3 }}
+          sx={{ mb: 2.5, borderRadius: '14px' }}
           action={
             <Button
               color="inherit"
               size="small"
               onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
+              sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
             >
               {dict.tracking.respondEvidence}
             </Button>
@@ -224,9 +411,11 @@ export function ApplicationDetailPage() {
       )}
 
       {app.trackingOnly ? (
-        <Card variant="outlined">
-          <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-            <Typography variant="h6" sx={{ mb: 2 }}>{dict.tracking.title}</Typography>
+        <Card variant="outlined" sx={CARD_SX}>
+          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
+              {dict.tracking.title}
+            </Typography>
             <Grid container spacing={1.75}>
               <DetailField label={dict.common.applicationId} value={app.applicationCode} />
               <DetailField label={dict.common.submittedDate}
@@ -241,11 +430,11 @@ export function ApplicationDetailPage() {
           </CardContent>
         </Card>
       ) : (
-      <Grid container spacing={3}>
+      <Grid container spacing={2.5}>
         <Grid size={{ xs: 12, lg: 7 }}>
-          <Stack spacing={3}>
-            <Card variant="outlined">
-              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+          <Stack spacing={2.5}>
+            <Card variant="outlined" sx={CARD_SX}>
+              <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
                 <Stack
                   direction="row"
                   spacing={1}
@@ -337,9 +526,9 @@ export function ApplicationDetailPage() {
               </CardContent>
             </Card>
 
-            <Card variant="outlined">
-              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                <Typography variant="h6" sx={{ mb: 2 }}>
+            <Card variant="outlined" sx={CARD_SX}>
+              <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
                   {dict.tracking.documentsHeading}
                 </Typography>
                 <DocumentUploader
@@ -356,9 +545,9 @@ export function ApplicationDetailPage() {
         </Grid>
 
         <Grid size={{ xs: 12, lg: 5 }}>
-          <Card variant="outlined">
-            <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-              <Typography variant="h6" sx={{ mb: 2.5 }}>
+          <Card variant="outlined" sx={CARD_SX}>
+            <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
                 {dict.tracking.timelineHeading}
               </Typography>
               <LifecycleTimeline events={app.timeline} />

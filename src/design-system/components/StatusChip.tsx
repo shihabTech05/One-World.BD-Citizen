@@ -104,12 +104,7 @@ export function StatusChip({ status }: { status: string }) {
       sx={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 0.75,
-        px: 1.35,
-        py: 0.45,
-        borderRadius: `${DESIGN_TOKENS.radius.sm}px`,
-        backgroundColor: style.bg,
-        border: `1px solid ${style.border}`,
+        gap: 0.6,
         color: style.color,
         whiteSpace: 'nowrap',
         flexShrink: 0,

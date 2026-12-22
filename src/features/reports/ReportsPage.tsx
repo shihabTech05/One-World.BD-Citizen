@@ -24,17 +24,12 @@ export function ReportsPage() {
     enabled: Boolean(accessToken),
   });
 
-  const dashboardHome = '/portal/individual';
-
   return (
     <Box>
       <PageHeader
+        compact
         title={dict.reports.title}
         subtitle={dict.reports.subtitle}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: dashboardHome },
-          { label: dict.nav.reports },
-        ]}
       />
 
       {reportsQuery.isLoading ? (

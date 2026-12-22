@@ -166,58 +166,80 @@ export function MetricCard({
   value,
   helper,
   emphasis = 'default',
+  icon,
 }: {
   label: string;
   value: number | string;
   helper?: string;
   emphasis?: 'default' | 'primary' | 'warning' | 'success';
+  icon?: React.ReactNode;
 }) {
   const { language } = useLocalization();
-  const valueColor =
+  const palette =
     emphasis === 'primary'
-      ? DESIGN_TOKENS.colors.brandPrimary
+      ? { color: DESIGN_TOKENS.colors.brandPrimary, bg: '#EBF3F7' }
       : emphasis === 'warning'
-        ? DESIGN_TOKENS.colors.statusWarning
+        ? { color: DESIGN_TOKENS.colors.statusWarning, bg: '#FAF3E8' }
         : emphasis === 'success'
-          ? DESIGN_TOKENS.colors.statusSuccess
-          : DESIGN_TOKENS.colors.inkPrimary;
+          ? { color: DESIGN_TOKENS.colors.statusSuccess, bg: '#EAF5F0' }
+          : { color: DESIGN_TOKENS.colors.inkPrimary, bg: '#F2F5F7' };
 
   return (
-    <Card
-      variant="outlined"
+    <Box
       sx={{
         height: '100%',
-        borderRadius: '10px',
-        '&:hover': {
-          borderColor: DESIGN_TOKENS.colors.borderStrong,
-          boxShadow: '0 8px 22px -12px rgba(23, 43, 54, 0.14)',
-        },
+        p: { xs: 2, sm: 2.5 },
+        borderRadius: '16px',
+        backgroundColor: '#FFFFFF',
+        border: '1px solid #E4E9ED',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        gap: 1.25,
       }}
     >
-      <CardContent sx={{ p: { xs: 2, sm: 3 }, '&:last-child': { pb: { xs: 2, sm: 3 } } }}>
-        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, fontSize: '0.875rem' }}>
           {label}
         </Typography>
+        {icon && (
+          <Box
+            sx={{
+              width: 34,
+              height: 34,
+              borderRadius: '10px',
+              backgroundColor: palette.bg,
+              color: palette.color,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {icon}
+          </Box>
+        )}
+      </Stack>
+      <Box>
         <Typography
           variant="h4"
           className="tabular-nums"
           sx={{
-            mt: 1,
-            fontFamily: DESIGN_TOKENS.typography.monoFont,
             fontWeight: 700,
-            fontSize: '1.875rem',
-            color: valueColor,
+            fontSize: { xs: '1.625rem', sm: '1.875rem' },
+            lineHeight: 1.15,
+            color: palette.color,
           }}
         >
           {typeof value === 'number' ? toLocaleDigits(value, language) : value}
         </Typography>
         {helper && (
-          <Typography variant="body2" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
             {helper}
           </Typography>
         )}
-      </CardContent>
-    </Card>
+      </Box>
+    </Box>
   );
 }
 

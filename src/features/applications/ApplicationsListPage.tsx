@@ -1,5 +1,13 @@
-import React, { useMemo } from 'react';
-import { Box, Button, Stack, Typography } from '@mui/material';
+import React, { useMemo, useState } from 'react';
+import { Box, Button, ButtonBase, Collapse, Stack, Typography } from '@mui/material';
+import {
+  CalendarMonthOutlined as CalendarMonthOutlinedIcon,
+  CheckCircleOutlined as CheckCircleOutlineIcon,
+  ChevronRight as ChevronRightIcon,
+  ErrorOutlined as ErrorOutlineIcon,
+  Schedule as ScheduleIcon,
+  Block as BlockIcon,
+} from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
@@ -38,11 +46,23 @@ function compareApplicationsBySubmittedDesc(a: CitizenApplication, b: CitizenApp
   const aValid = Number.isFinite(aMs);
   const bValid = Number.isFinite(bMs);
 
-  // Submitted date descending, nulls last, applicationId descending tie-breaker.
   if (aValid && bValid && aMs !== bMs) return bMs - aMs;
   if (aValid && !bValid) return -1;
   if (!aValid && bValid) return 1;
   return b.applicationId.localeCompare(a.applicationId);
+}
+
+function getCaseVisual(status: string) {
+  if (status === 'REPORT_RELEASED') {
+    return { icon: <CheckCircleOutlineIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusSuccess, bg: '#EAF5F0' };
+  }
+  if (status === 'EVIDENCE_REQUESTED') {
+    return { icon: <ErrorOutlineIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusError, bg: '#FAEDED' };
+  }
+  if (status === 'CANCELLED') {
+    return { icon: <BlockIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusNeutral, bg: '#F0F3F5' };
+  }
+  return { icon: <ScheduleIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.brandPrimary, bg: '#EBF3F7' };
 }
 
 export function ApplicationsListPage() {
@@ -50,6 +70,7 @@ export function ApplicationsListPage() {
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [showDates, setShowDates] = useState(Boolean(searchParams.get('from') || searchParams.get('to')));
 
   const queryScope = useMemo(
     () => buildQueryScope(user, sessionGeneration),
@@ -122,14 +143,9 @@ export function ApplicationsListPage() {
         id: 'service',
         label: dict.common.service,
         render: (row) => (
-          <Box>
-            <Typography variant="body2" sx={{ fontWeight: 500 }}>
-              {dict.common.serbiaRs}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              {row.formData.fm05.fm05_job_title_serbia || '—'}
-            </Typography>
-          </Box>
+          <Typography variant="body2" color="text.secondary">
+            {row.formData.fm05.fm05_serbia_employer_name?.trim() || dict.common.serbiaRs}
+          </Typography>
         ),
       },
       {
@@ -151,16 +167,17 @@ export function ApplicationsListPage() {
       },
       {
         id: 'details',
-        label: dict.common.details,
+        label: dict.common.actions,
         align: 'right',
         render: (row) => (
           <Button
             size="small"
-            variant="outlined"
-            sx={{ whiteSpace: 'nowrap' }}
+            variant="text"
+            endIcon={<ChevronRightIcon sx={{ fontSize: 18 }} />}
+            sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}
             onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
           >
-            {dict.common.details}
+            {dict.common.open}
           </Button>
         ),
       },
@@ -173,12 +190,19 @@ export function ApplicationsListPage() {
   return (
     <Box>
       <PageHeader
+        compact
         title={dict.nav.applications}
-        subtitle={dict.dashboard.individualSubtitle}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: '/portal/individual' },
-          { label: dict.nav.applications },
-        ]}
+        actions={
+          <Button
+            size="small"
+            variant={showDates || hasDateFilter ? 'contained' : 'outlined'}
+            startIcon={<CalendarMonthOutlinedIcon sx={{ fontSize: 18 }} />}
+            onClick={() => setShowDates((prev) => !prev)}
+            sx={{ borderRadius: '10px' }}
+          >
+            {dict.common.filter}
+          </Button>
+        }
       />
 
       {appsQuery.isLoading ? (
@@ -193,7 +217,7 @@ export function ApplicationsListPage() {
           rows={sortedAndDateFilteredRows}
           columns={columns}
           rowKey={(row) => row.applicationId}
-          searchPlaceholder={`${dict.common.search} (${dict.common.applicationId}...)`}
+          searchPlaceholder={`${dict.common.search}...`}
           searchAccessor={(row) => row.applicationCode}
           searchValue={q}
           searchDebounceMs={300}
@@ -208,28 +232,30 @@ export function ApplicationsListPage() {
             label: dict.status[code],
           }))}
           extraToolbarControls={
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-              <CitizenTextField
-                id="apps-filter-from"
-                label={dict.common.dateFrom}
-                type="date"
-                fullWidth={false}
-                value={dateFrom}
-                onValueChange={(next) => updateParams({ from: next, page: '0' })}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ minWidth: { sm: 165 } }}
-              />
-              <CitizenTextField
-                id="apps-filter-to"
-                label={dict.common.dateTo}
-                type="date"
-                fullWidth={false}
-                value={dateTo}
-                onValueChange={(next) => updateParams({ to: next, page: '0' })}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ minWidth: { sm: 165 } }}
-              />
-            </Stack>
+            <Collapse in={showDates} sx={{ width: { xs: '100%', md: 'auto' } }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ pt: { xs: 0.5, md: 0 } }}>
+                <CitizenTextField
+                  id="apps-filter-from"
+                  label={dict.common.dateFrom}
+                  type="date"
+                  fullWidth={false}
+                  value={dateFrom}
+                  onValueChange={(next) => updateParams({ from: next, page: '0' })}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: { sm: 160 } }}
+                />
+                <CitizenTextField
+                  id="apps-filter-to"
+                  label={dict.common.dateTo}
+                  type="date"
+                  fullWidth={false}
+                  value={dateTo}
+                  onValueChange={(next) => updateParams({ to: next, page: '0' })}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: { sm: 160 } }}
+                />
+              </Stack>
+            </Collapse>
           }
           hasActiveExternalFilters={hasDateFilter}
           onClearAllFilters={() => updateParams({ q: null, status: null, from: null, to: null, page: null })}
@@ -245,32 +271,60 @@ export function ApplicationsListPage() {
           emptyDescription={dict.dashboard.emptyAppsDesc}
           noMatchesTitle={dict.common.noMatchesTitle}
           noMatchesDescription={dict.common.noMatchesDescription}
-          renderMobileCard={(row) => (
-            <Stack spacing={1.25}>
-              <Stack
-                direction="row"
-                spacing={1}
-                useFlexGap
-                sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
-              >
-                <Typography
-                  variant="subtitle2"
-                  sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, wordBreak: 'break-word' }}
-                >
-                  {row.applicationCode}
-                </Typography>
-                <StatusChip status={row.status} />
-              </Stack>
-              <Button
-                size="small"
-                variant="outlined"
-                fullWidth
+          renderMobileCard={(row) => {
+            const visual = getCaseVisual(row.status);
+            const employer = row.formData.fm05.fm05_serbia_employer_name?.trim();
+            return (
+              <ButtonBase
                 onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
+                sx={{
+                  width: '100%',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  py: 0.5,
+                }}
               >
-                {dict.common.details}
-              </Button>
-            </Stack>
-          )}
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>
+                  <Box
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: '12px',
+                      backgroundColor: visual.bg,
+                      color: visual.color,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {visual.icon}
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      variant="subtitle2"
+                      noWrap
+                      sx={{ fontWeight: 700, fontFamily: DESIGN_TOKENS.typography.monoFont, fontSize: '0.9375rem' }}
+                    >
+                      {row.applicationCode}
+                    </Typography>
+                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mt: 0.25 }}>
+                      <StatusChip status={row.status} />
+                      {employer && (
+                        <Typography variant="caption" color="text.secondary" noWrap>
+                          · {employer}
+                        </Typography>
+                      )}
+                    </Stack>
+                  </Box>
+                </Stack>
+                <ChevronRightIcon sx={{ color: '#94A3AD', flexShrink: 0 }} />
+              </ButtonBase>
+            );
+          }}
         />
       )}
     </Box>

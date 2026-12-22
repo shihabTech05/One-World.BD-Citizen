@@ -187,9 +187,18 @@ export function DataTable<T>({
   }
 
   return (
-    <Card variant="outlined" sx={{ overflow: 'hidden', minWidth: 0, borderRadius: `${DESIGN_TOKENS.radius.lg}px` }}>
+    <Card
+      variant="outlined"
+      sx={{
+        overflow: 'hidden',
+        minWidth: 0,
+        borderRadius: '18px',
+        borderColor: '#E4E9ED',
+        backgroundColor: '#FFFFFF',
+      }}
+    >
       {hasToolbar && (
-        <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ p: { xs: 2, sm: 2.5 }, borderBottom: '1px solid #EEF2F5' }}>
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             spacing={1.5}
