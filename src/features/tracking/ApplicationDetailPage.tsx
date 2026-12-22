@@ -16,6 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  ArrowBackOutlined as ArrowBackOutlinedIcon,
   CancelOutlined as CancelOutlinedIcon,
   CheckCircle as CheckCircleIcon,
   DownloadOutlined as DownloadOutlinedIcon,
@@ -354,8 +355,34 @@ export function ApplicationDetailPage() {
   const receiptMissing =
     receiptQuery.error instanceof ApiClientError && receiptQuery.error.shape.statusCode === 404;
 
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/portal/applications');
+    }
+  };
+
   return (
     <Box>
+      <Box sx={{ mb: 1.5 }}>
+        <Button
+          size="small"
+          variant="text"
+          startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 18 }} />}
+          onClick={handleBack}
+          sx={{
+            px: 1,
+            minHeight: 34,
+            borderRadius: '9px',
+            color: '#526470',
+            fontWeight: 600,
+            '&:hover': { backgroundColor: 'rgba(15, 35, 42, 0.05)', color: '#14222B' },
+          }}
+        >
+          {dict.common.back}
+        </Button>
+      </Box>
       <PageHeader
         compact
         title={app.applicationCode}

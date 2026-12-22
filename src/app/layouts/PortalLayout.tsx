@@ -5,30 +5,36 @@ import {
   Badge,
   Box,
   ButtonBase,
+  Dialog,
   Divider,
   IconButton,
   List,
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Popover,
   Stack,
   Toolbar,
   Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import {
+  Close as CloseIcon,
   DashboardOutlined as DashboardOutlinedIcon,
   DashboardRounded as DashboardRoundedIcon,
   DescriptionOutlined as DescriptionOutlinedIcon,
   DescriptionRounded as DescriptionRoundedIcon,
   LanguageOutlined as LanguageOutlinedIcon,
   LogoutOutlined as LogoutOutlinedIcon,
-  ManageAccountsOutlined as ManageAccountsOutlinedIcon,
-  ManageAccountsRounded as ManageAccountsRoundedIcon,
+  MailOutlineOutlined as MailOutlineOutlinedIcon,
   Menu as MenuIcon,
   MenuOpen as MenuOpenIcon,
   NotificationsNoneOutlined as NotificationsNoneOutlinedIcon,
   NotificationsRounded as NotificationsRoundedIcon,
+  PhoneOutlined as PhoneOutlinedIcon,
+  VerifiedOutlined as VerifiedOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
   VerifiedUserRounded as VerifiedUserRoundedIcon,
   VolunteerActivismOutlined as VolunteerActivismOutlinedIcon,
@@ -63,11 +69,16 @@ function getInitials(name: string): string {
 }
 
 export function PortalLayout() {
-  const { user, accessToken, sessionGeneration, signOut } = useAuth();
+  const { user, session, accessToken, sessionGeneration, signOut } = useAuth();
   const { dict, language, setLanguage } = useLocalization();
   const location = useLocation();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('lg'));
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
+  const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
 
   const queryScope = useMemo(
     () => buildQueryScope(user, sessionGeneration),
@@ -94,6 +105,7 @@ export function PortalLayout() {
     setLanguage(next.code);
   };
 
+  // Clean 4-item navigation (no separate Profile nav item — Profile opens from the profile icon card)
   const rawNavLinks: Array<{
     label: string;
     mobileLabel?: string;
@@ -130,12 +142,6 @@ export function PortalLayout() {
       activeIcon: <NotificationsRoundedIcon fontSize="small" />,
       badge: unreadCount,
     },
-    {
-      label: dict.nav.profile,
-      to: '/portal/profile',
-      icon: <ManageAccountsOutlinedIcon fontSize="small" />,
-      activeIcon: <ManageAccountsRoundedIcon fontSize="small" />,
-    },
   ];
 
   const navLinks = rawNavLinks.filter(
@@ -147,6 +153,8 @@ export function PortalLayout() {
     (to === '/portal/applications' && location.pathname.startsWith('/portal/applications/'));
 
   const handleSignOut = async () => {
+    setProfileAnchor(null);
+    setMobileProfileOpen(false);
     const result = await signOut();
     navigate(result.serverRevoked ? '/auth/login' : '/auth/login?logout=partial', {
       replace: true,
@@ -163,6 +171,152 @@ export function PortalLayout() {
     boxShadow: '0 4px 16px -12px rgba(15, 35, 42, 0.1)',
   };
 
+  // Compact Read-Only Profile Info Card content (shared by desktop popover & mobile sheet)
+  const profileCardContent = user ? (
+    <Box sx={{ p: 2.25, width: { xs: '100%', sm: 310 } }}>
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1.75 }}>
+        <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+          <Avatar
+            sx={{
+              width: 42,
+              height: 42,
+              fontSize: '0.9rem',
+              fontWeight: 700,
+              backgroundColor: '#1E5B75',
+              color: '#FFFFFF',
+              flexShrink: 0,
+            }}
+          >
+            {initials}
+          </Avatar>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              variant="subtitle2"
+              noWrap
+              sx={{ fontWeight: 700, fontSize: '0.9375rem', color: DESIGN_TOKENS.colors.inkPrimary, lineHeight: 1.25 }}
+            >
+              {displayName}
+            </Typography>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.2 }}>
+              <VerifiedOutlinedIcon sx={{ fontSize: 14, color: '#1A6B4A' }} aria-hidden="true" />
+              <Typography variant="caption" sx={{ fontSize: '0.78rem', fontWeight: 600, color: '#1A6B4A' }}>
+                {dict.profile.verifiedScopeActive}
+              </Typography>
+            </Stack>
+          </Box>
+        </Stack>
+        {!isDesktop && (
+          <IconButton
+            size="small"
+            onClick={() => setMobileProfileOpen(false)}
+            aria-label={dict.common.close}
+            sx={{ color: '#526470' }}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        )}
+      </Stack>
+
+      <Box
+        sx={{
+          p: 1.5,
+          borderRadius: '12px',
+          backgroundColor: '#F5F8F9',
+          border: '1px solid #E4ECEE',
+        }}
+      >
+        <Stack spacing={1.1}>
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+            <Typography variant="caption" sx={{ fontSize: '0.78rem', color: '#526470' }}>
+              {dict.receipt.clientIdLabel}
+            </Typography>
+            <Typography
+              variant="caption"
+              sx={{
+                fontFamily: DESIGN_TOKENS.typography.monoFont,
+                fontWeight: 700,
+                fontSize: '0.8rem',
+                color: DESIGN_TOKENS.colors.inkPrimary,
+              }}
+            >
+              {user.clientReference || user.userId}
+            </Typography>
+          </Stack>
+          {user.phone && (
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <PhoneOutlinedIcon sx={{ fontSize: 15, color: '#526470' }} aria-hidden="true" />
+              <Typography variant="body2" sx={{ fontSize: '0.84rem', color: DESIGN_TOKENS.colors.inkPrimary }}>
+                {user.phone}
+              </Typography>
+            </Stack>
+          )}
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <MailOutlineOutlinedIcon sx={{ fontSize: 15, color: '#526470' }} aria-hidden="true" />
+            <Typography variant="body2" noWrap sx={{ fontSize: '0.84rem', color: DESIGN_TOKENS.colors.inkPrimary }}>
+              {user.email}
+            </Typography>
+          </Stack>
+        </Stack>
+      </Box>
+
+      {session?.authMode === 'SIMULATION_CODE' && (
+        <Typography variant="caption" sx={{ display: 'block', mt: 1.25, fontSize: '0.75rem', color: '#526470' }}>
+          {dict.profile.simulationModeBadge}
+        </Typography>
+      )}
+
+      {!isDesktop && (
+        <>
+          <Divider sx={{ my: 1.75, borderColor: '#ECF1F2' }} />
+          <Stack spacing={0.5}>
+            <ButtonBase
+              component={RouterLink}
+              to="/wellbeing"
+              onClick={() => setMobileProfileOpen(false)}
+              sx={{
+                width: '100%',
+                minHeight: 42,
+                px: 1.25,
+                borderRadius: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-start',
+                gap: 1.25,
+                color: DESIGN_TOKENS.colors.inkPrimary,
+                '&:hover': { backgroundColor: '#F4F8F9' },
+              }}
+            >
+              <VolunteerActivismOutlinedIcon sx={{ fontSize: 18, color: '#2A7A68' }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                {dict.nav.wellbeing}
+              </Typography>
+            </ButtonBase>
+            <ButtonBase
+              onClick={handleSignOut}
+              sx={{
+                width: '100%',
+                minHeight: 42,
+                px: 1.25,
+                borderRadius: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-start',
+                gap: 1.25,
+                color: DESIGN_TOKENS.colors.statusError,
+                '&:hover': { backgroundColor: DESIGN_TOKENS.colors.statusErrorBg },
+              }}
+            >
+              <LogoutOutlinedIcon sx={{ fontSize: 18 }} />
+              <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                {dict.nav.signOut}
+              </Typography>
+            </ButtonBase>
+          </Stack>
+        </>
+      )}
+    </Box>
+  ) : null;
+
   return (
     <Box
       sx={{
@@ -171,7 +325,7 @@ export function PortalLayout() {
         backgroundColor: '#EEF3F4',
       }}
     >
-      {/* Desktop Floating Modular Card Sidebar (inspired by clean institutional workspace) */}
+      {/* Desktop Floating Modular Card Sidebar */}
       <Box
         component="nav"
         aria-label={dict.nav.portalNavLabel}
@@ -235,7 +389,7 @@ export function PortalLayout() {
           </Tooltip>
         </Box>
 
-        {/* Middle Floating Navigation Card */}
+        {/* Middle Floating Navigation Card (4 clean primary links) */}
         <Box
           sx={{
             ...floatingCardSx,
@@ -253,11 +407,11 @@ export function PortalLayout() {
                 px: 1.25,
                 pt: 0.5,
                 pb: 1,
-                fontSize: '0.6875rem',
+                fontSize: '0.7rem',
                 fontWeight: 700,
                 letterSpacing: '0.07em',
                 textTransform: 'uppercase',
-                color: '#738793',
+                color: '#526470',
               }}
             >
               {dict.nav.portal}
@@ -281,14 +435,12 @@ export function PortalLayout() {
                     borderRadius: '12px',
                     mb: 0.5,
                     border: selected ? '1px solid #CFE1E3' : '1px solid transparent',
-                    color: selected ? '#184A5E' : DESIGN_TOKENS.colors.inkSecondary,
+                    color: selected ? '#184A5E' : '#526470',
                     '&.Mui-selected': {
                       backgroundColor: '#EAF3F4',
                       color: '#184A5E',
                       '&:hover': { backgroundColor: '#E1EEF0' },
-                      '& .MuiListItemIcon-root': {
-                        color: '#1E5B75',
-                      },
+                      '& .MuiListItemIcon-root': { color: '#1E5B75' },
                       '&::before': sidebarCollapsed
                         ? undefined
                         : {
@@ -302,16 +454,14 @@ export function PortalLayout() {
                             backgroundColor: '#1E5B75',
                           },
                     },
-                    '&:hover': {
-                      backgroundColor: '#F3F7F8',
-                    },
+                    '&:hover': { backgroundColor: '#F3F7F8' },
                   }}
                 >
                   <ListItemIcon
                     sx={{
                       minWidth: sidebarCollapsed ? 0 : 32,
                       justifyContent: 'center',
-                      color: selected ? '#1E5B75' : '#647985',
+                      color: selected ? '#1E5B75' : '#526470',
                     }}
                   >
                     {item.badge && sidebarCollapsed ? (
@@ -344,7 +494,7 @@ export function PortalLayout() {
                         slotProps={{
                           primary: {
                             sx: {
-                              fontSize: '0.9rem',
+                              fontSize: '0.875rem',
                               fontWeight: selected ? 700 : 500,
                               whiteSpace: 'nowrap',
                             },
@@ -397,7 +547,7 @@ export function PortalLayout() {
                 justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
                 px: sidebarCollapsed ? 0 : 1.5,
                 borderRadius: '11px',
-                color: '#4F6470',
+                color: '#526470',
                 '&:hover': { backgroundColor: '#F3F7F8' },
               }}
             >
@@ -414,7 +564,7 @@ export function PortalLayout() {
                 <ListItemText
                   primary={dict.nav.wellbeing}
                   slotProps={{
-                    primary: { sx: { fontSize: '0.8625rem', fontWeight: 500, whiteSpace: 'nowrap' } },
+                    primary: { sx: { fontSize: '0.875rem', fontWeight: 500, whiteSpace: 'nowrap' } },
                   }}
                 />
               )}
@@ -422,7 +572,7 @@ export function PortalLayout() {
           </Tooltip>
         </Box>
 
-        {/* Bottom Floating User Identity + Language + Sign Out Card */}
+        {/* Bottom Floating User Profile Trigger + Language + Sign Out Card */}
         <Box
           sx={{
             ...floatingCardSx,
@@ -431,10 +581,12 @@ export function PortalLayout() {
           }}
         >
           {user && (
-            <Tooltip title={sidebarCollapsed ? displayName : ''} placement="right">
+            <Tooltip title={sidebarCollapsed ? displayName : dict.nav.profile} placement="right">
               <ButtonBase
-                component={RouterLink}
-                to="/portal/profile"
+                onClick={(e) => setProfileAnchor(e.currentTarget)}
+                aria-label={dict.nav.profile}
+                aria-haspopup="dialog"
+                aria-expanded={Boolean(profileAnchor)}
                 sx={{
                   width: '100%',
                   display: 'flex',
@@ -465,7 +617,7 @@ export function PortalLayout() {
                     <Typography
                       variant="body2"
                       noWrap
-                      sx={{ fontWeight: 700, fontSize: '0.8375rem', color: DESIGN_TOKENS.colors.inkPrimary, lineHeight: 1.25 }}
+                      sx={{ fontWeight: 700, fontSize: '0.85rem', color: DESIGN_TOKENS.colors.inkPrimary, lineHeight: 1.25 }}
                     >
                       {displayName}
                     </Typography>
@@ -475,8 +627,8 @@ export function PortalLayout() {
                       sx={{
                         display: 'block',
                         fontFamily: DESIGN_TOKENS.typography.monoFont,
-                        fontSize: '0.7rem',
-                        color: '#647985',
+                        fontSize: '0.72rem',
+                        color: '#526470',
                       }}
                     >
                       {user.clientReference || user.userId}
@@ -501,14 +653,14 @@ export function PortalLayout() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: sidebarCollapsed ? 'center' : 'space-between',
-                  color: '#465A66',
+                  color: '#526470',
                   '&:hover': { backgroundColor: '#F4F8F9' },
                 }}
               >
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  <LanguageOutlinedIcon sx={{ fontSize: 17, color: '#647985' }} />
+                  <LanguageOutlinedIcon sx={{ fontSize: 17, color: '#526470' }} />
                   {!sidebarCollapsed && (
-                    <Typography variant="body2" sx={{ fontSize: '0.8125rem', fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ fontSize: '0.84rem', fontWeight: 500 }}>
                       {dict.profile.preferredLanguage}
                     </Typography>
                   )}
@@ -522,7 +674,7 @@ export function PortalLayout() {
                       borderRadius: '7px',
                       border: '1px solid #D7E2E5',
                       backgroundColor: '#F7FAFA',
-                      fontSize: '0.7rem',
+                      fontSize: '0.72rem',
                       fontWeight: 700,
                       color: '#1E5B75',
                     }}
@@ -545,7 +697,7 @@ export function PortalLayout() {
                   alignItems: 'center',
                   justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
                   gap: 1,
-                  color: '#465A66',
+                  color: '#526470',
                   '&:hover': {
                     backgroundColor: DESIGN_TOKENS.colors.statusErrorBg,
                     color: DESIGN_TOKENS.colors.statusError,
@@ -554,7 +706,7 @@ export function PortalLayout() {
               >
                 <LogoutOutlinedIcon sx={{ fontSize: 17 }} />
                 {!sidebarCollapsed && (
-                  <Typography variant="body2" sx={{ fontSize: '0.8125rem', fontWeight: 500 }}>
+                  <Typography variant="body2" sx={{ fontSize: '0.84rem', fontWeight: 500 }}>
                     {dict.nav.signOut}
                   </Typography>
                 )}
@@ -564,9 +716,41 @@ export function PortalLayout() {
         </Box>
       </Box>
 
+      {/* Desktop Read-Only Profile Info Card Popover */}
+      <Popover
+        open={Boolean(profileAnchor)}
+        anchorEl={profileAnchor}
+        onClose={() => setProfileAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        slotProps={{
+          paper: {
+            sx: {
+              ml: 1.5,
+              borderRadius: '18px',
+              border: '1px solid #DCE5E6',
+              boxShadow: '0 20px 44px -20px rgba(15, 35, 42, 0.28)',
+            },
+          },
+        }}
+      >
+        {profileCardContent}
+      </Popover>
+
+      {/* Mobile Read-Only Profile Info Card Dialog (bottom sheet via global Dialog theme) */}
+      <Dialog
+        open={mobileProfileOpen}
+        onClose={() => setMobileProfileOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        aria-label={dict.nav.profile}
+      >
+        {profileCardContent}
+      </Dialog>
+
       {/* Main Content Shell */}
       <Box sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        {/* Compact Sticky Mobile/Tablet Header (< lg only — desktop uses clean open canvas!) */}
+        {/* Compact Sticky Mobile/Tablet Header (< lg only) */}
         <AppBar
           position="sticky"
           color="inherit"
@@ -590,8 +774,28 @@ export function PortalLayout() {
             <Box sx={{ display: 'inline-flex', minWidth: 0, overflow: 'hidden' }}>
               <BrandIdentity variant="header" to="/portal/individual" />
             </Box>
-            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexShrink: 0 }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexShrink: 0 }}>
               <LanguageSelector variant="compact" />
+              {user && (
+                <IconButton
+                  onClick={() => setMobileProfileOpen(true)}
+                  aria-label={dict.nav.profile}
+                  sx={{ p: 0.25 }}
+                >
+                  <Avatar
+                    sx={{
+                      width: 34,
+                      height: 34,
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      backgroundColor: '#1E5B75',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    {initials}
+                  </Avatar>
+                </IconButton>
+              )}
             </Stack>
           </Toolbar>
         </AppBar>
@@ -616,7 +820,7 @@ export function PortalLayout() {
         </Box>
       </Box>
 
-      {/* Mobile Native Bottom Tab Bar (< 1200px / lg) */}
+      {/* Mobile Native Bottom Tab Bar (4 clean tabs, no Profile tab) */}
       <Box
         component="nav"
         aria-label={dict.nav.portalNavLabel}
@@ -654,7 +858,7 @@ export function PortalLayout() {
                 py: 0.5,
                 gap: 0.35,
                 borderRadius: '10px',
-                color: selected ? '#1E5B75' : DESIGN_TOKENS.colors.inkSecondary,
+                color: selected ? '#1E5B75' : '#526470',
                 transition: 'color 150ms ease, transform 120ms ease',
                 '&:active': { transform: 'scale(0.95)' },
               }}
@@ -697,7 +901,7 @@ export function PortalLayout() {
                 component="span"
                 noWrap
                 sx={{
-                  fontSize: '0.6875rem',
+                  fontSize: '0.7rem',
                   fontWeight: selected ? 700 : 500,
                   lineHeight: 1.15,
                   maxWidth: '100%',
