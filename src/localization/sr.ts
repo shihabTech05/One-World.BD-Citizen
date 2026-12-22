@@ -314,6 +314,10 @@ export const sr: TranslationDictionary = {
       'Конфигурисана адреса АПИ сервиса не испуњава безбедносне услове. Контактирајте администратора.',
     claimSignInRequiredNotice:
       'Пријавите се на свој лични налог грађанина пре преузимања активационог токена у повезаном режиму, или затражите ново обавештење испод.',
+    claimSignInAction: 'Пријавите се за наставак преузимања',
+    activationTokenLabel: 'Активациони токен',
+    activationTokenPlaceholder: 'Унесите или налепите активациони токен',
+    activationTokenHelper: 'Једнократни токен осетљив на велика и мала слова издат након уплате у канцеларији.',
     forgotDetailsPrompt: 'Заборавили сте податке?',
     recoverAccountAction: 'Опорави налог',
     loginIdentifierPlaceholder: 'Унесите е-пошту, мобилни или референцу',

@@ -310,6 +310,10 @@ export const bn: TranslationDictionary = {
       'কনফিগার করা সিটিজেন API এন্ডপয়েন্ট নিরাপত্তা বিধি পূরণ করেনি। অনুগ্রহ করে সিস্টেম প্রশাসকের সাথে যোগাযোগ করুন।',
     claimSignInRequiredNotice:
       'সংযুক্ত মোডে অ্যাক্টিভেশন টোকেন ক্লেইম করার আগে আপনার ব্যক্তিগত সিটিজেন অ্যাকাউন্টে সাইন ইন করুন, অথবা নিচে নতুন অ্যাক্টিভেশন নোটিশের অনুরোধ করুন।',
+    claimSignInAction: 'ক্লেইম সম্পন্ন করতে লগ ইন করুন',
+    activationTokenLabel: 'অ্যাক্টিভেশন টোকেন',
+    activationTokenPlaceholder: 'আপনার অ্যাক্টিভেশন টোকেন লিখুন বা পেস্ট করুন',
+    activationTokenHelper: 'অনুমোদিত অফিস পেমেন্টের পর প্রদত্ত কেস-সংবেদনশীল এককালীন টোকেন।',
     forgotDetailsPrompt: 'লগইন তথ্য ভুলে গেছেন?',
     recoverAccountAction: 'অ্যাকাউন্ট পুনরুদ্ধার করুন',
     loginIdentifierPlaceholder: 'আপনার ইমেইল, মোবাইল বা রেফারেন্স লিখুন',

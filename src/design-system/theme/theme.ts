@@ -155,7 +155,7 @@ export function createCitizenTheme(language: LanguageCode) {
         },
         styleOverrides: {
           root: {
-            borderRadius: DESIGN_TOKENS.radius.md,
+            borderRadius: DESIGN_TOKENS.radius.lg,
             minHeight: DESIGN_TOKENS.controls.buttonMinHeight,
             minWidth: DESIGN_TOKENS.controls.touchTargetMin,
             paddingLeft: 18,
@@ -163,7 +163,11 @@ export function createCitizenTheme(language: LanguageCode) {
             fontSize: '0.9375rem',
             whiteSpace: 'nowrap',
             flexShrink: 0,
-            transition: 'background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, color 150ms ease',
+            transition:
+              'transform 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 180ms ease',
+            '&:active:not(:disabled)': {
+              transform: 'scale(0.985)',
+            },
             '&:focus-visible': {
               outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
               outlineOffset: 2,
@@ -174,6 +178,7 @@ export function createCitizenTheme(language: LanguageCode) {
               backgroundColor: DESIGN_TOKENS.colors.brandPrimary,
               '&:hover': {
                 backgroundColor: DESIGN_TOKENS.colors.brandPrimaryHover,
+                boxShadow: '0 8px 18px -6px rgba(11, 98, 88, 0.35)',
               },
             },
           },
@@ -203,6 +208,10 @@ export function createCitizenTheme(language: LanguageCode) {
           root: {
             minWidth: DESIGN_TOKENS.controls.touchTargetMin,
             minHeight: DESIGN_TOKENS.controls.touchTargetMin,
+            transition: 'background-color 160ms ease, transform 160ms cubic-bezier(0.16, 1, 0.3, 1)',
+            '&:active:not(:disabled)': {
+              transform: 'scale(0.96)',
+            },
             '&:focus-visible': {
               outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
               outlineOffset: 2,
@@ -214,6 +223,7 @@ export function createCitizenTheme(language: LanguageCode) {
         styleOverrides: {
           root: {
             minHeight: DESIGN_TOKENS.controls.touchTargetMin,
+            transition: 'background-color 150ms ease, color 150ms ease',
           },
         },
       },
@@ -222,6 +232,7 @@ export function createCitizenTheme(language: LanguageCode) {
           root: {
             minHeight: DESIGN_TOKENS.controls.touchTargetMin,
             fontSize: '0.9375rem',
+            transition: 'background-color 140ms ease',
           },
         },
       },
@@ -262,6 +273,8 @@ export function createCitizenTheme(language: LanguageCode) {
             borderColor: DESIGN_TOKENS.colors.border,
             borderRadius: DESIGN_TOKENS.radius.lg,
             backgroundColor: DESIGN_TOKENS.colors.surface,
+            transition:
+              'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease',
           },
         },
       },

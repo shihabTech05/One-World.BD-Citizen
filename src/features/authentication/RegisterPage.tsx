@@ -53,15 +53,22 @@ function resolveFieldMessage(raw: string, dict: ReturnType<typeof useLocalizatio
   return raw;
 }
 
+interface RegisterPageProps extends EmbeddedAuthProps {
+  readonly initialAccountType?: AccountType;
+  readonly initialVerifyEmail?: string;
+  readonly initialVerifyStep?: boolean;
+}
+
 export function RegisterPage({
   embeddedInModal = false,
   onBack,
   onClose,
+  onAuthSuccessClose,
   onSwitchMode,
   initialAccountType,
   initialVerifyEmail: propVerifyEmail,
   initialVerifyStep: propVerifyStep,
-}: EmbeddedAuthProps = {}) {
+}: RegisterPageProps = {}) {
   const { dict } = useLocalization();
   const { setAuthenticatedSession } = useAuth();
   const navigate = useNavigate();
@@ -224,7 +231,7 @@ export function RegisterPage({
     try {
       const session = await citizenApi.verifyContact({ email: email.trim(), otpCode: otpCode.trim() });
       setAuthenticatedSession(session);
-      onClose?.();
+      (onAuthSuccessClose ?? onClose)?.();
       navigate(getDefaultPortalHome(session.user), { replace: true });
     } catch (err) {
       reportClientDiagnostic('RegisterPage.handleVerifyOtp', err);

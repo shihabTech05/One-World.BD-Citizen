@@ -183,7 +183,17 @@ export function MetricCard({
           : DESIGN_TOKENS.colors.inkPrimary;
 
   return (
-    <Card variant="outlined" sx={{ height: '100%' }}>
+    <Card
+      variant="outlined"
+      sx={{
+        height: '100%',
+        borderRadius: '10px',
+        '&:hover': {
+          borderColor: DESIGN_TOKENS.colors.borderStrong,
+          boxShadow: '0 8px 22px -12px rgba(23, 43, 54, 0.14)',
+        },
+      }}
+    >
       <CardContent sx={{ p: { xs: 2, sm: 3 }, '&:last-child': { pb: { xs: 2, sm: 3 } } }}>
         <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
           {label}

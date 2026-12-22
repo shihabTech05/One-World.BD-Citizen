@@ -48,7 +48,9 @@ export function LoginPage({
   embeddedInModal = false,
   onBack,
   onClose,
+  onAuthSuccessClose,
   onSwitchMode,
+  initialIdentifier = '',
 }: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
   const {
@@ -61,12 +63,18 @@ export function LoginPage({
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(initialIdentifier);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [verificationRequiredError, setVerificationRequiredError] = useState(false);
+
+  React.useEffect(() => {
+    if (initialIdentifier && !identifier) {
+      setIdentifier(initialIdentifier);
+    }
+  }, [initialIdentifier, identifier]);
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
@@ -84,6 +92,7 @@ export function LoginPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
     setFieldErrors({});
     setVerificationRequiredError(false);
@@ -118,7 +127,7 @@ export function LoginPage({
         password,
       });
       setAuthenticatedSession(session);
-      onClose?.();
+      (onAuthSuccessClose ?? onClose)?.();
       const requestedFrom = (location.state as { from?: string } | null)?.from;
       navigate(resolvePostAuthDestination(session.user, requestedFrom), { replace: true });
     } catch (err) {
@@ -317,6 +326,8 @@ export function LoginPage({
               value={identifier}
               onValueChange={(nextVal) => {
                 setIdentifier(nextVal);
+                setErrorMessage(null);
+                setVerificationRequiredError(false);
                 setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
               }}
             />
@@ -334,6 +345,7 @@ export function LoginPage({
               hidePasswordLabel={dict.auth.hidePassword}
               onValueChange={(nextVal) => {
                 setPassword(nextVal);
+                setErrorMessage(null);
                 setFieldErrors((prev) => ({ ...prev, password: '' }));
               }}
             />

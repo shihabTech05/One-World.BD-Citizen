@@ -308,6 +308,10 @@ export const en = {
       'The configured Citizen API URL does not satisfy security requirements. Contact your administrator.',
     claimSignInRequiredNotice:
       'Please sign in with your Individual Citizen account before claiming an activation token in connected mode, or request a new activation notice below.',
+    claimSignInAction: 'Log In to Continue Claim',
+    activationTokenLabel: 'Activation Token',
+    activationTokenPlaceholder: 'Paste your opaque activation token',
+    activationTokenHelper: 'Case-sensitive single-use token issued after authorized office payment.',
     forgotDetailsPrompt: 'Forgot your details?',
     recoverAccountAction: 'Recover account',
     loginIdentifierPlaceholder: 'Enter your email, mobile, or reference',

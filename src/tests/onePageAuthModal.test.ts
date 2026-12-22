@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  buildAuthRoutePath,
+  goBackLocalAuthModalState,
+  openLocalAuthModalState,
+  parseActivateDeepLinkParams,
+  parseRecoveryDeepLinkParams,
+  resolveAuthModeFromPath,
+  switchLocalAuthModalState,
+} from '../features/authentication/authModalState';
 import { en } from '../localization/en';
 import { bn } from '../localization/bn';
 import { sr } from '../localization/sr';
@@ -44,6 +53,8 @@ test('Reference Auth Modal: AuthModal hosts Login, Activate/Claim, and Recovery 
   assert.equal(modalSrc.includes("mode === 'register'"), false, 'AuthModal must not mount RegisterPage');
   assert.equal(modalSrc.includes("mode === 'activate'"), true);
   assert.equal(modalSrc.includes("mode === 'recovery'"), true);
+  assert.equal(modalSrc.includes('initialIdentifier={options.initialIdentifier}'), true);
+  assert.equal(modalSrc.includes('maxWidth: 560'), true);
   const shellSrc = fs.readFileSync(
     path.join(ROOT, 'src/features/authentication/AuthModalShell.tsx'),
     'utf8'
@@ -59,9 +70,112 @@ test('Reference Auth Modal: AuthModal hosts Login, Activate/Claim, and Recovery 
     'passwordPlaceholder',
     'modalBackLabel',
     'modalCloseLabel',
+    'claimSignInAction',
+    'activationTokenLabel',
+    'activationTokenPlaceholder',
+    'activationTokenHelper',
   ] as const) {
     assert.ok(en.auth[key].trim().length > 0, `en.auth.${key} missing`);
     assert.ok(bn.auth[key].trim().length > 0, `bn.auth.${key} missing`);
     assert.ok(sr.auth[key].trim().length > 0, `sr.auth.${key} missing`);
   }
+});
+
+test('Auth Modal Behavior: route resolution, local open/switch/back history, and direct route path building', () => {
+  assert.equal(resolveAuthModeFromPath('/auth/login'), 'login');
+  assert.equal(resolveAuthModeFromPath('/auth/activate/'), 'activate');
+  assert.equal(resolveAuthModeFromPath('/auth/recovery'), 'recovery');
+  assert.equal(resolveAuthModeFromPath('/auth/register'), null);
+  assert.equal(resolveAuthModeFromPath('/'), null);
+  assert.equal(resolveAuthModeFromPath('/wellbeing'), null);
+
+  assert.equal(buildAuthRoutePath('login'), '/auth/login');
+  assert.equal(buildAuthRoutePath('activate'), '/auth/activate');
+  assert.equal(buildAuthRoutePath('recovery'), '/auth/recovery');
+
+  // Local open -> switch -> switch -> back -> back -> close
+  const s1 = openLocalAuthModalState('login');
+  assert.equal(s1.mode, 'login');
+  assert.deepEqual(s1.history, []);
+
+  const s2 = switchLocalAuthModalState(s1, 'recovery');
+  assert.equal(s2.mode, 'recovery');
+  assert.deepEqual(s2.history, ['login']);
+
+  const s3 = switchLocalAuthModalState(s2, 'login', { initialIdentifier: 'citizen@example.org' });
+  assert.equal(s3.mode, 'login');
+  assert.deepEqual(s3.history, ['login', 'recovery']);
+  assert.equal(s3.options.initialIdentifier, 'citizen@example.org');
+
+  // Switching to same mode is idempotent on history
+  const s3Same = switchLocalAuthModalState(s3, 'login', { initialIdentifier: 'citizen@example.org' });
+  assert.deepEqual(s3Same.history, ['login', 'recovery']);
+
+  const back1 = goBackLocalAuthModalState(s3);
+  assert.ok(back1);
+  assert.equal(back1.mode, 'recovery');
+  assert.deepEqual(back1.history, ['login']);
+
+  const back2 = goBackLocalAuthModalState(back1);
+  assert.ok(back2);
+  assert.equal(back2.mode, 'login');
+  assert.deepEqual(back2.history, []);
+
+  const closed = goBackLocalAuthModalState(back2);
+  assert.equal(closed, null);
+});
+
+test('Auth Deep-Link Behavior: Activate preserves case-sensitive opaque tokens in connected mode vs uppercase in sandbox, and Recovery handles expired/valid tokens', () => {
+  // Connected A19 mode must NEVER uppercase opaque tokens and must ignore sandbox-only query params
+  const connectedParams = parseActivateDeepLinkParams(
+    '?token=AbCdEf_12345-Zz&passport=a12345678&email=user@example.org',
+    false
+  );
+  assert.equal(connectedParams.claimCode, 'AbCdEf_12345-Zz');
+  assert.equal(connectedParams.passport, '');
+  assert.equal(connectedParams.email, '');
+  assert.equal(connectedParams.expired, false);
+  assert.equal(connectedParams.invalid, false);
+
+  // Connected fallback when claimCode param is present must also stay case-sensitive
+  const connectedFallback = parseActivateDeepLinkParams('?claimCode=tok_MixEdCaSe99&expired=1', false);
+  assert.equal(connectedFallback.claimCode, 'tok_MixEdCaSe99');
+  assert.equal(connectedFallback.expired, true);
+
+  // Sandbox mode uppercases claimCode and passport
+  const sandboxParams = parseActivateDeepLinkParams(
+    '?claimCode=clm-2026-1001&passport=bg1234567&email=test@example.org&status=invalid',
+    true
+  );
+  assert.equal(sandboxParams.claimCode, 'CLM-2026-1001');
+  assert.equal(sandboxParams.passport, 'BG1234567');
+  assert.equal(sandboxParams.email, 'test@example.org');
+  assert.equal(sandboxParams.invalid, true);
+
+  // Recovery deep link with valid future expiry enters CONFIRM
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const validRec = parseRecoveryDeepLinkParams(
+    '?token=rec_Tok_987&identifier=user%40example.org&expiresAt=2026-12-22T12:08:00Z',
+    now
+  );
+  assert.equal(validRec.initialStep, 'CONFIRM');
+  assert.equal(validRec.token, 'rec_Tok_987');
+  assert.equal(validRec.identifier, 'user@example.org');
+  assert.equal(validRec.initialSecondsLeft, 480);
+  assert.equal(validRec.expired, false);
+
+  // Recovery deep link with past expiry drops token and enters REQUEST with expired=true
+  const expiredRec = parseRecoveryDeepLinkParams(
+    '?token=rec_Old_123&identifier=user%40example.org&expiresAt=2026-12-22T11:55:00Z',
+    now
+  );
+  assert.equal(expiredRec.initialStep, 'REQUEST');
+  assert.equal(expiredRec.token, '');
+  assert.equal(expiredRec.expired, true);
+
+  // Recovery deep link with error=invalid drops token and sets invalid=true
+  const invalidRec = parseRecoveryDeepLinkParams('?token=bad_tok&error=invalid', now);
+  assert.equal(invalidRec.initialStep, 'REQUEST');
+  assert.equal(invalidRec.token, '');
+  assert.equal(invalidRec.invalid, true);
 });

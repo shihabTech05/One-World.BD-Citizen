@@ -9,7 +9,14 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  BadgeOutlined as BadgeOutlinedIcon,
+  EmailOutlined as EmailOutlinedIcon,
+  KeyOutlined as KeyOutlinedIcon,
+  PersonOutlined as PersonOutlineIcon,
+  PinOutlined as PinOutlinedIcon,
+} from '@mui/icons-material';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import {
   formatUserFacingApiError,
@@ -29,44 +36,43 @@ import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { isValidEmail, isValidPassport } from '../../utilities/validation';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
+import { parseActivateDeepLinkParams } from './authModalState';
 
 export function ActivateClaimPage({
   embeddedInModal = false,
   onBack,
   onClose,
+  onAuthSuccessClose,
   onSwitchMode,
 }: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
   const formId = 'owbd-claim-activation-form';
   const { session, setAuthenticatedSession } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
 
-  const urlClaimCode = (searchParams.get('claimCode') ?? '').trim().toUpperCase();
-  const urlPassport = (searchParams.get('passport') ?? '').trim().toUpperCase();
-  const urlEmail = (searchParams.get('email') ?? '').trim();
-  const urlErrorStatus = (searchParams.get('error') ?? searchParams.get('status') ?? '').toLowerCase();
-  const urlExpired = searchParams.get('expired') === '1' || urlErrorStatus === 'expired';
-  const urlInvalid = urlErrorStatus === 'invalid';
+  const urlParams = parseActivateDeepLinkParams(location.search, appConfig.useDevSandbox);
 
-  const [claimCode, setClaimCode] = useState(urlClaimCode);
-  const [passportNumber, setPassportNumber] = useState(urlPassport);
-  const [email, setEmail] = useState(urlEmail);
+  const [claimCode, setClaimCode] = useState(urlParams.claimCode);
+  const [passportNumber, setPassportNumber] = useState(urlParams.passport);
+  const [email, setEmail] = useState(urlParams.email);
   const [otpCode, setOtpCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(
-    urlExpired
+    urlParams.expired
       ? dict.auth.activateExpiredNotice
-      : urlInvalid
+      : urlParams.invalid
         ? dict.auth.activateInvalidNotice
         : null
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // A18 Public Claim Activation Recovery state
-  const [recoveryOpen, setRecoveryOpen] = useState(urlExpired);
-  const [recoveryClientRef, setRecoveryClientRef] = useState(urlClaimCode);
-  const [recoveryPassport, setRecoveryPassport] = useState(urlPassport);
+  const [recoveryOpen, setRecoveryOpen] = useState(urlParams.expired);
+  const [recoveryClientRef, setRecoveryClientRef] = useState(
+    appConfig.useDevSandbox ? urlParams.claimCode : ''
+  );
+  const [recoveryPassport, setRecoveryPassport] = useState(urlParams.passport);
   const [recoverySubmitting, setRecoverySubmitting] = useState(false);
   const [recoveryCooldown, setRecoveryCooldown] = useState(0);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
@@ -79,6 +85,33 @@ export function ActivateClaimPage({
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
   useEffect(() => {
+    const parsed = parseActivateDeepLinkParams(location.search, appConfig.useDevSandbox);
+    if (parsed.claimCode) {
+      setClaimCode(parsed.claimCode);
+      if (appConfig.useDevSandbox) {
+        setRecoveryClientRef(parsed.claimCode);
+      }
+    }
+    if (appConfig.useDevSandbox && parsed.passport) {
+      setPassportNumber(parsed.passport);
+      setRecoveryPassport(parsed.passport);
+    }
+    if (appConfig.useDevSandbox && parsed.email) {
+      setEmail(parsed.email);
+    }
+    if (parsed.expired) {
+      setErrorMessage(dict.auth.activateExpiredNotice);
+      setRecoveryOpen(true);
+    } else if (parsed.invalid) {
+      setErrorMessage(dict.auth.activateInvalidNotice);
+    }
+  }, [
+    location.search,
+    dict.auth.activateExpiredNotice,
+    dict.auth.activateInvalidNotice,
+  ]);
+
+  useEffect(() => {
     if (recoveryCooldown <= 0) return;
     const timer = window.setInterval(() => {
       setRecoveryCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
@@ -88,6 +121,7 @@ export function ActivateClaimPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
     setFieldErrors({});
 
@@ -100,21 +134,28 @@ export function ActivateClaimPage({
       return;
     }
 
-    const nextFieldErrors: Record<string, string> = {};
-    if (!claimCode.trim()) {
-      nextFieldErrors.claimCode = dict.validation.required;
-    } else if (appConfig.useDevSandbox && !isValidClaimOrClientReference(claimCode)) {
-      nextFieldErrors.claimCode = dict.validation.loginIdentifier;
+    if (!appConfig.useDevSandbox && !session?.accessToken) {
+      setErrorMessage(dict.auth.claimSignInRequiredNotice);
+      return;
     }
+
+    const nextFieldErrors: Record<string, string> = {};
+    const trimmedClaim = claimCode.trim();
+    if (!trimmedClaim) {
+      nextFieldErrors.claimCode = dict.validation.required;
+    } else if (appConfig.useDevSandbox && !isValidClaimOrClientReference(trimmedClaim)) {
+      nextFieldErrors.claimCode = dict.validation.loginIdentifier;
+    } else if (!appConfig.useDevSandbox && (/\s/.test(trimmedClaim) || trimmedClaim.length > 4096)) {
+      nextFieldErrors.claimCode = dict.validation.required;
+    }
+
     if (appConfig.useDevSandbox) {
       if (!passportNumber.trim()) {
         nextFieldErrors.passportNumber = dict.validation.required;
       } else if (!isValidPassport(passportNumber)) {
         nextFieldErrors.passportNumber = dict.validation.passportFormat;
       }
-      if (!email.trim()) {
-        nextFieldErrors.email = dict.validation.required;
-      } else if (!isValidEmail(email)) {
+      if (!email.trim()) { nextFieldErrors.email = dict.validation.required; } else if (!isValidEmail(email)) {
         nextFieldErrors.email = dict.validation.emailFormat;
       }
       if (!/^\d{6}$/.test(otpCode.trim())) {
@@ -137,14 +178,14 @@ export function ActivateClaimPage({
       const result = await citizenApi.claimAndActivateCitizen(
         appConfig.useDevSandbox
           ? {
-              token: claimCode.trim(),
-              claimCode: claimCode.trim(),
+              token: trimmedClaim,
+              claimCode: trimmedClaim,
               passportNumber: passportNumber.trim().toUpperCase(),
               email: email.trim(),
               otpCode: otpCode.trim(),
             }
           : {
-              token: claimCode.trim(),
+              token: trimmedClaim,
             },
         claimIdempotencyRef.current,
         { accessToken: session?.accessToken }
@@ -164,7 +205,7 @@ export function ActivateClaimPage({
           },
         });
       }
-      onClose?.();
+      (onAuthSuccessClose ?? onClose)?.();
       if (result.claimedApplicationId) {
         navigate(`/portal/applications/${result.claimedApplicationId}`, { replace: true });
       } else {
@@ -173,7 +214,11 @@ export function ActivateClaimPage({
     } catch (err) {
       reportClientDiagnostic('ActivateClaimPage.handleSubmit', err);
       if (err instanceof ApiClientError && err.shape.fieldErrors) {
-        setFieldErrors(err.shape.fieldErrors);
+        const mappedErrors = { ...err.shape.fieldErrors };
+        if (mappedErrors.token && !mappedErrors.claimCode) {
+          mappedErrors.claimCode = mappedErrors.token;
+        }
+        setFieldErrors(mappedErrors);
       }
       setErrorMessage(formatUserFacingApiError(err, dict));
     } finally {
@@ -183,6 +228,7 @@ export function ActivateClaimPage({
 
   const handleClaimRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (recoverySubmitting || recoveryCooldown > 0) return;
     setRecoveryMessage(null);
     setRecoveryError(null);
 
@@ -203,7 +249,7 @@ export function ActivateClaimPage({
       setRecoveryError(dict.validation.loginIdentifier);
       return;
     }
-    if (recoveryPassport.trim() && !isValidPassport(recoveryPassport)) {
+    if (appConfig.useDevSandbox && recoveryPassport.trim() && !isValidPassport(recoveryPassport)) {
       setRecoveryError(dict.validation.passportFormat);
       return;
     }
@@ -217,7 +263,7 @@ export function ActivateClaimPage({
       const res = await citizenApi.recoverClaimActivation(
         {
           clientReference: recoveryClientRef.trim(),
-          ...(recoveryPassport.trim()
+          ...(appConfig.useDevSandbox && recoveryPassport.trim()
             ? { passportNumber: recoveryPassport.trim().toUpperCase() }
             : {}),
         },
@@ -235,6 +281,19 @@ export function ActivateClaimPage({
       setRecoverySubmitting(false);
     }
   };
+
+  const labelPlacement = embeddedInModal ? 'top' : 'floating';
+  const showConnectedSignInPrompt =
+    !appConfig.useDevSandbox && !apiMisconfigured && !session?.accessToken;
+
+  const isSubmitReady = appConfig.useDevSandbox
+    ? Boolean(
+        claimCode.trim() &&
+          passportNumber.trim() &&
+          email.trim() &&
+          /^\d{6}$/.test(otpCode.trim())
+      )
+    : Boolean(claimCode.trim() && session?.accessToken);
 
   const content = (
     <>
@@ -255,76 +314,163 @@ export function ActivateClaimPage({
         </Alert>
       )}
 
-      {!appConfig.useDevSandbox && !apiMisconfigured && !session?.accessToken && (
-        <Alert severity="info" sx={{ mb: 2.5 }}>
-          {dict.auth.claimSignInRequiredNotice}
+      {showConnectedSignInPrompt && (
+        <Alert
+          severity="info"
+          sx={{
+            mb: 2.5,
+            '& .MuiAlert-message': {
+              minWidth: 0,
+              width: '100%',
+            },
+          }}
+        >
+          <Typography variant="body2">{dict.auth.claimSignInRequiredNotice}</Typography>
+          <Box sx={{ mt: 1 }}>
+            {embeddedInModal && onSwitchMode ? (
+              <Button
+                type="button"
+                variant="outlined"
+                size="small"
+                onClick={() => onSwitchMode('login')}
+                sx={{
+                  whiteSpace: 'normal',
+                  textAlign: 'center',
+                  lineHeight: 1.35,
+                  maxWidth: '100%',
+                  py: 0.75,
+                }}
+              >
+                {dict.auth.claimSignInAction}
+              </Button>
+            ) : (
+              <Button
+                component={RouterLink}
+                to="/auth/login"
+                variant="outlined"
+                size="small"
+                sx={{
+                  whiteSpace: 'normal',
+                  textAlign: 'center',
+                  lineHeight: 1.35,
+                  maxWidth: '100%',
+                  py: 0.75,
+                }}
+              >
+                {dict.auth.claimSignInAction}
+              </Button>
+            )}
+          </Box>
         </Alert>
       )}
 
       {errorMessage && (
-        <Alert severity={urlExpired ? 'warning' : 'error'} sx={{ mb: 2.5 }}>
+        <Alert severity={urlParams.expired ? 'warning' : 'error'} sx={{ mb: 2.5 }}>
           {errorMessage}
         </Alert>
       )}
 
       <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
-        <Stack spacing={2.5}>
-          <CitizenTextField
-            id="claim-code"
-            label={dict.auth.claimCodeLabel}
-            placeholder={appConfig.useDevSandbox ? 'CLM-YYYY-XXXX' : 'Opaque activation token'}
-            required
-            uppercase={appConfig.useDevSandbox}
-            value={claimCode}
-            errorText={fieldErrors.claimCode}
-            onValueChange={(val) => {
-              setClaimCode(val);
-              setFieldErrors((prev) => ({ ...prev, claimCode: '' }));
-              claimIdempotencyRef.current = null;
-            }}
-          />
-          <CitizenTextField
-            id="claim-passport"
-            label={dict.auth.passportLabel}
-            placeholder="A00000000"
-            required
-            uppercase
-            value={passportNumber}
-            errorText={fieldErrors.passportNumber}
-            onValueChange={(val) => {
-              setPassportNumber(val);
-              setFieldErrors((prev) => ({ ...prev, passportNumber: '' }));
-              claimIdempotencyRef.current = null;
-            }}
-          />
-          <CitizenTextField
-            id="claim-email"
-            label={dict.auth.emailLabel}
-            type="email"
-            required
-            placeholder="name@example.com"
-            value={email}
-            errorText={fieldErrors.email}
-            onValueChange={(val) => {
-              setEmail(val);
-              setFieldErrors((prev) => ({ ...prev, email: '' }));
-              claimIdempotencyRef.current = null;
-            }}
-          />
-          <CitizenNumericField
-            id="claim-otp"
-            label={dict.auth.otpLabel}
-            required
-            digitsOnly
-            maxLength={6}
-            value={otpCode}
-            errorText={fieldErrors.otpCode}
-            onValueChange={(val) => {
-              setOtpCode(val);
-              setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
-              claimIdempotencyRef.current = null;
-            }}
-          />
+        <Stack spacing={2.25}>
+          {appConfig.useDevSandbox ? (
+            <>
+              <CitizenTextField
+                id="claim-code"
+                label={dict.auth.claimCodeLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <KeyOutlinedIcon fontSize="small" /> : undefined}
+                placeholder="CLM-YYYY-XXXX"
+                required
+                uppercase
+                value={claimCode}
+                errorText={fieldErrors.claimCode}
+                onValueChange={(val) => {
+                  setClaimCode(val);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, claimCode: '' }));
+                  claimIdempotencyRef.current = null;
+                }}
+              />
+              <CitizenTextField
+                id="claim-passport"
+                label={dict.auth.passportLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <BadgeOutlinedIcon fontSize="small" /> : undefined}
+                placeholder="A00000000"
+                required
+                uppercase
+                value={passportNumber}
+                errorText={fieldErrors.passportNumber}
+                onValueChange={(val) => {
+                  setPassportNumber(val);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, passportNumber: '' }));
+                  claimIdempotencyRef.current = null;
+                }}
+              />
+              <CitizenTextField
+                id="claim-email"
+                label={dict.auth.emailLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <EmailOutlinedIcon fontSize="small" /> : undefined}
+                type="email"
+                required
+                placeholder="name@example.com"
+                value={email}
+                errorText={fieldErrors.email}
+                onValueChange={(val) => {
+                  setEmail(val);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, email: '' }));
+                  claimIdempotencyRef.current = null;
+                }}
+              />
+              <CitizenNumericField
+                id="claim-otp"
+                label={dict.auth.otpLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
+                required
+                digitsOnly
+                maxLength={6}
+                value={otpCode}
+                errorText={fieldErrors.otpCode}
+                onValueChange={(val) => {
+                  setOtpCode(val);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, otpCode: '' }));
+                  claimIdempotencyRef.current = null;
+                }}
+              />
+            </>
+          ) : (
+            <CitizenTextField
+              id="claim-code"
+              label={dict.auth.activationTokenLabel}
+              labelPlacement={labelPlacement}
+              startIcon={embeddedInModal ? <KeyOutlinedIcon fontSize="small" /> : undefined}
+              placeholder={dict.auth.activationTokenPlaceholder}
+              helperText={dict.auth.activationTokenHelper}
+              required
+              uppercase={false}
+              autoComplete="off"
+              slotProps={{
+                htmlInput: {
+                  spellCheck: false,
+                  autoCapitalize: 'none',
+                },
+              }}
+              value={claimCode}
+              errorText={fieldErrors.claimCode}
+              onValueChange={(val) => {
+                setClaimCode(val);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, claimCode: '' }));
+                claimIdempotencyRef.current = null;
+              }}
+            />
+          )}
+
           {!embeddedInModal && (
             <Button
               type="submit"
@@ -348,7 +494,13 @@ export function ActivateClaimPage({
           aria-expanded={recoveryOpen}
           aria-controls="claim-recovery-panel"
           onClick={() => setRecoveryOpen((prev) => !prev)}
-          sx={{ px: 1, fontWeight: 600 }}
+          sx={{
+            px: 1,
+            fontWeight: 600,
+            whiteSpace: 'normal',
+            textAlign: 'left',
+            justifyContent: 'flex-start',
+          }}
         >
           {dict.auth.claimRecoveryToggle}
         </Button>
@@ -360,7 +512,7 @@ export function ActivateClaimPage({
             noValidate
             sx={{
               mt: 2,
-              p: 2.5,
+              p: { xs: 2, sm: 2.5 },
               borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
               border: '1px solid',
               borderColor: 'divider',
@@ -389,26 +541,34 @@ export function ActivateClaimPage({
               <CitizenTextField
                 id="claim-recovery-ref"
                 label={dict.auth.claimRecoveryRefLabel}
+                labelPlacement={labelPlacement}
+                startIcon={embeddedInModal ? <PersonOutlineIcon fontSize="small" /> : undefined}
                 placeholder="CLM-YYYY-XXXX"
                 required
                 uppercase
                 value={recoveryClientRef}
                 onValueChange={(val) => {
                   setRecoveryClientRef(val);
+                  setRecoveryError(null);
                   claimRecoveryIdempotencyRef.current = null;
                 }}
               />
-              <CitizenTextField
-                id="claim-recovery-passport"
-                label={`${dict.auth.passportLabel} (${dict.common.optional})`}
-                placeholder="A00000000"
-                uppercase
-                value={recoveryPassport}
-                onValueChange={(val) => {
-                  setRecoveryPassport(val);
-                  claimRecoveryIdempotencyRef.current = null;
-                }}
-              />
+              {appConfig.useDevSandbox && (
+                <CitizenTextField
+                  id="claim-recovery-passport"
+                  label={`${dict.auth.passportLabel} (${dict.common.optional})`}
+                  labelPlacement={labelPlacement}
+                  startIcon={embeddedInModal ? <BadgeOutlinedIcon fontSize="small" /> : undefined}
+                  placeholder="A00000000"
+                  uppercase
+                  value={recoveryPassport}
+                  onValueChange={(val) => {
+                    setRecoveryPassport(val);
+                    setRecoveryError(null);
+                    claimRecoveryIdempotencyRef.current = null;
+                  }}
+                />
+              )}
               <Button
                 type="submit"
                 variant="outlined"
@@ -432,7 +592,7 @@ export function ActivateClaimPage({
             onClick={() => onSwitchMode('login')}
             variant="body2"
             underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
           >
             {dict.common.back} · {dict.nav.signIn}
           </MuiLink>
@@ -442,7 +602,7 @@ export function ActivateClaimPage({
             to="/auth/login"
             variant="body2"
             underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
           >
             {dict.common.back} · {dict.nav.signIn}
           </MuiLink>
@@ -459,7 +619,7 @@ export function ActivateClaimPage({
         formId={formId}
         submitLabel={submitting ? dict.common.loading : dict.auth.activateBtn}
         submitDisabled={submitting || apiMisconfigured}
-        submitReady={Boolean(claimCode.trim())}
+        submitReady={isSubmitReady}
         onBack={onBack}
         onClose={onClose}
       >
@@ -474,4 +634,3 @@ export function ActivateClaimPage({
     </AuthLayoutFrame>
   );
 }
-
