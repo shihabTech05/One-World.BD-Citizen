@@ -42,6 +42,7 @@ interface AuthModalContextValue {
   readonly isOpen: boolean;
   readonly mode: AuthModalMode | null;
   readonly options: AuthModalOptions;
+  readonly canGoBack: boolean;
   readonly openAuthModal: (mode: AuthModalMode, options?: AuthModalOptions) => void;
   readonly switchAuthMode: (mode: AuthModalMode, options?: AuthModalOptions) => void;
   readonly goBackInAuthModal: () => void;
@@ -64,6 +65,9 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
   const prevPathnameRef = useRef(location.pathname);
   const activeMode = routeMode ?? localState?.mode ?? null;
   const activeOptions = routeMode ? routeOptions : localState?.options ?? {};
+  const canGoBack = routeMode
+    ? routeHistory.length > 0
+    : Boolean(localState && localState.history.length > 0);
 
   // Redirect already-authenticated users away from /auth/login without creating a navigation loop
   useEffect(() => {
@@ -157,6 +161,7 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
       isOpen: Boolean(activeMode),
       mode: activeMode,
       options: activeOptions,
+      canGoBack,
       openAuthModal,
       switchAuthMode,
       goBackInAuthModal,
@@ -166,6 +171,7 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
     [
       activeMode,
       activeOptions,
+      canGoBack,
       openAuthModal,
       switchAuthMode,
       goBackInAuthModal,
@@ -195,6 +201,7 @@ export function AuthModal() {
     isOpen,
     mode,
     options,
+    canGoBack,
     switchAuthMode,
     goBackInAuthModal,
     closeAuthModal,
@@ -251,7 +258,7 @@ export function AuthModal() {
         <LoginPage
           embeddedInModal
           initialIdentifier={options.initialIdentifier}
-          onBack={goBackInAuthModal}
+          onBack={canGoBack ? goBackInAuthModal : undefined}
           onClose={closeAuthModal}
           onAuthSuccessClose={dismissAuthModalForPortal}
           onSwitchMode={switchAuthMode}
@@ -261,7 +268,7 @@ export function AuthModal() {
         <ActivateClaimPage
           embeddedInModal
           initialIdentifier={options.initialIdentifier}
-          onBack={goBackInAuthModal}
+          onBack={canGoBack ? goBackInAuthModal : undefined}
           onClose={closeAuthModal}
           onAuthSuccessClose={dismissAuthModalForPortal}
           onSwitchMode={switchAuthMode}
@@ -271,7 +278,7 @@ export function AuthModal() {
         <RecoveryPage
           embeddedInModal
           initialIdentifier={options.initialIdentifier}
-          onBack={goBackInAuthModal}
+          onBack={canGoBack ? goBackInAuthModal : undefined}
           onClose={closeAuthModal}
           onAuthSuccessClose={dismissAuthModalForPortal}
           onSwitchMode={switchAuthMode}

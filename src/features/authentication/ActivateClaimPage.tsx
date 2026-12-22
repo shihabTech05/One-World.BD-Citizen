@@ -588,30 +588,32 @@ export function ActivateClaimPage({
         </Collapse>
       </Box>
 
-      <Box sx={{ mt: 1.5 }}>
-        {embeddedInModal && onSwitchMode ? (
-          <MuiLink
-            component="button"
-            type="button"
-            onClick={() => onSwitchMode('login')}
-            variant="body2"
-            underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
-          >
-            {dict.common.back} · {dict.nav.signIn}
-          </MuiLink>
-        ) : (
-          <MuiLink
-            component={RouterLink}
-            to="/auth/login"
-            variant="body2"
-            underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
-          >
-            {dict.common.back} · {dict.nav.signIn}
-          </MuiLink>
-        )}
-      </Box>
+      {(!embeddedInModal || (!onBack && !showConnectedSignInPrompt)) && (
+        <Box sx={{ mt: 1.5 }}>
+          {embeddedInModal && onSwitchMode ? (
+            <MuiLink
+              component="button"
+              type="button"
+              onClick={() => onSwitchMode('login')}
+              variant="body2"
+              underline="hover"
+              sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
+            >
+              {dict.common.back} · {dict.nav.signIn}
+            </MuiLink>
+          ) : (
+            <MuiLink
+              component={RouterLink}
+              to="/auth/login"
+              variant="body2"
+              underline="hover"
+              sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
+            >
+              {dict.common.back} · {dict.nav.signIn}
+            </MuiLink>
+          )}
+        </Box>
+      )}
     </>
   );
 

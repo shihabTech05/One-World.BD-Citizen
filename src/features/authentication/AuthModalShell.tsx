@@ -106,14 +106,16 @@ export function AuthModalShell({
         }}
       >
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>
-          <IconButton
-            type="button"
-            onClick={onBack ?? onClose}
-            aria-label={dict.auth.modalBackLabel}
-            sx={headerIconButtonSx}
-          >
-            <ArrowBackIcon sx={{ fontSize: 20 }} />
-          </IconButton>
+          {onBack ? (
+            <IconButton
+              type="button"
+              onClick={onBack}
+              aria-label={dict.auth.modalBackLabel}
+              sx={headerIconButtonSx}
+            >
+              <ArrowBackIcon sx={{ fontSize: 20 }} />
+            </IconButton>
+          ) : null}
           <Typography
             id={titleId}
             variant="h6"

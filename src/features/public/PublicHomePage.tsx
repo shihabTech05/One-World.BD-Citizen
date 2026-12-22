@@ -95,56 +95,23 @@ function WellbeingGuidesSection() {
         borderColor: 'divider',
       }}
     >
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={2}
-        sx={{
-          alignItems: { xs: 'flex-start', sm: 'flex-end' },
-          justifyContent: 'space-between',
-          mb: 3.5,
-        }}
-      >
-        <Box>
-          <Typography
-            variant="h3"
-            component="h3"
-            sx={{
-              fontSize: { xs: '1.25rem', md: '1.5rem' },
-              fontWeight: 700,
-              color: DESIGN_TOKENS.colors.inkPrimary,
-              letterSpacing: '-0.015em',
-            }}
-          >
-            {dict.wellbeing.title}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 660 }}>
-            {dict.wellbeing.subtitle}
-          </Typography>
-        </Box>
-        <MuiLink
-          component={RouterLink}
-          to="/wellbeing"
-          underline="none"
+      <Box sx={{ mb: 3.5 }}>
+        <Typography
+          variant="h3"
+          component="h2"
           sx={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 0.75,
-            minHeight: 40,
-            fontSize: '0.9375rem',
-            fontWeight: 600,
-            color: DESIGN_TOKENS.colors.brandPrimary,
-            whiteSpace: 'nowrap',
-            flexShrink: 0,
-            '& svg': {
-              transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
-            },
-            '&:hover svg': { transform: 'translateX(4px)' },
+            fontSize: { xs: '1.25rem', md: '1.5rem' },
+            fontWeight: 700,
+            color: DESIGN_TOKENS.colors.inkPrimary,
+            letterSpacing: '-0.015em',
           }}
         >
-          {dict.publicHome.wellbeingTeaserCta}
-          <ArrowForwardIcon sx={{ fontSize: 17 }} aria-hidden="true" />
-        </MuiLink>
-      </Stack>
+          {dict.wellbeing.title}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 660 }}>
+          {dict.wellbeing.subtitle}
+        </Typography>
+      </Box>
 
       {isLoading ? (
         <LoadingSkeleton rows={2} />

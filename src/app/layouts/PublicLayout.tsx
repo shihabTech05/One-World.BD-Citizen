@@ -24,7 +24,6 @@ import {
   KeyOutlined as KeyOutlinedIcon,
   LoginOutlined as LoginOutlinedIcon,
   Menu as MenuIcon,
-  VerifiedUserOutlined as VerifiedUserOutlinedIcon,
   VolunteerActivismOutlined as VolunteerActivismOutlinedIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
@@ -65,76 +64,6 @@ export function PublicLayout() {
         backgroundColor: 'background.default',
       }}
     >
-      {/* Institutional Utility Strip */}
-      <Box
-        sx={{
-          display: { xs: 'none', md: 'block' },
-          background: `linear-gradient(90deg, ${DESIGN_TOKENS.colors.brandPrimaryDark} 0%, ${DESIGN_TOKENS.colors.brandPrimary} 100%)`,
-          color: '#FFFFFF',
-          borderBottom: '1px solid rgba(255,255,255,0.12)',
-        }}
-      >
-        <Container maxWidth="lg">
-          <Stack
-            direction="row"
-            sx={{
-              minHeight: 38,
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 2,
-              py: 0.5,
-            }}
-          >
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-              <VerifiedUserOutlinedIcon sx={{ fontSize: 16, opacity: 0.92, flexShrink: 0 }} aria-hidden="true" />
-              <Typography
-                variant="body2"
-                noWrap
-                sx={{ color: 'rgba(255,255,255,0.92)', fontWeight: 500, fontSize: '0.8125rem' }}
-              >
-                {dict.brand.tagline}
-              </Typography>
-            </Stack>
-            <MuiLink
-              component={RouterLink}
-              to="/auth/activate"
-              onClick={(e) => {
-                e.preventDefault();
-                openAuthModal('activate');
-              }}
-              underline="none"
-              sx={{
-                color: '#FFFFFF',
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 0.5,
-                flexShrink: 0,
-                whiteSpace: 'nowrap',
-                opacity: 0.95,
-                transition: 'opacity 150ms ease',
-                '& svg': {
-                  transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
-                },
-                '&:hover': {
-                  opacity: 1,
-                  '& svg': { transform: 'translateX(3px)' },
-                },
-                '&:focus-visible': {
-                  outline: '2px solid #FFFFFF',
-                  outlineOffset: 3,
-                  borderRadius: '4px',
-                },
-              }}
-            >
-              {dict.publicHome.claimActionLabel}
-              <ArrowForwardIcon sx={{ fontSize: 15 }} aria-hidden="true" />
-            </MuiLink>
-          </Stack>
-        </Container>
-      </Box>
-
       {/* Sticky Main Header */}
       <AppBar
         position="sticky"
@@ -447,48 +376,70 @@ export function PublicLayout() {
                 {dict.publicHome.footerAccessGroup}
               </Typography>
               <Stack spacing={0.25}>
-                <MuiLink
-                  component={RouterLink}
-                  to="/auth/login"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openAuthModal('login');
-                  }}
-                  underline="hover"
-                  color="text.secondary"
-                  sx={{
-                    py: 0.75,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    minHeight: 44,
-                    fontSize: '0.9375rem',
-                    transition: 'color 150ms ease',
-                    '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
-                  }}
-                >
-                  {dict.nav.signIn}
-                </MuiLink>
-                <MuiLink
-                  component={RouterLink}
-                  to="/auth/activate"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openAuthModal('activate');
-                  }}
-                  underline="hover"
-                  color="text.secondary"
-                  sx={{
-                    py: 0.75,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    minHeight: 44,
-                    fontSize: '0.9375rem',
-                    transition: 'color 150ms ease',
-                    '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
-                  }}
-                >
-                  {dict.nav.activateClaim}
-                </MuiLink>
+                {isAuthenticated ? (
+                  <MuiLink
+                    component={RouterLink}
+                    to={portalDestination}
+                    underline="hover"
+                    color="text.secondary"
+                    sx={{
+                      py: 0.75,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      minHeight: 44,
+                      fontSize: '0.9375rem',
+                      transition: 'color 150ms ease',
+                      '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
+                    }}
+                  >
+                    {dict.nav.portal}
+                  </MuiLink>
+                ) : (
+                  <>
+                    <MuiLink
+                      component={RouterLink}
+                      to="/auth/login"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openAuthModal('login');
+                      }}
+                      underline="hover"
+                      color="text.secondary"
+                      sx={{
+                        py: 0.75,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        minHeight: 44,
+                        fontSize: '0.9375rem',
+                        transition: 'color 150ms ease',
+                        '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
+                      }}
+                    >
+                      {dict.nav.signIn}
+                    </MuiLink>
+                    <MuiLink
+                      component={RouterLink}
+                      to="/auth/activate"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openAuthModal('activate');
+                      }}
+                      underline="hover"
+                      color="text.secondary"
+                      sx={{
+                        py: 0.75,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        minHeight: 44,
+                        fontSize: '0.9375rem',
+                        transition: 'color 150ms ease',
+                        '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
+                      }}
+                    >
+                      {dict.nav.activateClaim}
+                    </MuiLink>
+                  </>
+                )}
               </Stack>
             </Grid>
           </Grid>

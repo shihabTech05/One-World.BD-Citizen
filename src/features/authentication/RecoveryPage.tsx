@@ -491,30 +491,32 @@ export function RecoveryPage({
                 {submitting ? dict.common.loading : dict.auth.recoveryBtn}
               </Button>
             )}
-            <Box>
-              {embeddedInModal && onSwitchMode ? (
-                <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => onSwitchMode('login')}
-                  variant="body2"
-                  underline="hover"
-                  sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
-                >
-                  {dict.common.back} · {dict.nav.signIn}
-                </MuiLink>
-              ) : (
-                <MuiLink
-                  component={RouterLink}
-                  to="/auth/login"
-                  variant="body2"
-                  underline="hover"
-                  sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
-                >
-                  {dict.common.back} · {dict.nav.signIn}
-                </MuiLink>
-              )}
-            </Box>
+            {(!embeddedInModal || !onBack) && (
+              <Box>
+                {embeddedInModal && onSwitchMode ? (
+                  <MuiLink
+                    component="button"
+                    type="button"
+                    onClick={() => onSwitchMode('login')}
+                    variant="body2"
+                    underline="hover"
+                    sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+                  >
+                    {dict.common.back} · {dict.nav.signIn}
+                  </MuiLink>
+                ) : (
+                  <MuiLink
+                    component={RouterLink}
+                    to="/auth/login"
+                    variant="body2"
+                    underline="hover"
+                    sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+                  >
+                    {dict.common.back} · {dict.nav.signIn}
+                  </MuiLink>
+                )}
+              </Box>
+            )}
           </Stack>
         </Box>
       )}
@@ -577,7 +579,7 @@ export function RecoveryPage({
             ? () => onSwitchMode?.('login', { initialIdentifier: identifier.trim() })
             : undefined
         }
-        onBack={handleModalBack}
+        onBack={step === 'REQUEST' ? onBack : handleModalBack}
         onClose={onClose}
       >
         {content}
