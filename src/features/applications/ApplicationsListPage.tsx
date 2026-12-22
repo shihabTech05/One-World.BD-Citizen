@@ -22,6 +22,10 @@ import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators'
 import type { CitizenApplication } from '../../api/contracts/types';
 import { formatDateTime } from '../../utilities/format';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
+import {
+  compareApplicationsBySubmittedDesc,
+  getApplicationSubmittedTimestamp as getSubmittedTimestamp,
+} from './applicationOrdering';
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50];
 const DEFAULT_PAGE_SIZE = 20;
@@ -33,24 +37,6 @@ const CLIENT_VISIBLE_STATUS_OPTIONS = [
   'REPORT_RELEASED',
   'CANCELLED',
 ] as const;
-
-function getSubmittedTimestamp(row: CitizenApplication): string | undefined {
-  return row.submittedAt || row.createdAt || undefined;
-}
-
-function compareApplicationsBySubmittedDesc(a: CitizenApplication, b: CitizenApplication): number {
-  const aIso = getSubmittedTimestamp(a);
-  const bIso = getSubmittedTimestamp(b);
-  const aMs = aIso ? Date.parse(aIso) : Number.NaN;
-  const bMs = bIso ? Date.parse(bIso) : Number.NaN;
-  const aValid = Number.isFinite(aMs);
-  const bValid = Number.isFinite(bMs);
-
-  if (aValid && bValid && aMs !== bMs) return bMs - aMs;
-  if (aValid && !bValid) return -1;
-  if (!aValid && bValid) return 1;
-  return b.applicationId.localeCompare(a.applicationId);
-}
 
 function getCaseVisual(status: string) {
   if (status === 'REPORT_RELEASED') {

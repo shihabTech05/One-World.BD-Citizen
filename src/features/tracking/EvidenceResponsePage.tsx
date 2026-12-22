@@ -377,12 +377,29 @@ export function EvidenceResponsePage() {
         <Alert severity="info" sx={{ mb: 2.5 }}>
           {message}
         </Alert>
-        <Button
-          variant="outlined"
-          onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
-        >
-          {dict.common.back}
-        </Button>
+        <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          <Button
+            variant="outlined"
+            onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+          >
+            {dict.common.back}
+          </Button>
+          {pinnedResolution.status === 'VERSION_CHANGED' && (
+            <Button
+              variant="contained"
+              onClick={() => {
+                setPinnedRequestVersion(null);
+                retryStateRef.current = null;
+                setErrorMsg(null);
+                setIsConflictError(false);
+                void appQuery.refetch();
+                void requestsQuery.refetch();
+              }}
+            >
+              {dict.common.refresh}
+            </Button>
+          )}
+        </Stack>
       </Box>
     );
   }
@@ -463,8 +480,10 @@ export function EvidenceResponsePage() {
                 onClick={() => {
                   setIsConflictError(false);
                   setErrorMsg(null);
-                  appQuery.refetch();
-                  requestsQuery.refetch();
+                  setPinnedRequestVersion(null);
+                  retryStateRef.current = null;
+                  void appQuery.refetch();
+                  void requestsQuery.refetch();
                 }}
               >
                 {dict.common.refresh}

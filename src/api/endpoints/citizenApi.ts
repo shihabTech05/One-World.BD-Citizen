@@ -3021,7 +3021,11 @@ export const citizenApi = {
     const applications = await citizenApi.listApplications(accessToken, signal, options);
     const collected: VerificationReport[] = [];
     for (const app of applications) {
-      if (app.status !== 'REPORT_RELEASED' && app.reports.length === 0) {
+      if (
+        app.status !== 'REPORT_RELEASED' &&
+        !app.allowedActions.includes('VIEW_REPORT') &&
+        app.reports.length === 0
+      ) {
         continue;
       }
       const projection = await citizenApi.getReleasedReport(

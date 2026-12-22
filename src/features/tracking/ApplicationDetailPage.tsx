@@ -31,6 +31,7 @@ import { citizenApi } from '../../api/endpoints/citizenApi';
 import { ApiClientError } from '../../api/client/httpClient';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
+import { hasAccountPermission } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -257,13 +258,18 @@ export function ApplicationDetailPage() {
       (!appQuery.data.trackingOnly || appQuery.data.allowedActions.includes('RESPOND_EVIDENCE'))),
   });
 
+  const canViewReports = hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS');
+
   const releasedReportQuery = useQuery({
     queryKey: citizenQueryKeys.releasedReport(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getReleasedReport(accessToken, applicationId!, signal),
     enabled: Boolean(
       accessToken &&
         applicationId &&
-        (appQuery.data?.status === 'REPORT_RELEASED' || (appQuery.data?.reports.length ?? 0) > 0)
+        canViewReports &&
+        (appQuery.data?.status === 'REPORT_RELEASED' ||
+          appQuery.data?.allowedActions.includes('VIEW_REPORT') ||
+          (appQuery.data?.reports.length ?? 0) > 0)
     ),
   });
 
@@ -304,7 +310,10 @@ export function ApplicationDetailPage() {
           appQuery.refetch();
           refQuery.refetch();
           requestsQuery.refetch();
-          if (appQuery.data?.status === 'REPORT_RELEASED' || (appQuery.data?.reports.length ?? 0) > 0) {
+          if (
+            canViewReports &&
+            (appQuery.data?.status === 'REPORT_RELEASED' || (appQuery.data?.reports.length ?? 0) > 0)
+          ) {
             releasedReportQuery.refetch();
           }
         }}
@@ -327,6 +336,7 @@ export function ApplicationDetailPage() {
   // Never authorize viewing from cached embedded app.reports while A80 is loading,
   // failed, denied, withdrawn, or superseded.
   const releasedReport =
+    canViewReports &&
     releasedReportQuery.isSuccess &&
     releasedReportQuery.data &&
     !releasedReportQuery.data.withdrawn &&

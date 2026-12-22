@@ -35,6 +35,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { appConfig } from '../../app/configuration/env';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
+import { hasAccountPermission } from '../../app/configuration/sessionRules';
 import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
 import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
@@ -634,9 +635,9 @@ export function ProfilePage() {
                     app.allowedActions.includes('RESPOND_EVIDENCE') &&
                     app.evidenceRequests.some((req) => req.status === 'OPEN');
                   const hasReleasedReport =
-                    app.status === 'REPORT_RELEASED' ||
-                    app.allowedActions.includes('VIEW_REPORT') ||
-                    app.reports.some((rep) => rep.status === 'RELEASED');
+                    hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS') &&
+                    (app.status === 'REPORT_RELEASED' ||
+                      app.allowedActions.includes('VIEW_REPORT'));
                   const employerName = app.formData.fm05.fm05_serbia_employer_name?.trim();
 
                   return (
@@ -720,6 +721,7 @@ export function ProfilePage() {
                             flexShrink: 0,
                             '& > button': {
                               borderRadius: '10px',
+                              minHeight: 44,
                               flex: { xs: '1 1 auto', md: '0 0 auto' },
                             },
                           }}
