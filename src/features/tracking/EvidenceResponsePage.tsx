@@ -102,7 +102,12 @@ export function EvidenceResponsePage() {
   });
 
   const app = appQuery.data;
-  const resolvedRequests = requestsQuery.data ?? app?.evidenceRequests ?? [];
+  const resolvedRequests =
+    requestsQuery.data !== undefined
+      ? requestsQuery.data
+      : requestsQuery.isError
+        ? []
+        : (app?.evidenceRequests ?? []);
   const pinnedResolution = resolvePinnedOpenRequest(
     resolvedRequests,
     pinnedRequestId,
@@ -141,7 +146,15 @@ export function EvidenceResponsePage() {
           statusCode: 403,
         });
       }
-      const latestRequests = requestsQuery.data ?? app.evidenceRequests;
+      if (requestsQuery.isError || requestsQuery.data === undefined) {
+        throw new ApiClientError({
+          code: 'CONFLICT_REVISION',
+          message: dict.evidence.noOpenRequest,
+          operationId: 'A27',
+          statusCode: 409,
+        });
+      }
+      const latestRequests = requestsQuery.data;
       const resolved = resolvePinnedOpenRequest(
         latestRequests,
         pinnedRequestId,
@@ -155,7 +168,11 @@ export function EvidenceResponsePage() {
           statusCode: 409,
         });
       }
-      if (resolved.status === 'VERSION_CHANGED' && !responseAttachment) {
+      const latestVersionForCheck = resolved.request.version ?? resolved.request.revision;
+      if (
+        resolved.status === 'VERSION_CHANGED' &&
+        (!responseAttachment || responseAttachment.parentVersion !== latestVersionForCheck)
+      ) {
         throw new ApiClientError({
           code: 'CONFLICT_REVISION',
           message: dict.evidence.missingRequestVersion,
@@ -336,13 +353,16 @@ export function EvidenceResponsePage() {
   const permittedByServer = app.allowedActions.includes('RESPOND_EVIDENCE');
 
   if (!openRequest || !permittedByServer || !hasValidVersion || expired) {
-    const message = !openRequest
-      ? dict.evidence.noOpenRequest
-      : expired
-        ? dict.evidence.expiredNotice
-        : !hasValidVersion
-          ? dict.evidence.missingRequestVersion
-          : dict.evidence.unavailableNotice;
+    const message =
+      pinnedResolution.status === 'VERSION_CHANGED'
+        ? dict.evidence.missingRequestVersion
+        : !openRequest
+          ? dict.evidence.noOpenRequest
+          : expired
+            ? dict.evidence.expiredNotice
+            : !hasValidVersion
+              ? dict.evidence.missingRequestVersion
+              : dict.evidence.unavailableNotice;
 
     return (
       <Box>

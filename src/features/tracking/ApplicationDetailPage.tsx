@@ -314,23 +314,25 @@ export function ApplicationDetailPage() {
 
   const app = appQuery.data;
   const resolvedRequests =
-    requestsQuery.data && requestsQuery.data.length > 0
+    requestsQuery.data !== undefined
       ? requestsQuery.data
-      : app.evidenceRequests;
+      : requestsQuery.isLoading || requestsQuery.isError
+        ? []
+        : app.evidenceRequests;
   const hasOpenEvidenceRequest = resolvedRequests.some((req) => req.status === 'OPEN');
   const canRespondEvidence =
     app.allowedActions.includes('RESPOND_EVIDENCE') && hasOpenEvidenceRequest;
   const canViewReceipt = app.allowedActions.includes('VIEW_RECEIPT');
 
-  const embeddedReleased = app.reports.find((r) => r.status === 'RELEASED');
+  // Never authorize viewing from cached embedded app.reports while A80 is loading,
+  // failed, denied, withdrawn, or superseded.
   const releasedReport =
-    releasedReportQuery.data !== undefined
-      ? releasedReportQuery.data &&
-        !releasedReportQuery.data.withdrawn &&
-        releasedReportQuery.data.status === 'RELEASED'
-        ? releasedReportQuery.data
-        : undefined
-      : embeddedReleased;
+    releasedReportQuery.isSuccess &&
+    releasedReportQuery.data &&
+    !releasedReportQuery.data.withdrawn &&
+    releasedReportQuery.data.status === 'RELEASED'
+      ? releasedReportQuery.data
+      : undefined;
 
   const claimStatusLabel =
     app.citizenClaimStatus && Object.prototype.hasOwnProperty.call(dict.status, app.citizenClaimStatus)
@@ -362,7 +364,7 @@ export function ApplicationDetailPage() {
                 size="small"
                 startIcon={<ReceiptLongOutlinedIcon />}
                 onClick={() => setReceiptOpen(true)}
-                sx={{ minHeight: 40, borderRadius: '10px' }}
+                sx={{ minHeight: 44, borderRadius: '10px' }}
               >
                 {dict.tracking.viewReceipt}
               </Button>
@@ -374,18 +376,18 @@ export function ApplicationDetailPage() {
                 size="small"
                 startIcon={<UploadFileOutlinedIcon />}
                 onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
-                sx={{ minHeight: 40, borderRadius: '10px' }}
+                sx={{ minHeight: 44, borderRadius: '10px' }}
               >
                 {dict.tracking.respondEvidence}
               </Button>
             )}
-            {(releasedReport || app.allowedActions.includes('VIEW_REPORT')) && (
+            {Boolean(releasedReport) && (
               <Button
                 variant="contained"
                 size="small"
                 startIcon={<VerifiedUserOutlinedIcon />}
                 onClick={() => navigate('/portal/reports')}
-                sx={{ minHeight: 40, borderRadius: '10px' }}
+                sx={{ minHeight: 44, borderRadius: '10px' }}
               >
                 {dict.tracking.viewReport}
               </Button>

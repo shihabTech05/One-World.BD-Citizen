@@ -68,6 +68,23 @@ export function ReportViewer({
     };
   }, []);
 
+  useEffect(() => {
+    setDownloadedNotice(false);
+    setDownloadError(null);
+    if (report.status !== 'RELEASED') {
+      for (const timer of revokeTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      revokeTimersRef.current = [];
+      for (const url of blobUrlsToRevokeRef.current) {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+      }
+      blobUrlsToRevokeRef.current.clear();
+    }
+  }, [report.reportId, report.status]);
+
   // Only allow authorized downloads for active RELEASED reports with a server authorization callback.
   const canDownload = report.status === 'RELEASED' && typeof onAuthorizeDownload === 'function';
 

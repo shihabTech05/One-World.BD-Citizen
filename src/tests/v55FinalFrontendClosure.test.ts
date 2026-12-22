@@ -254,9 +254,9 @@ test('V5.5 — ApplicationsListPage, ApplicationDetailPage, and EvidenceResponse
     'EvidenceResponsePage ErrorState onRetry must refetch its application and request queries'
   );
   assert.ok(
-    evidenceSrc.includes('requestsQuery.data ?? app?.evidenceRequests') &&
-      evidenceSrc.includes('requestsQuery.data ?? app.evidenceRequests'),
-    'An empty authoritative A16 request list must not be replaced by stale CaseView evidenceRequests'
+    evidenceSrc.includes('requestsQuery.data !== undefined') &&
+      evidenceSrc.includes('requestsQuery.isError || requestsQuery.data === undefined'),
+    'An empty or failed authoritative A70 request list must never fall back to stale CaseView evidenceRequests'
   );
 });
 

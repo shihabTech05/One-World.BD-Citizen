@@ -174,10 +174,10 @@ export function ApplicationsListPage() {
             size="small"
             variant="text"
             endIcon={<ChevronRightIcon sx={{ fontSize: 18 }} />}
-            sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}
+            sx={{ whiteSpace: 'nowrap', fontWeight: 600, minHeight: 40 }}
             onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
           >
-            {dict.common.open}
+            {dict.tracking.viewApplication}
           </Button>
         ),
       },

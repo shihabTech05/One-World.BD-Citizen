@@ -259,6 +259,7 @@ export function NotificationsPage() {
                             variant="text"
                             disabled={markReadMutation.isPending || markAllMutation.isPending}
                             onClick={() => markReadMutation.mutate(item.notificationId)}
+                            sx={{ minHeight: 40, whiteSpace: 'normal', textAlign: 'left' }}
                           >
                             {dict.notifications.markRead}
                           </Button>
@@ -268,7 +269,7 @@ export function NotificationsPage() {
                             size="small"
                             variant="outlined"
                             endIcon={<ArrowForwardIcon sx={{ fontSize: 16 }} />}
-                            sx={{ borderRadius: '10px' }}
+                            sx={{ borderRadius: '10px', minHeight: 40, whiteSpace: 'normal' }}
                             onClick={() => {
                               if (!safeTarget) {
                                 setUnavailableNotice(true);
