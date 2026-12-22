@@ -330,9 +330,9 @@ export const sr: TranslationDictionary = {
     simulationCodeModeLabel: 'Симулациони код',
     managedLoginModeLabel: 'Издати налог',
     simulationCodeLabel: 'Шестоцифрени симулациони код за пријаву',
-    simulationCodePlaceholder: 'Унесите шестоцифрени код (нпр. 111111)',
+    simulationCodePlaceholder: 'Унесите шестоцифрени код за пријаву',
     simulationCodeHelper:
-      'Унесите системски издати шестоцифрени код за плаћени синтетички предмет. Пример кодова: 111111 · 222222 · 333333',
+      'Унесите системски издати шестоцифрени код за ваш плаћени предмет.',
     simulationIsolationBanner:
       'Изолован симулациони приступ: Синтетички тест профили и потврде су строго одвојени од продукционих налога и стварних пријава.',
     simulationCodeNeutralError:
@@ -340,6 +340,9 @@ export const sr: TranslationDictionary = {
     simulationRecoveryTitle: 'Упутство за опоравак симулационог кода',
     simulationRecoveryGuidance:
       'Ова синтетичка симулација не користи спољни СМС или е-пошту. Користите издати шестоцифрени код или контактирајте овлашћену One World.BD канцеларију. Опоравак лозинке за продукционе налоге остаје доступан испод.',
+    recoveryOfficeGuidanceTitle: 'Подршка за приступ преко канцеларије',
+    recoveryOfficeGuidanceBody:
+      'Ако не можете да приступите издатом коду за пријаву или подацима, контактирајте овлашћену One World.BD канцеларију са референцом предмета. Захтев за опоравак испод важи само за одговарајуће управљане налоге.',
   },
   dashboard: {
     individualTitle: 'Почетна',

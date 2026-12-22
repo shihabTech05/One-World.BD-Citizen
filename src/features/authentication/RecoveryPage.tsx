@@ -458,10 +458,14 @@ export function RecoveryPage({
           <Stack spacing={2.25}>
             <Alert severity="info">
               <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
-                {dict.auth.simulationRecoveryTitle}
+                {appConfig.useDevSandbox
+                  ? dict.auth.simulationRecoveryTitle
+                  : dict.auth.recoveryOfficeGuidanceTitle}
               </Typography>
               <Typography variant="body2">
-                {dict.auth.simulationRecoveryGuidance}
+                {appConfig.useDevSandbox
+                  ? dict.auth.simulationRecoveryGuidance
+                  : dict.auth.recoveryOfficeGuidanceBody}
               </Typography>
             </Alert>
             {embeddedInModal && (

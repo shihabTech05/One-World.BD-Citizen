@@ -14,6 +14,7 @@ import {
   hasAccountPermission,
   isEligibleIndividualClient,
   isRetiredCitizenPath,
+  isValidApplicationRouteId,
   resolvePostAuthDestination,
   sanitizeInternalRedirect,
 } from '../configuration/sessionRules';
@@ -233,10 +234,10 @@ function PortalIndexRedirect() {
 
 function RedirectToApplicationDetail() {
   const { applicationId } = useParams<{ applicationId: string }>();
-  if (!applicationId || applicationId.toLowerCase() === 'new') {
+  if (!isValidApplicationRouteId(applicationId)) {
     return <Navigate to="/portal/applications" replace />;
   }
-  return <Navigate to={`/portal/applications/${encodeURIComponent(applicationId)}`} replace />;
+  return <Navigate to={`/portal/applications/${encodeURIComponent(applicationId!.trim())}`} replace />;
 }
 
 export function AppRouter() {

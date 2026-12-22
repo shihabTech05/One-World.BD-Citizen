@@ -23,6 +23,16 @@ export function isValidSimulationLoginCode(value: string): boolean {
   return /^\d{6}$/.test(value.trim());
 }
 
+export function isValidApplicationRouteId(value: string | undefined | null): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128) return false;
+  if (trimmed.toLowerCase() === 'new') return false;
+  if (trimmed === '.' || trimmed === '..' || trimmed.includes('..')) return false;
+  if (/[\\/\s\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  return true;
+}
+
 export function sanitizeInternalRedirect(
   candidate: string | null | undefined,
   fallback: string

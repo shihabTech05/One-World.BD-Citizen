@@ -129,11 +129,22 @@ export function ProfilePage() {
   const [receiptDownloaded, setReceiptDownloaded] = useState(false);
   const [editing, setEditing] = useState(false);
 
+  useEffect(() => {
+    setSelectedReceiptApp(null);
+    setReceiptDownloaded(false);
+    setEditing(false);
+  }, [user?.userId, sessionGeneration]);
+
+  const selectedCanViewReceipt = Boolean(
+    selectedReceiptApp?.allowedActions.includes('VIEW_RECEIPT') &&
+      selectedReceiptApp.paymentStatus === 'PAID'
+  );
+
   const receiptQuery = useQuery({
-    queryKey: ['citizen', queryScope, 'receipt', selectedReceiptApp?.applicationId],
+    queryKey: citizenQueryKeys.paymentReceipt(queryScope, selectedReceiptApp?.applicationId),
     queryFn: ({ signal }) =>
       citizenApi.getPaymentReceipt(accessToken, selectedReceiptApp!.applicationId, signal, { locale: language }),
-    enabled: Boolean(selectedReceiptApp && accessToken),
+    enabled: Boolean(selectedReceiptApp && selectedCanViewReceipt && accessToken),
     retry: false,
   });
 

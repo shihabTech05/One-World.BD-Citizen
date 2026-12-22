@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -246,8 +246,16 @@ export function DocumentUploader({
   const [authorizedPreview, setAuthorizedPreview] = useState<AuthorizedDocumentPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewRequestSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      previewRequestSeqRef.current += 1;
+    };
+  }, []);
 
   const handleOpenPreview = async (doc: ApplicationDocument) => {
+    const seq = ++previewRequestSeqRef.current;
     setPreviewDoc(doc);
     setAuthorizedPreview(null);
     setPreviewError(null);
@@ -255,12 +263,21 @@ export function DocumentUploader({
     setPreviewLoading(true);
     try {
       const grant = await onAuthorizePreview(doc.documentId);
+      if (previewRequestSeqRef.current !== seq) {
+        if (grant.previewUrl && grant.previewUrl.startsWith('blob:') && typeof URL !== 'undefined') {
+          URL.revokeObjectURL(grant.previewUrl);
+        }
+        return;
+      }
       setAuthorizedPreview(grant);
     } catch (err) {
+      if (previewRequestSeqRef.current !== seq) return;
       reportClientDiagnostic('DocumentUploader.openPreview', err);
       setPreviewError(formatUserFacingApiError(err, dict));
     } finally {
-      setPreviewLoading(false);
+      if (previewRequestSeqRef.current === seq) {
+        setPreviewLoading(false);
+      }
     }
   };
 
@@ -424,9 +441,11 @@ export function DocumentUploader({
         error={previewError}
         open={Boolean(previewDoc)}
         onClose={() => {
+          previewRequestSeqRef.current += 1;
           setPreviewDoc(null);
           setAuthorizedPreview(null);
           setPreviewError(null);
+          setPreviewLoading(false);
         }}
       />
     </>

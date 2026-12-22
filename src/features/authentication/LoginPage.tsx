@@ -98,6 +98,13 @@ export function LoginPage({
     }
   }, [initialIdentifier]);
 
+  React.useEffect(() => {
+    return () => {
+      setSimulationCode('');
+      setPassword('');
+    };
+  }, []);
+
   const sandboxSuggestions = React.useMemo<readonly LoginIdentifierSuggestion[]>(() => {
     if (!SHOW_DEV_SANDBOX_HELPERS) return [];
     return [
@@ -189,6 +196,8 @@ export function LoginPage({
           loginCode: simulationCode.trim(),
         });
         setAuthenticatedSession(session);
+        setSimulationCode('');
+        setPassword('');
         (onAuthSuccessClose ?? onClose)?.();
         const requestedFrom = (location.state as { from?: string } | null)?.from;
         navigate(resolvePostAuthDestination(session.user, requestedFrom ?? '/portal/profile'), {
@@ -238,6 +247,8 @@ export function LoginPage({
         password,
       });
       setAuthenticatedSession(session);
+      setPassword('');
+      setSimulationCode('');
       setRecentIdentifiers(saveRecentLoginIdentifier(identifier.trim()));
       (onAuthSuccessClose ?? onClose)?.();
       const requestedFrom = (location.state as { from?: string } | null)?.from;
@@ -271,6 +282,8 @@ export function LoginPage({
   const handleModeSwitch = (nextMode: 'code' | 'managed') => {
     if (nextMode === loginMode) return;
     setLoginMode(nextMode);
+    setSimulationCode('');
+    setPassword('');
     setErrorMessage(null);
     setFieldErrors({});
     setVerificationRequiredError(false);
@@ -504,9 +517,11 @@ export function LoginPage({
         <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
           {loginMode === 'code' ? (
             <Stack spacing={2}>
-              <Alert severity="info" sx={{ py: 0.75 }}>
-                {dict.auth.simulationIsolationBanner}
-              </Alert>
+              {SHOW_DEV_SANDBOX_HELPERS && (
+                <Alert severity="info" sx={{ py: 0.75 }}>
+                  {dict.auth.simulationIsolationBanner}
+                </Alert>
+              )}
               <CitizenNumericField
                 id="login-simulation-code"
                 label={dict.auth.simulationCodeLabel}
@@ -647,7 +662,9 @@ export function LoginPage({
         <Stack spacing={2.5}>
           {loginMode === 'code' ? (
             <>
-              <Alert severity="info">{dict.auth.simulationIsolationBanner}</Alert>
+              {SHOW_DEV_SANDBOX_HELPERS && (
+                <Alert severity="info">{dict.auth.simulationIsolationBanner}</Alert>
+              )}
               <CitizenNumericField
                 id="login-simulation-code"
                 label={dict.auth.simulationCodeLabel}

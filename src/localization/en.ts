@@ -324,9 +324,9 @@ export const en = {
     simulationCodeModeLabel: 'Simulation Code',
     managedLoginModeLabel: 'Issued Account',
     simulationCodeLabel: '6-Digit Simulation Login Code',
-    simulationCodePlaceholder: 'Enter 6-digit code (e.g. 111111)',
+    simulationCodePlaceholder: 'Enter 6-digit login code',
     simulationCodeHelper:
-      'Use your system-issued 6-digit code for a paid synthetic case. Sample codes: 111111 · 222222 · 333333',
+      'Enter the 6-digit system-issued login code provided for your paid case.',
     simulationIsolationBanner:
       'Isolated Simulation Access: Synthetic test personas and sample receipts are strictly isolated from production accounts and real applications.',
     simulationCodeNeutralError:
@@ -334,6 +334,9 @@ export const en = {
     simulationRecoveryTitle: 'Simulation Login Code Recovery Guidance',
     simulationRecoveryGuidance:
       'This synthetic simulation does not integrate external SMS or email delivery. Use your office-issued 6-digit code or contact an authorized One World.BD office if a code was misplaced. Managed credentials recovery remains available below for production accounts.',
+    recoveryOfficeGuidanceTitle: 'Office-Assisted Access Support',
+    recoveryOfficeGuidanceBody:
+      'If you cannot access your issued login code or credentials, contact an authorized One World.BD office with your case reference. Standard account recovery requests below apply only to eligible managed accounts.',
   },
   dashboard: {
     individualTitle: 'Home',

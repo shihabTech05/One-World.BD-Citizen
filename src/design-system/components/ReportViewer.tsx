@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -45,6 +45,28 @@ export function ReportViewer({
   const [downloadedNotice, setDownloadedNotice] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const blobUrlsToRevokeRef = useRef<Set<string>>(new Set());
+  const revokeTimersRef = useRef<number[]>([]);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const urls = blobUrlsToRevokeRef.current;
+    const timers = revokeTimersRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
+      revokeTimersRef.current = [];
+      for (const url of urls) {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+      }
+      urls.clear();
+    };
+  }, []);
 
   // Only allow authorized downloads for active RELEASED reports with a server authorization callback.
   const canDownload = report.status === 'RELEASED' && typeof onAuthorizeDownload === 'function';
@@ -59,32 +81,60 @@ export function ReportViewer({
       const downloadFileName =
         authorized.fileName || `${report.applicationCode}-verification-report-v${report.version}.txt`;
       let targetUrl = authorized.downloadUrl;
+      if (targetUrl && targetUrl.startsWith('blob:')) {
+        blobUrlsToRevokeRef.current.add(targetUrl);
+      }
       if (!targetUrl) {
         if (!authorized.contentText) {
-          setDownloadError(dict.common.somethingWentWrong);
+          if (mountedRef.current) setDownloadError(dict.common.somethingWentWrong);
           return;
         }
         createdBlobUrl = URL.createObjectURL(
           new Blob([authorized.contentText], { type: authorized.mimeType || 'text/plain;charset=utf-8' })
         );
+        blobUrlsToRevokeRef.current.add(createdBlobUrl);
         targetUrl = createdBlobUrl;
+      }
+
+      if (!mountedRef.current) {
+        if (targetUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(targetUrl);
+          blobUrlsToRevokeRef.current.delete(targetUrl);
+        }
+        return;
       }
 
       const link = document.createElement('a');
       link.href = targetUrl;
       link.download = downloadFileName;
+      link.rel = 'noopener noreferrer';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       setDownloadedNotice(true);
+
+      if (targetUrl.startsWith('blob:')) {
+        const urlToRevoke = targetUrl;
+        const timerId = window.setTimeout(() => {
+          URL.revokeObjectURL(urlToRevoke);
+          blobUrlsToRevokeRef.current.delete(urlToRevoke);
+          revokeTimersRef.current = revokeTimersRef.current.filter((id) => id !== timerId);
+        }, 1000);
+        revokeTimersRef.current.push(timerId);
+      }
     } catch (err) {
       reportClientDiagnostic('ReportViewer.handleDownload', err);
-      setDownloadError(formatUserFacingApiError(err, dict));
-    } finally {
+      if (mountedRef.current) {
+        setDownloadError(formatUserFacingApiError(err, dict));
+      }
       if (createdBlobUrl) {
         URL.revokeObjectURL(createdBlobUrl);
+        blobUrlsToRevokeRef.current.delete(createdBlobUrl);
       }
-      setDownloading(false);
+    } finally {
+      if (mountedRef.current) {
+        setDownloading(false);
+      }
     }
   };
 

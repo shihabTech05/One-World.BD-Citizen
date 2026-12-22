@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -30,6 +30,12 @@ import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/com
 import { CitizenTextField } from '../../design-system/components/FormControls';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import {
+  buildEvidenceRetrySignature,
+  resolvePinnedOpenRequest,
+  resolveStableEvidenceIdempotencyKey,
+  type EvidenceRetryState,
+} from './evidenceSubmissionState';
 
 const MAX_RESPONSE_NOTE_CHARS = 2000;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MiB
@@ -61,6 +67,27 @@ export function EvidenceResponsePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isConflictError, setIsConflictError] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pinnedRequestId, setPinnedRequestId] = useState<string | null>(null);
+  const [pinnedRequestVersion, setPinnedRequestVersion] = useState<number | null>(null);
+
+  const retryStateRef = useRef<EvidenceRetryState | null>(null);
+  const scopeKey = `${queryScope.actorId}:${queryScope.sessionGeneration}:${queryScope.accountType}:${applicationId ?? ''}`;
+  const prevScopeKeyRef = useRef(scopeKey);
+
+  useEffect(() => {
+    if (prevScopeKeyRef.current !== scopeKey) {
+      prevScopeKeyRef.current = scopeKey;
+      setResponseNote('');
+      setNoteError(undefined);
+      setResponseAttachment(null);
+      setErrorMsg(null);
+      setIsConflictError(false);
+      setConfirmOpen(false);
+      setPinnedRequestId(null);
+      setPinnedRequestVersion(null);
+      retryStateRef.current = null;
+    }
+  }, [scopeKey]);
 
   const appQuery = useQuery({
     queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
@@ -76,7 +103,25 @@ export function EvidenceResponsePage() {
 
   const app = appQuery.data;
   const resolvedRequests = requestsQuery.data ?? app?.evidenceRequests ?? [];
-  const openRequest = resolvedRequests.find((r) => r.status === 'OPEN');
+  const pinnedResolution = resolvePinnedOpenRequest(
+    resolvedRequests,
+    pinnedRequestId,
+    pinnedRequestVersion
+  );
+  const openRequest =
+    pinnedResolution.status === 'MATCHED' ? pinnedResolution.request : undefined;
+
+  // Pin the active open request once loaded so subsequent background refetches
+  // never silently retarget the user's draft note or attachment to a different request.
+  useEffect(() => {
+    if (!pinnedRequestId && openRequest) {
+      setPinnedRequestId(openRequest.requestId);
+      const initialVer = openRequest.version ?? openRequest.revision;
+      setPinnedRequestVersion(
+        typeof initialVer === 'number' && Number.isSafeInteger(initialVer) ? initialVer : null
+      );
+    }
+  }, [pinnedRequestId, openRequest]);
 
   const respondMutation = useMutation({
     mutationFn: () => {
@@ -88,10 +133,47 @@ export function EvidenceResponsePage() {
           statusCode: 400,
         });
       }
+      if (!app.allowedActions.includes('RESPOND_EVIDENCE')) {
+        throw new ApiClientError({
+          code: 'FORBIDDEN',
+          message: dict.evidence.unavailableNotice,
+          operationId: 'A27',
+          statusCode: 403,
+        });
+      }
       const latestRequests = requestsQuery.data ?? app.evidenceRequests;
-      const openReq = latestRequests.find((r) => r.status === 'OPEN');
-      const requestVersion = openReq?.version ?? openReq?.revision;
-      if (!openReq || !Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
+      const resolved = resolvePinnedOpenRequest(
+        latestRequests,
+        pinnedRequestId,
+        pinnedRequestVersion
+      );
+      if (resolved.status === 'MISSING_OR_CLOSED') {
+        throw new ApiClientError({
+          code: 'CONFLICT_REVISION',
+          message: dict.evidence.noOpenRequest,
+          operationId: 'A27',
+          statusCode: 409,
+        });
+      }
+      if (resolved.status === 'VERSION_CHANGED' && !responseAttachment) {
+        throw new ApiClientError({
+          code: 'CONFLICT_REVISION',
+          message: dict.evidence.missingRequestVersion,
+          operationId: 'A27',
+          statusCode: 409,
+        });
+      }
+      const openReq = resolved.request;
+      if (isRequestExpired(openReq.dueDate)) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: dict.evidence.expiredNotice,
+          operationId: 'A27',
+          statusCode: 400,
+        });
+      }
+      const requestVersion = openReq.version ?? openReq.revision;
+      if (!Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
         throw new ApiClientError({
           code: 'VALIDATION_ERROR',
           message: dict.evidence.missingRequestVersion,
@@ -116,19 +198,34 @@ export function EvidenceResponsePage() {
         });
       }
       const responseVersion = responseAttachment?.parentVersion ?? (requestVersion as number);
+      const signature = buildEvidenceRetrySignature({
+        applicationId: app.applicationId,
+        requestId: openReq.requestId,
+        expectedVersion: responseVersion,
+        attachmentFileId: responseAttachment?.fileId,
+        responseNote,
+      });
+      const retryEntry = resolveStableEvidenceIdempotencyKey(
+        retryStateRef.current,
+        signature,
+        () => createIdempotencyKey(`evd-${openReq.requestId}`)
+      );
+      retryStateRef.current = retryEntry;
+
       return citizenApi.respondToEvidenceRequest(
         accessToken,
         app.applicationId,
         openReq.requestId,
         responseNote,
         responseVersion,
-        createIdempotencyKey(`evd-${openReq.requestId}`),
+        retryEntry.key,
         {
           ...(responseAttachment ? { responseDocument: responseAttachment } : {}),
         }
       );
     },
     onSuccess: (updated) => {
+      retryStateRef.current = null;
       setConfirmOpen(false);
       setIsConflictError(false);
       queryClient.setQueryData(
@@ -150,6 +247,9 @@ export function EvidenceResponsePage() {
       setConfirmOpen(false);
       reportClientDiagnostic('EvidenceResponsePage.respond', err);
       const conflict = err instanceof ApiClientError && err.shape.statusCode === 409;
+      if (conflict) {
+        retryStateRef.current = null;
+      }
       setIsConflictError(conflict);
       setErrorMsg(formatUserFacingApiError(err, dict));
     },
@@ -199,6 +299,9 @@ export function EvidenceResponsePage() {
         file
       );
       setResponseAttachment(attachment);
+      setPinnedRequestId(latestRequest.requestId);
+      setPinnedRequestVersion(attachment.parentVersion);
+      retryStateRef.current = null;
       await requestsQuery.refetch();
     } catch (err) {
       reportClientDiagnostic('EvidenceResponsePage.uploadRequestScopedEvidence', err);

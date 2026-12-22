@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -273,10 +273,24 @@ export function ApplicationDetailPage() {
     enabled: Boolean(accessToken),
   });
 
+  const appCanViewReceipt = Boolean(appQuery.data?.allowedActions.includes('VIEW_RECEIPT'));
+
+  useEffect(() => {
+    setReceiptOpen(false);
+    setReceiptDownloaded(false);
+  }, [applicationId, user?.userId, sessionGeneration]);
+
+  useEffect(() => {
+    if (appQuery.data && !appCanViewReceipt && receiptOpen) {
+      setReceiptOpen(false);
+      setReceiptDownloaded(false);
+    }
+  }, [appQuery.data, appCanViewReceipt, receiptOpen]);
+
   const receiptQuery = useQuery({
-    queryKey: ['citizen', queryScope, 'receipt', applicationId],
+    queryKey: citizenQueryKeys.paymentReceipt(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal, { locale: language }),
-    enabled: Boolean(receiptOpen && accessToken && applicationId),
+    enabled: Boolean(receiptOpen && accessToken && applicationId && appCanViewReceipt),
     retry: false,
   });
 
