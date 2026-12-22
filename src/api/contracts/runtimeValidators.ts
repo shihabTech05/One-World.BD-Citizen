@@ -879,6 +879,11 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
     }
   }
 
+  const authMode =
+    raw.authMode === 'SIMULATION_CODE' || raw.authMode === 'MANAGED_PASSWORD'
+      ? raw.authMode
+      : undefined;
+
   return {
     sessionId,
     accessToken,
@@ -886,6 +891,7 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
     expiresAt,
     restoredFromCookie: typeof raw.restoredFromCookie === 'boolean' ? raw.restoredFromCookie : undefined,
     authTransport: transport,
+    ...(authMode ? { authMode } : {}),
     accountContext: user.accountType,
     user,
   };
@@ -3134,5 +3140,10 @@ export function validateHostedPaymentReceipt(raw: unknown, operationId: string, 
     channel: optionalString(raw, 'channel', operationId, 'PaymentReceipt'),
     method: optionalString(raw, 'method', operationId, 'PaymentReceipt'),
     transactionRef: optionalString(raw, 'transactionRef', operationId, 'PaymentReceipt'),
+    ...(typeof raw.downloadAllowed === 'boolean' ? { downloadAllowed: raw.downloadAllowed } : {}),
   };
+}
+
+export function isValidSimulationLoginCode(value: string): boolean {
+  return /^\d{6}$/.test(value.trim());
 }

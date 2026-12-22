@@ -11,6 +11,7 @@ import {
 import {
   LockOutlined as LockOutlinedIcon,
   PersonOutlined as PersonOutlineIcon,
+  PinOutlined as PinOutlinedIcon,
   PublicOutlined as PublicOutlinedIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
@@ -27,12 +28,14 @@ import {
 import { appConfig } from '../../app/configuration/env';
 import {
   isValidLoginIdentifier,
+  isValidSimulationLoginCode,
   resolvePostAuthDestination,
 } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import {
   CitizenIdentifierField,
+  CitizenNumericField,
   CitizenPasswordField,
   type IdentifierSuggestionOption,
 } from '../../design-system/components/FormControls';
@@ -71,6 +74,10 @@ export function LoginPage({
   const navigate = useNavigate();
   const location = useLocation();
 
+  const [loginMode, setLoginMode] = useState<'code' | 'managed'>(() =>
+    initialIdentifier ? 'managed' : 'code'
+  );
+  const [simulationCode, setSimulationCode] = useState('');
   const [identifier, setIdentifier] = useState(initialIdentifier);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -86,6 +93,7 @@ export function LoginPage({
   React.useEffect(() => {
     if (initialIdentifier && initialIdentifier !== lastAppliedInitialRef.current) {
       lastAppliedInitialRef.current = initialIdentifier;
+      setLoginMode('managed');
       setIdentifier(initialIdentifier);
     }
   }, [initialIdentifier]);
@@ -168,6 +176,49 @@ export function LoginPage({
       return;
     }
 
+    if (loginMode === 'code') {
+      if (!isValidSimulationLoginCode(simulationCode)) {
+        setFieldErrors({ loginCode: dict.validation.simulationCodeFormat });
+        setErrorMessage(dict.validation.simulationCodeFormat);
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        const session = await citizenApi.loginWithSimulationCode({
+          loginCode: simulationCode.trim(),
+        });
+        setAuthenticatedSession(session);
+        (onAuthSuccessClose ?? onClose)?.();
+        const requestedFrom = (location.state as { from?: string } | null)?.from;
+        navigate(resolvePostAuthDestination(session.user, requestedFrom ?? '/portal/profile'), {
+          replace: true,
+        });
+      } catch (err) {
+        reportClientDiagnostic('LoginPage.handleSimulationCodeSubmit', err);
+        if (err instanceof ApiClientError) {
+          if (
+            err.shape.code === 'UNAUTHORIZED' ||
+            err.shape.code === 'UNAUTHENTICATED' ||
+            err.shape.code === 'FORBIDDEN' ||
+            err.shape.code === 'NOT_FOUND'
+          ) {
+            setErrorMessage(dict.auth.simulationCodeNeutralError);
+          } else {
+            if (err.shape.fieldErrors) {
+              setFieldErrors(err.shape.fieldErrors);
+            }
+            setErrorMessage(formatUserFacingApiError(err, dict));
+          }
+        } else {
+          setErrorMessage(dict.auth.simulationCodeNeutralError);
+        }
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!isValidLoginIdentifier(identifier)) {
       setFieldErrors({ identifier: dict.validation.loginIdentifier });
       setErrorMessage(dict.validation.loginIdentifier);
@@ -212,7 +263,84 @@ export function LoginPage({
   };
 
   const formId = 'owbd-login-form';
-  const isSubmitReady = Boolean(identifier.trim() && password.trim().length >= 6);
+  const isSubmitReady =
+    loginMode === 'code'
+      ? isValidSimulationLoginCode(simulationCode)
+      : Boolean(identifier.trim() && password.trim().length >= 6);
+
+  const handleModeSwitch = (nextMode: 'code' | 'managed') => {
+    if (nextMode === loginMode) return;
+    setLoginMode(nextMode);
+    setErrorMessage(null);
+    setFieldErrors({});
+    setVerificationRequiredError(false);
+  };
+
+  const modeSwitcherBlock = (
+    <Box
+      role="tablist"
+      aria-label={dict.auth.loginTitle}
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: '1fr 1fr',
+        gap: 1,
+        mb: 2,
+        p: 0.5,
+        borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+        backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
+        border: '1px solid',
+        borderColor: DESIGN_TOKENS.colors.border,
+      }}
+    >
+      <Button
+        type="button"
+        role="tab"
+        aria-selected={loginMode === 'code'}
+        variant={loginMode === 'code' ? 'contained' : 'text'}
+        size="small"
+        onClick={() => handleModeSwitch('code')}
+        sx={{ minHeight: 38, fontWeight: 600 }}
+      >
+        {dict.auth.simulationCodeModeLabel}
+      </Button>
+      <Button
+        type="button"
+        role="tab"
+        aria-selected={loginMode === 'managed'}
+        variant={loginMode === 'managed' ? 'contained' : 'text'}
+        size="small"
+        onClick={() => handleModeSwitch('managed')}
+        sx={{ minHeight: 38, fontWeight: 600 }}
+      >
+        {dict.auth.managedLoginModeLabel}
+      </Button>
+    </Box>
+  );
+
+  const sampleCodeButtons = SHOW_DEV_SANDBOX_HELPERS ? (
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+      {(['111111', '222222', '333333'] as const).map((sampleCode) => (
+        <Button
+          key={sampleCode}
+          type="button"
+          variant={simulationCode === sampleCode ? 'contained' : 'outlined'}
+          size="small"
+          onClick={() => {
+            setSimulationCode(sampleCode);
+            setErrorMessage(null);
+            setFieldErrors((prev) => ({ ...prev, loginCode: '' }));
+          }}
+          sx={{
+            minHeight: 36,
+            fontFamily: DESIGN_TOKENS.typography.monoFont,
+            fontWeight: 600,
+          }}
+        >
+          {sampleCode}
+        </Button>
+      ))}
+    </Stack>
+  ) : null;
 
   const destinationBadge = (
     <Box
@@ -371,49 +499,77 @@ export function LoginPage({
         onClose={onClose}
       >
         {noticesBlock}
+        {modeSwitcherBlock}
 
         <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
-          <Stack spacing={2.5}>
-            <CitizenIdentifierField
-              id="login-email"
-              label={dict.auth.loginIdentifierLabel}
-              labelPlacement="top"
-              startIcon={<PersonOutlineIcon fontSize="small" />}
-              placeholder={dict.auth.loginIdentifierPlaceholder}
-              errorText={fieldErrors.identifier || fieldErrors.email}
-              autoComplete="username"
-              required
-              value={identifier}
-              suggestions={identifierSuggestions}
-              removeSuggestionLabel={dict.auth.removeSuggestionLabel}
-              onSelectSuggestion={handleSelectIdentifierSuggestion}
-              onRemoveSuggestion={handleRemoveRecentIdentifier}
-              onValueChange={(nextVal) => {
-                setIdentifier(nextVal);
-                setErrorMessage(null);
-                setVerificationRequiredError(false);
-                setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
-              }}
-            />
-            <CitizenPasswordField
-              id="login-password"
-              label={dict.auth.passwordLabel}
-              labelPlacement="top"
-              startIcon={<LockOutlinedIcon fontSize="small" />}
-              placeholder={dict.auth.passwordPlaceholder}
-              autoComplete="current-password"
-              required
-              value={password}
-              errorText={fieldErrors.password}
-              showPasswordLabel={dict.auth.showPassword}
-              hidePasswordLabel={dict.auth.hidePassword}
-              onValueChange={(nextVal) => {
-                setPassword(nextVal);
-                setErrorMessage(null);
-                setFieldErrors((prev) => ({ ...prev, password: '' }));
-              }}
-            />
-          </Stack>
+          {loginMode === 'code' ? (
+            <Stack spacing={2}>
+              <Alert severity="info" sx={{ py: 0.75 }}>
+                {dict.auth.simulationIsolationBanner}
+              </Alert>
+              <CitizenNumericField
+                id="login-simulation-code"
+                label={dict.auth.simulationCodeLabel}
+                labelPlacement="top"
+                startIcon={<PinOutlinedIcon fontSize="small" />}
+                placeholder={dict.auth.simulationCodePlaceholder}
+                helperText={dict.auth.simulationCodeHelper}
+                errorText={fieldErrors.loginCode}
+                digitsOnly
+                maxLength={6}
+                required
+                value={simulationCode}
+                onValueChange={(nextVal) => {
+                  setSimulationCode(nextVal);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, loginCode: '' }));
+                }}
+              />
+              {sampleCodeButtons}
+            </Stack>
+          ) : (
+            <Stack spacing={2.5}>
+              <CitizenIdentifierField
+                id="login-email"
+                label={dict.auth.loginIdentifierLabel}
+                labelPlacement="top"
+                startIcon={<PersonOutlineIcon fontSize="small" />}
+                placeholder={dict.auth.loginIdentifierPlaceholder}
+                errorText={fieldErrors.identifier || fieldErrors.email}
+                autoComplete="username"
+                required
+                value={identifier}
+                suggestions={identifierSuggestions}
+                removeSuggestionLabel={dict.auth.removeSuggestionLabel}
+                onSelectSuggestion={handleSelectIdentifierSuggestion}
+                onRemoveSuggestion={handleRemoveRecentIdentifier}
+                onValueChange={(nextVal) => {
+                  setIdentifier(nextVal);
+                  setErrorMessage(null);
+                  setVerificationRequiredError(false);
+                  setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
+                }}
+              />
+              <CitizenPasswordField
+                id="login-password"
+                label={dict.auth.passwordLabel}
+                labelPlacement="top"
+                startIcon={<LockOutlinedIcon fontSize="small" />}
+                placeholder={dict.auth.passwordPlaceholder}
+                autoComplete="current-password"
+                required
+                value={password}
+                errorText={fieldErrors.password}
+                showPasswordLabel={dict.auth.showPassword}
+                hidePasswordLabel={dict.auth.hidePassword}
+                onValueChange={(nextVal) => {
+                  setPassword(nextVal);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, password: '' }));
+                }}
+              />
+            </Stack>
+          )}
         </Box>
 
         <Stack
@@ -477,7 +633,7 @@ export function LoginPage({
           </MuiLink>
         </Stack>
 
-        {devHelpersBlock}
+        {loginMode === 'managed' && devHelpersBlock}
       </AuthModalShell>
     );
   }
@@ -485,41 +641,67 @@ export function LoginPage({
   return (
     <AuthLayoutFrame title={dict.auth.loginTitle} subtitle={dict.auth.loginSubtitle}>
       {noticesBlock}
+      {modeSwitcherBlock}
 
       <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
         <Stack spacing={2.5}>
-          <CitizenIdentifierField
-            id="login-email"
-            label={dict.auth.loginIdentifierLabel}
-            helperText={dict.auth.loginIdentifierHelper}
-            errorText={fieldErrors.identifier || fieldErrors.email}
-            autoComplete="username"
-            required
-            value={identifier}
-            suggestions={identifierSuggestions}
-            removeSuggestionLabel={dict.auth.removeSuggestionLabel}
-            onSelectSuggestion={handleSelectIdentifierSuggestion}
-            onRemoveSuggestion={handleRemoveRecentIdentifier}
-            onValueChange={(nextVal) => {
-              setIdentifier(nextVal);
-              setErrorMessage(null);
-              setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
-            }}
-          />
-          <CitizenPasswordField
-            id="login-password"
-            label={dict.auth.passwordLabel}
-            autoComplete="current-password"
-            required
-            value={password}
-            errorText={fieldErrors.password}
-            showPasswordLabel={dict.auth.showPassword}
-            hidePasswordLabel={dict.auth.hidePassword}
-            onValueChange={(nextVal) => {
-              setPassword(nextVal);
-              setFieldErrors((prev) => ({ ...prev, password: '' }));
-            }}
-          />
+          {loginMode === 'code' ? (
+            <>
+              <Alert severity="info">{dict.auth.simulationIsolationBanner}</Alert>
+              <CitizenNumericField
+                id="login-simulation-code"
+                label={dict.auth.simulationCodeLabel}
+                placeholder={dict.auth.simulationCodePlaceholder}
+                helperText={dict.auth.simulationCodeHelper}
+                errorText={fieldErrors.loginCode}
+                digitsOnly
+                maxLength={6}
+                required
+                value={simulationCode}
+                onValueChange={(nextVal) => {
+                  setSimulationCode(nextVal);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, loginCode: '' }));
+                }}
+              />
+              {sampleCodeButtons}
+            </>
+          ) : (
+            <>
+              <CitizenIdentifierField
+                id="login-email"
+                label={dict.auth.loginIdentifierLabel}
+                helperText={dict.auth.loginIdentifierHelper}
+                errorText={fieldErrors.identifier || fieldErrors.email}
+                autoComplete="username"
+                required
+                value={identifier}
+                suggestions={identifierSuggestions}
+                removeSuggestionLabel={dict.auth.removeSuggestionLabel}
+                onSelectSuggestion={handleSelectIdentifierSuggestion}
+                onRemoveSuggestion={handleRemoveRecentIdentifier}
+                onValueChange={(nextVal) => {
+                  setIdentifier(nextVal);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
+                }}
+              />
+              <CitizenPasswordField
+                id="login-password"
+                label={dict.auth.passwordLabel}
+                autoComplete="current-password"
+                required
+                value={password}
+                errorText={fieldErrors.password}
+                showPasswordLabel={dict.auth.showPassword}
+                hidePasswordLabel={dict.auth.hidePassword}
+                onValueChange={(nextVal) => {
+                  setPassword(nextVal);
+                  setFieldErrors((prev) => ({ ...prev, password: '' }));
+                }}
+              />
+            </>
+          )}
           <Button
             type="submit"
             variant="contained"
@@ -557,7 +739,7 @@ export function LoginPage({
         </MuiLink>
       </Stack>
 
-      {devHelpersBlock}
+      {loginMode === 'managed' && devHelpersBlock}
     </AuthLayoutFrame>
   );
 }

@@ -1,5 +1,5 @@
 import { appConfig } from '../../app/configuration/env';
-import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
+import { isValidClaimOrClientReference, isValidSimulationLoginCode } from '../../app/configuration/sessionRules';
 import { computeFileSha256Hex } from '../../utilities/crypto';
 import { createIdempotencyKey } from '../../utilities/format';
 import { selectLocalizedText, isSerbianMissingBackendTranslation } from '../../utilities/localizeRecord';
@@ -15,7 +15,11 @@ import {
   ApiClientError,
 } from '../client/httpClient';
 import { managedAuthClient } from '../client/managedAuthClient';
-import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
+import {
+  CITIZEN_API_OPERATIONS,
+  SIMULATION_BACKEND_CONTRACTS,
+  type ApiOperationContract,
+} from '../contracts/operations';
 import {
   CANONICAL_DRAFT_FORM_SECTIONS,
   buildCanonicalA02DraftBody,
@@ -84,6 +88,7 @@ import {
   type AuthRecoveryRequestResponse,
   type AuthResendVerificationResponse,
   type AuthSession,
+  type AuthSimulationCodeLoginPayload,
   type AuthUserProfile,
   type HostedAccountPreferences,
   type AuthorizedDocumentPreview,
@@ -224,6 +229,8 @@ async function persistSandboxHttpOnlyCookie(session: AuthSession): Promise<void>
         sessionId: session.sessionId,
         accessToken: session.accessToken,
         expiresAt: session.expiresAt,
+        ...(session.authMode ? { authMode: session.authMode } : {}),
+        ...(session.authTransport ? { authTransport: session.authTransport } : {}),
         user: session.user,
       }),
     });
@@ -764,6 +771,44 @@ export const citizenApi = {
     });
     registerSessionAccountContext(session);
     return session;
+  },
+
+  async loginWithSimulationCode(
+    payload: AuthSimulationCodeLoginPayload,
+    options?: { baseUrlOverride?: string }
+  ): Promise<AuthSession> {
+    const code = (payload.loginCode ?? '').trim();
+    const contract = SIMULATION_BACKEND_CONTRACTS.AUTH_SIMULATION_CODE_LOGIN;
+    if (!isValidSimulationLoginCode(code)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid 6-digit login code.',
+        operationId: contract.operationId,
+        statusCode: 400,
+        fieldErrors: { loginCode: 'validation.simulationCodeFormat' },
+      });
+    }
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      const session = await runSandboxOperation(
+        contract,
+        () => devSandboxServer.loginWithSimulationCode(code)
+      );
+      registerSessionAccountContext(session);
+      await persistSandboxHttpOnlyCookie(session);
+      return session;
+    }
+    const session = await executeRemoteHttpRequest<AuthSession>({
+      contract,
+      baseUrlOverride: options?.baseUrlOverride,
+      body: { loginCode: code },
+      responseValidator: validateAuthSession,
+    });
+    const taggedSession: AuthSession = {
+      ...session,
+      authMode: session.authMode ?? 'SIMULATION_CODE',
+    };
+    registerSessionAccountContext(taggedSession);
+    return taggedSession;
   },
 
   async register(
@@ -2581,9 +2626,20 @@ export const citizenApi = {
         });
         const app = devSandboxServer.getApplicationDetail(accessToken, applicationId);
         const tax = order.taxBdt ?? 0;
-        return { receiptId: order.paymentId, receiptRef: order.receiptNumber, caseId: applicationId,
-          caseRef: app.applicationCode, issuedAt: order.paidAt, subtotal: order.amountBdt - tax,
-          tax, total: order.amountBdt, currency: 'BDT' as const, isSimulated: true as const };
+        return {
+          receiptId: order.paymentId,
+          receiptRef: order.receiptNumber,
+          caseId: applicationId,
+          caseRef: app.applicationCode,
+          issuedAt: order.paidAt,
+          subtotal: order.amountBdt - tax,
+          tax,
+          total: order.amountBdt,
+          currency: 'BDT' as const,
+          isSimulated: true as const,
+          transactionRef: order.orderReference,
+          downloadAllowed: app.allowedActions.includes('VIEW_RECEIPT'),
+        };
       }, signal);
     }
     return executeRemoteHttpRequest<PaymentReceipt>({

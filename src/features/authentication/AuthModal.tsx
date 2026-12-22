@@ -55,7 +55,7 @@ const AuthModalContext = createContext<AuthModalContextValue | null>(null);
 export function AuthModalProvider({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAuthenticated, isRestoringSession, user } = useAuth();
+  const { isAuthenticated, isRestoringSession, user, session } = useAuth();
 
   const routeMode = resolveAuthModeFromPath(location.pathname);
   const [localState, setLocalState] = useState<LocalAuthModalState | null>(null);
@@ -73,12 +73,16 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isRestoringSession && isAuthenticated && user && routeMode === 'login') {
       const requestedFrom = (location.state as { from?: string } | null)?.from;
+      const fallbackDestination =
+        session?.authMode === 'SIMULATION_CODE' ? '/portal/profile' : undefined;
       setLocalState(null);
       setRouteHistory([]);
       setRouteOptions({});
-      navigate(resolvePostAuthDestination(user, requestedFrom), { replace: true });
+      navigate(resolvePostAuthDestination(user, requestedFrom ?? fallbackDestination), {
+        replace: true,
+      });
     }
-  }, [isRestoringSession, isAuthenticated, user, routeMode, location.state, navigate]);
+  }, [isRestoringSession, isAuthenticated, user, session?.authMode, routeMode, location.state, navigate]);
 
   // Synchronize with browser Back/Forward or external route navigation
   useEffect(() => {

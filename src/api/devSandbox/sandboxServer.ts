@@ -7,7 +7,10 @@ import {
   deriveAllowedActions,
   isEditableStatus,
 } from '../client/applicationRules';
-import { isValidClaimOrClientReference } from '../../app/configuration/sessionRules';
+import {
+  isValidClaimOrClientReference,
+  isValidSimulationLoginCode,
+} from '../../app/configuration/sessionRules';
 import {
   createEmptyApplicationForm,
   isValidPassport,
@@ -52,6 +55,7 @@ import {
   createInitialSandboxNotifications,
   createInitialSandboxRoster,
   SYNTHETIC_REFERENCE_DATASET,
+  SYNTHETIC_SIMULATION_LOGIN_CODES,
   SYNTHETIC_USERS,
   SYNTHETIC_WELLBEING_ARTICLES,
 } from './sandboxData';
@@ -227,12 +231,19 @@ class DevelopmentSandboxServer {
     );
   }
 
-  private createSessionForUser(user: AuthUserProfile, ttlMs = 8 * 60 * 60 * 1000): AuthSession {
+  private createSessionForUser(
+    user: AuthUserProfile,
+    ttlMs = 8 * 60 * 60 * 1000,
+    authMode: 'MANAGED_PASSWORD' | 'SIMULATION_CODE' = 'MANAGED_PASSWORD'
+  ): AuthSession {
     const token = `dev-token-${user.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const session: AuthSession = {
       sessionId: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       accessToken: token,
       expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+      authTransport: 'DEV_SANDBOX',
+      authMode,
+      accountContext: user.accountType,
       user,
     };
     this.sessions.set(token, session);
@@ -419,6 +430,51 @@ class DevelopmentSandboxServer {
       });
     }
     return this.createSessionForUser(user);
+  }
+
+  public loginWithSimulationCode(loginCode: string): AuthSession {
+    const normalizedCode = loginCode.trim();
+    const deny = (): never => {
+      throw new ApiClientError({
+        code: 'UNAUTHORIZED',
+        message: 'Invalid or ineligible login code.',
+        operationId: 'OW_CIT_SIM_001',
+        statusCode: 401,
+      });
+    };
+
+    if (!isValidSimulationLoginCode(normalizedCode)) {
+      return deny();
+    }
+
+    const mappedUserId = Object.hasOwn(SYNTHETIC_SIMULATION_LOGIN_CODES, normalizedCode)
+      ? SYNTHETIC_SIMULATION_LOGIN_CODES[normalizedCode]
+      : undefined;
+    if (!mappedUserId) {
+      return deny();
+    }
+
+    const user = this.users.get(mappedUserId);
+    if (
+      !user ||
+      user.accountType !== 'INDIVIDUAL' ||
+      !user.accountActivated ||
+      !user.permissions?.includes('CITIZEN_PORTAL_ACCESS')
+    ) {
+      return deny();
+    }
+
+    const eligiblePaidApps = this.applications.filter(
+      (app) =>
+        canAccountAccessApplication(user, app) &&
+        app.paymentStatus === 'PAID' &&
+        app.status !== 'CANCELLED'
+    );
+    if (eligiblePaidApps.length === 0) {
+      return deny();
+    }
+
+    return this.createSessionForUser(user, 8 * 60 * 60 * 1000, 'SIMULATION_CODE');
   }
 
   public register(payload: {
