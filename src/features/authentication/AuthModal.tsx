@@ -4,46 +4,53 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { Dialog } from '@mui/material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { resolvePostAuthDestination } from '../../app/configuration/sessionRules';
+import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import {
   AuthModalShell,
   type AuthModalMode,
   type AuthModalOptions,
   type EmbeddedAuthProps,
 } from './AuthModalShell';
+import {
+  buildAuthRoutePath,
+  goBackLocalAuthModalState,
+  openLocalAuthModalState,
+  resolveAuthModeFromPath,
+  switchLocalAuthModalState,
+  type LocalAuthModalState,
+} from './authModalState';
 import { LoginPage } from './LoginPage';
 import { ActivateClaimPage } from './ActivateClaimPage';
 import { RecoveryPage } from './RecoveryPage';
 
-export { AuthModalShell, type AuthModalMode, type AuthModalOptions, type EmbeddedAuthProps };
+export {
+  AuthModalShell,
+  resolveAuthModeFromPath,
+  type AuthModalMode,
+  type AuthModalOptions,
+  type EmbeddedAuthProps,
+};
 
 interface AuthModalContextValue {
   readonly isOpen: boolean;
   readonly mode: AuthModalMode | null;
   readonly options: AuthModalOptions;
+  readonly canGoBack: boolean;
   readonly openAuthModal: (mode: AuthModalMode, options?: AuthModalOptions) => void;
   readonly switchAuthMode: (mode: AuthModalMode, options?: AuthModalOptions) => void;
   readonly goBackInAuthModal: () => void;
   readonly closeAuthModal: () => void;
+  readonly dismissAuthModalForPortal: () => void;
 }
 
 const AuthModalContext = createContext<AuthModalContextValue | null>(null);
-
-const AUTH_ROUTE_MODE_MAP: Record<string, AuthModalMode> = {
-  '/auth/login': 'login',
-  '/auth/activate': 'activate',
-  '/auth/recovery': 'recovery',
-};
-
-export function resolveAuthModeFromPath(pathname: string): AuthModalMode | null {
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  return AUTH_ROUTE_MODE_MAP[normalized] ?? null;
-}
 
 export function AuthModalProvider({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -51,30 +58,43 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isRestoringSession, user } = useAuth();
 
   const routeMode = resolveAuthModeFromPath(location.pathname);
-  const [localMode, setLocalMode] = useState<AuthModalMode | null>(null);
-  const [options, setOptions] = useState<AuthModalOptions>({});
-  const [history, setHistory] = useState<AuthModalMode[]>([]);
+  const [localState, setLocalState] = useState<LocalAuthModalState | null>(null);
+  const [routeHistory, setRouteHistory] = useState<readonly AuthModalMode[]>([]);
+  const [routeOptions, setRouteOptions] = useState<AuthModalOptions>({});
 
-  const activeMode = localMode ?? routeMode;
+  const prevPathnameRef = useRef(location.pathname);
+  const activeMode = routeMode ?? localState?.mode ?? null;
+  const activeOptions = routeMode ? routeOptions : localState?.options ?? {};
+  const canGoBack = routeMode
+    ? routeHistory.length > 0
+    : Boolean(localState && localState.history.length > 0);
 
+  // Redirect already-authenticated users away from /auth/login without creating a navigation loop
   useEffect(() => {
-    if (
-      !isRestoringSession &&
-      isAuthenticated &&
-      user &&
-      routeMode === 'login'
-    ) {
+    if (!isRestoringSession && isAuthenticated && user && routeMode === 'login') {
       const requestedFrom = (location.state as { from?: string } | null)?.from;
-      setLocalMode(null);
-      setHistory([]);
+      setLocalState(null);
+      setRouteHistory([]);
+      setRouteOptions({});
       navigate(resolvePostAuthDestination(user, requestedFrom), { replace: true });
     }
   }, [isRestoringSession, isAuthenticated, user, routeMode, location.state, navigate]);
 
+  // Synchronize with browser Back/Forward or external route navigation
   useEffect(() => {
-    if (!routeMode) return;
-    setLocalMode(routeMode);
-  }, [routeMode, location.search]);
+    const prevPathname = prevPathnameRef.current;
+    if (prevPathname !== location.pathname) {
+      prevPathnameRef.current = location.pathname;
+      if (routeMode === null) {
+        setLocalState(null);
+        setRouteHistory([]);
+        setRouteOptions({});
+      } else {
+        // Leaving or moving across /auth/* via browser controls: clear transient local modal overlay
+        setLocalState(null);
+      }
+    }
+  }, [location.pathname, routeMode]);
 
   const openAuthModal = useCallback(
     (nextMode: AuthModalMode, nextOptions: AuthModalOptions = {}) => {
@@ -82,59 +102,82 @@ export function AuthModalProvider({ children }: { children: React.ReactNode }) {
         navigate(resolvePostAuthDestination(user, undefined), { replace: false });
         return;
       }
-      setHistory([]);
-      setOptions(nextOptions);
-      setLocalMode(nextMode);
+      if (routeMode !== null) {
+        setRouteHistory([]);
+        setRouteOptions(nextOptions);
+        navigate(buildAuthRoutePath(nextMode), { replace: false, state: location.state });
+        return;
+      }
+      setLocalState(openLocalAuthModalState(nextMode, nextOptions));
     },
-    [isAuthenticated, user, navigate]
+    [isAuthenticated, user, routeMode, location.state, navigate]
   );
 
   const switchAuthMode = useCallback(
     (nextMode: AuthModalMode, nextOptions: AuthModalOptions = {}) => {
-      setHistory((prev) => (activeMode && activeMode !== nextMode ? [...prev, activeMode] : prev));
-      setOptions(nextOptions);
-      setLocalMode(nextMode);
+      if (routeMode !== null) {
+        setRouteHistory((prev) => (routeMode !== nextMode ? [...prev, routeMode] : prev));
+        setRouteOptions(nextOptions);
+        navigate(buildAuthRoutePath(nextMode), { replace: false, state: location.state });
+        return;
+      }
+      setLocalState((prev) => switchLocalAuthModalState(prev, nextMode, nextOptions));
     },
-    [activeMode]
+    [routeMode, location.state, navigate]
   );
 
+  const dismissAuthModalForPortal = useCallback(() => {
+    setLocalState(null);
+    setRouteHistory([]);
+    setRouteOptions({});
+  }, []);
+
   const closeAuthModal = useCallback(() => {
-    setLocalMode(null);
-    setHistory([]);
-    setOptions({});
-    if (location.pathname.startsWith('/auth/')) {
-      navigate('/', { replace: true });
+    dismissAuthModalForPortal();
+    if (routeMode !== null || location.pathname.startsWith('/auth/')) {
+      navigate('/', { replace: true, state: null });
     }
-  }, [location.pathname, navigate]);
+  }, [dismissAuthModalForPortal, routeMode, location.pathname, navigate]);
 
   const goBackInAuthModal = useCallback(() => {
-    setHistory((prev) => {
-      if (prev.length === 0) {
-        setLocalMode(null);
-        setOptions({});
-        if (location.pathname.startsWith('/auth/')) {
-          navigate('/', { replace: true });
-        }
-        return [];
+    if (routeMode !== null) {
+      if (routeHistory.length === 0) {
+        closeAuthModal();
+        return;
       }
-      const next = [...prev];
-      const previousMode = next.pop() ?? null;
-      setLocalMode(previousMode);
-      return next;
-    });
-  }, [location.pathname, navigate]);
+      const nextHistory = routeHistory.slice(0, -1);
+      const previousMode = routeHistory[routeHistory.length - 1];
+      setRouteHistory(nextHistory);
+      setRouteOptions({});
+      navigate(buildAuthRoutePath(previousMode), { replace: true, state: location.state });
+      return;
+    }
+
+    setLocalState((prev) => goBackLocalAuthModalState(prev));
+  }, [routeMode, routeHistory, closeAuthModal, location.state, navigate]);
 
   const value = useMemo<AuthModalContextValue>(
     () => ({
       isOpen: Boolean(activeMode),
       mode: activeMode,
-      options,
+      options: activeOptions,
+      canGoBack,
       openAuthModal,
       switchAuthMode,
       goBackInAuthModal,
       closeAuthModal,
+      dismissAuthModalForPortal,
     }),
-    [activeMode, options, openAuthModal, switchAuthMode, goBackInAuthModal, closeAuthModal]
+    [
+      activeMode,
+      activeOptions,
+      canGoBack,
+      openAuthModal,
+      switchAuthMode,
+      goBackInAuthModal,
+      closeAuthModal,
+      dismissAuthModalForPortal,
+    ]
   );
 
   return (
@@ -154,8 +197,29 @@ export function useAuthModal(): AuthModalContextValue {
 }
 
 export function AuthModal() {
-  const { isOpen, mode, switchAuthMode, goBackInAuthModal, closeAuthModal } =
-    useAuthModal();
+  const {
+    isOpen,
+    mode,
+    options,
+    canGoBack,
+    switchAuthMode,
+    goBackInAuthModal,
+    closeAuthModal,
+    dismissAuthModalForPortal,
+  } = useAuthModal();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const prevModeRef = useRef<AuthModalMode | null>(null);
+
+  useEffect(() => {
+    const prevMode = prevModeRef.current;
+    prevModeRef.current = mode;
+    if (isOpen && mode && prevMode && prevMode !== mode) {
+      const container = containerRef.current;
+      if (container && !container.contains(document.activeElement)) {
+        container.focus();
+      }
+    }
+  }, [isOpen, mode]);
 
   return (
     <Dialog
@@ -173,15 +237,19 @@ export function AuthModal() {
         },
         paper: {
           elevation: 0,
+          ref: containerRef,
+          tabIndex: -1,
           sx: {
             width: '100%',
             maxWidth: 560,
             m: { xs: 1.5, sm: 2.5 },
-            borderRadius: '8px',
+            maxHeight: { xs: 'calc(100dvh - 24px)', sm: 'calc(100dvh - 40px)' },
+            borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
             overflow: 'hidden',
             border: '1px solid',
-            borderColor: 'divider',
+            borderColor: DESIGN_TOKENS.colors.border,
             boxShadow: '0 20px 56px rgba(23, 43, 54, 0.2)',
+            outline: 'none',
           },
         },
       }}
@@ -189,24 +257,30 @@ export function AuthModal() {
       {mode === 'login' && (
         <LoginPage
           embeddedInModal
-          onBack={goBackInAuthModal}
+          initialIdentifier={options.initialIdentifier}
+          onBack={canGoBack ? goBackInAuthModal : undefined}
           onClose={closeAuthModal}
+          onAuthSuccessClose={dismissAuthModalForPortal}
           onSwitchMode={switchAuthMode}
         />
       )}
       {mode === 'activate' && (
         <ActivateClaimPage
           embeddedInModal
-          onBack={goBackInAuthModal}
+          initialIdentifier={options.initialIdentifier}
+          onBack={canGoBack ? goBackInAuthModal : undefined}
           onClose={closeAuthModal}
+          onAuthSuccessClose={dismissAuthModalForPortal}
           onSwitchMode={switchAuthMode}
         />
       )}
       {mode === 'recovery' && (
         <RecoveryPage
           embeddedInModal
-          onBack={goBackInAuthModal}
+          initialIdentifier={options.initialIdentifier}
+          onBack={canGoBack ? goBackInAuthModal : undefined}
           onClose={closeAuthModal}
+          onAuthSuccessClose={dismissAuthModalForPortal}
           onSwitchMode={switchAuthMode}
         />
       )}

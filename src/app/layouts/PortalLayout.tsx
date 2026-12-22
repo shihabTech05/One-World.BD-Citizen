@@ -278,7 +278,7 @@ export function PortalLayout() {
               <Button
                 variant="outlined"
                 onClick={handleSignOut}
-                sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+                sx={{ display: { xs: 'none', sm: 'inline-flex', lg: 'none' } }}
               >
                 {dict.nav.signOut}
               </Button>

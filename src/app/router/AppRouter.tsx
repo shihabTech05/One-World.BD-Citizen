@@ -25,17 +25,6 @@ const PublicHomePage = lazy(() =>
 const WellbeingPage = lazy(() =>
   import('../../features/wellbeing/WellbeingPage').then((m) => ({ default: m.WellbeingPage }))
 );
-const LoginPage = lazy(() =>
-  import('../../features/authentication/LoginPage').then((m) => ({ default: m.LoginPage }))
-);
-const RecoveryPage = lazy(() =>
-  import('../../features/authentication/RecoveryPage').then((m) => ({ default: m.RecoveryPage }))
-);
-const ActivateClaimPage = lazy(() =>
-  import('../../features/authentication/ActivateClaimPage').then((m) => ({
-    default: m.ActivateClaimPage,
-  }))
-);
 const IndividualDashboardPage = lazy(() =>
   import('../../features/individual/IndividualDashboardPage').then((m) => ({
     default: m.IndividualDashboardPage,
@@ -255,35 +244,31 @@ export function AppRouter() {
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
-          {/* Public & Managed Auth Routes */}
-          <Route element={<PublicLayout />}>
-            <Route
-              path="/"
-              element={
-                <AuthModalProvider>
-                  <PublicHomePage />
-                </AuthModalProvider>
-              }
-            />
+          {/* Public & Modal-Hosted Auth Routes */}
+          <Route
+            element={
+              <AuthModalProvider>
+                <PublicLayout />
+              </AuthModalProvider>
+            }
+          >
+            <Route path="/" element={<PublicHomePage />} />
             <Route path="/wellbeing" element={<WellbeingPage />} />
             <Route path="/guidance" element={<WellbeingPage />} />
             <Route
               path="/auth/login"
               element={
                 <RedirectAuthenticated>
-                  <LoginPage />
+                  <PublicHomePage />
                 </RedirectAuthenticated>
               }
             />
             {/* Retired self-registration route: safely resolve without mounting enrollment UI or firing API calls */}
             <Route path="/auth/register" element={<RetiredRegisterRedirect />} />
             <Route path="/auth/register/*" element={<RetiredRegisterRedirect />} />
-            <Route path="/auth/recovery" element={<RecoveryPage />} />
-            <Route path="/auth/activate" element={<ActivateClaimPage />} />
-          </Route>
-
-          {/* Stable access-unavailable route (outside PortalLayout so denied users never hit portal queries) */}
-          <Route element={<PublicLayout />}>
+            <Route path="/auth/recovery" element={<PublicHomePage />} />
+            <Route path="/auth/activate" element={<PublicHomePage />} />
+            {/* Stable access-unavailable route (outside PortalLayout so denied users never hit portal queries) */}
             <Route path="/portal/access-unavailable" element={<AccessUnavailableState />} />
             <Route path="/portal/company" element={<AccessUnavailableState />} />
             <Route path="/portal/company/*" element={<AccessUnavailableState />} />

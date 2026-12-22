@@ -12,7 +12,7 @@ import {
   PersonOutlined as PersonOutlineIcon,
   PinOutlined as PinOutlinedIcon,
 } from '@mui/icons-material';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import {
   formatUserFacingApiError,
@@ -31,58 +31,39 @@ import {
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
-
-function formatCountdown(seconds: number): string {
-  const safe = Math.max(0, seconds);
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
+import {
+  formatRecoveryCountdown,
+  parseRecoveryDeepLinkParams,
+} from './authModalState';
 
 export function RecoveryPage({
   embeddedInModal = false,
   onBack,
   onClose,
   onSwitchMode,
+  initialIdentifier = '',
 }: EmbeddedAuthProps = {}) {
   const { dict } = useLocalization();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
 
-  const urlErrorParam = (searchParams.get('error') ?? searchParams.get('status') ?? '').toLowerCase();
-  const urlExpiredFlag = searchParams.get('expired') === '1' || urlErrorParam === 'expired';
-  const urlInvalidFlag = urlErrorParam === 'invalid';
-  const urlToken = searchParams.get('token')?.trim() ?? '';
-  const urlIdentifier = searchParams.get('identifier')?.trim() ?? '';
-  const urlExpiresAt = searchParams.get('expiresAt')?.trim() ?? '';
-  const urlExpiresMs = urlExpiresAt ? Date.parse(urlExpiresAt) : Number.NaN;
-  const urlTokenAlreadyExpired = Boolean(
-    urlToken && !Number.isNaN(urlExpiresMs) && urlExpiresMs <= Date.now()
-  );
+  const urlParams = parseRecoveryDeepLinkParams(location.search);
 
-  const initialStep: 'REQUEST' | 'CONFIRM' =
-    urlToken && !urlExpiredFlag && !urlInvalidFlag && !urlTokenAlreadyExpired
-      ? 'CONFIRM'
-      : 'REQUEST';
-
-  const [step, setStep] = useState<'REQUEST' | 'CONFIRM' | 'COMPLETED'>(initialStep);
-  const [identifier, setIdentifier] = useState(urlIdentifier);
-  const [recoveryToken, setRecoveryToken] = useState(initialStep === 'CONFIRM' ? urlToken : '');
-  const [expiresAt, setExpiresAt] = useState(
-    initialStep === 'CONFIRM'
-      ? urlExpiresAt || new Date(Date.now() + 10 * 60 * 1000).toISOString()
-      : ''
-  );
-  const [secondsLeft, setSecondsLeft] = useState(initialStep === 'CONFIRM' ? 600 : 0);
+  const [step, setStep] = useState<'REQUEST' | 'CONFIRM' | 'COMPLETED'>(urlParams.initialStep);
+  const [identifier, setIdentifier] = useState(urlParams.identifier || initialIdentifier);
+  const [recoveryToken, setRecoveryToken] = useState(urlParams.token);
+  const [expiresAt, setExpiresAt] = useState(urlParams.expiresAt);
+  const [secondsLeft, setSecondsLeft] = useState(urlParams.initialSecondsLeft);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [devOtpHint, setDevOtpHint] = useState<string | undefined>();
   const [recoveryCode, setRecoveryCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(
-    urlExpiredFlag || urlTokenAlreadyExpired
+    urlParams.expired
       ? dict.auth.recoveryLinkExpiredNotice
-      : urlInvalidFlag
+      : urlParams.invalid
         ? dict.auth.recoveryNeutralError
         : null
   );
@@ -91,6 +72,50 @@ export function RecoveryPage({
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
+
+  const lastAppliedSearchRef = useRef<string>(location.search);
+  const [confirmNeedsIdentifier, setConfirmNeedsIdentifier] = useState<boolean>(
+    () => !urlParams.identifier && !initialIdentifier
+  );
+
+  useEffect(() => {
+    if (lastAppliedSearchRef.current === location.search) return;
+    lastAppliedSearchRef.current = location.search;
+    const parsed = parseRecoveryDeepLinkParams(location.search);
+    if (parsed.initialStep === 'CONFIRM' && parsed.token) {
+      setStep('CONFIRM');
+      setRecoveryToken(parsed.token);
+      setExpiresAt(parsed.expiresAt);
+      setSecondsLeft(parsed.initialSecondsLeft);
+      if (parsed.identifier) {
+        setIdentifier(parsed.identifier);
+        setConfirmNeedsIdentifier(false);
+      } else {
+        setConfirmNeedsIdentifier(!initialIdentifier);
+      }
+      setErrorMessage(null);
+      setFieldErrors({});
+      confirmIdempotencyRef.current = null;
+    } else if (parsed.expired || parsed.invalid) {
+      setStep('REQUEST');
+      setRecoveryToken('');
+      setExpiresAt('');
+      setSecondsLeft(0);
+      if (parsed.identifier) {
+        setIdentifier(parsed.identifier);
+        setConfirmNeedsIdentifier(false);
+      }
+      setErrorMessage(
+        parsed.expired ? dict.auth.recoveryLinkExpiredNotice : dict.auth.recoveryNeutralError
+      );
+      setFieldErrors({});
+    }
+  }, [
+    location.search,
+    initialIdentifier,
+    dict.auth.recoveryLinkExpiredNotice,
+    dict.auth.recoveryNeutralError,
+  ]);
 
   useEffect(() => {
     if (step !== 'CONFIRM' || !expiresAt) return;
@@ -116,13 +141,17 @@ export function RecoveryPage({
     setSecondsLeft(initialRemaining);
     setResendCooldown(res.cooldownSeconds || 30);
     setDevOtpHint(appConfig.useDevSandbox ? res.devRecoveryOtpHint : undefined);
+    setFieldErrors({});
+    setConfirmNeedsIdentifier(false);
     confirmIdempotencyRef.current = null;
     setStep('CONFIRM');
   };
 
   const handleRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
+    setFieldErrors({});
 
     if (apiMisconfigured) {
       setErrorMessage(
@@ -134,6 +163,7 @@ export function RecoveryPage({
     }
 
     if (!isValidLoginIdentifier(identifier)) {
+      setFieldErrors({ identifier: dict.validation.loginIdentifier });
       setErrorMessage(dict.validation.loginIdentifier);
       return;
     }
@@ -159,7 +189,14 @@ export function RecoveryPage({
   };
 
   const handleResendChallenge = async () => {
+    if (submitting) return;
     setErrorMessage(null);
+    setFieldErrors({});
+    if (!isValidLoginIdentifier(identifier)) {
+      setFieldErrors({ identifier: dict.validation.loginIdentifier });
+      setErrorMessage(dict.validation.loginIdentifier);
+      return;
+    }
     setSubmitting(true);
     try {
       await requestChallenge(identifier.trim());
@@ -182,25 +219,31 @@ export function RecoveryPage({
 
   const handleConfirmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
+    setFieldErrors({});
 
     if (isChallengeExpired) {
       setErrorMessage(dict.auth.recoveryExpiredWarning);
       return;
     }
     if (!isValidLoginIdentifier(identifier)) {
+      setFieldErrors({ identifier: dict.validation.loginIdentifier });
       setErrorMessage(dict.validation.loginIdentifier);
       return;
     }
     if (!/^\d{6}$/.test(recoveryCode.trim())) {
+      setFieldErrors({ recoveryCode: dict.validation.recoveryCodeFormat });
       setErrorMessage(dict.validation.recoveryCodeFormat);
       return;
     }
     if (newPassword.length < 8) {
+      setFieldErrors({ newPassword: dict.validation.passwordMin8 });
       setErrorMessage(dict.validation.passwordMin8);
       return;
     }
     if (newPassword !== confirmPassword) {
+      setFieldErrors({ confirmPassword: dict.validation.passwordMismatch });
       setErrorMessage(dict.validation.passwordMismatch);
       return;
     }
@@ -221,6 +264,9 @@ export function RecoveryPage({
         confirmIdempotencyRef.current
       );
       confirmIdempotencyRef.current = null;
+      setNewPassword('');
+      setConfirmPassword('');
+      setRecoveryCode('');
       setStep('COMPLETED');
     } catch (err) {
       reportClientDiagnostic('RecoveryPage.handleConfirmSubmit', err);
@@ -277,7 +323,7 @@ export function RecoveryPage({
               <Alert severity="info">
                 <Typography variant="body2">{dict.auth.recoveryNeutralNotice}</Typography>
                 <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 600 }}>
-                  {dict.auth.recoveryExpiresIn}: {formatCountdown(secondsLeft)}
+                  {dict.auth.recoveryExpiresIn}: {formatRecoveryCountdown(secondsLeft)}
                 </Typography>
               </Alert>
             )}
@@ -290,17 +336,20 @@ export function RecoveryPage({
 
             {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 
-            {!identifier && (
+            {confirmNeedsIdentifier && (
               <CitizenTextField
                 id="recovery-confirm-identifier"
                 label={dict.auth.loginIdentifierLabel}
                 labelPlacement={labelPlacement}
                 startIcon={embeddedInModal ? <PersonOutlineIcon fontSize="small" /> : undefined}
                 placeholder={embeddedInModal ? dict.auth.loginIdentifierPlaceholder : undefined}
+                errorText={fieldErrors.identifier}
                 required
                 value={identifier}
                 onValueChange={(val) => {
                   setIdentifier(val);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, identifier: '' }));
                   confirmIdempotencyRef.current = null;
                 }}
               />
@@ -311,12 +360,15 @@ export function RecoveryPage({
               label={dict.auth.recoveryCodeLabel}
               labelPlacement={labelPlacement}
               startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
+              errorText={fieldErrors.recoveryCode}
               required
               digitsOnly
               maxLength={6}
               value={recoveryCode}
               onValueChange={(val) => {
                 setRecoveryCode(val);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, recoveryCode: '' }));
                 confirmIdempotencyRef.current = null;
               }}
             />
@@ -326,6 +378,7 @@ export function RecoveryPage({
               labelPlacement={labelPlacement}
               startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
               placeholder={embeddedInModal ? dict.auth.passwordPlaceholder : undefined}
+              errorText={fieldErrors.newPassword}
               autoComplete="new-password"
               required
               value={newPassword}
@@ -333,6 +386,8 @@ export function RecoveryPage({
               hidePasswordLabel={dict.auth.hidePassword}
               onValueChange={(val) => {
                 setNewPassword(val);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, newPassword: '' }));
                 confirmIdempotencyRef.current = null;
               }}
             />
@@ -342,6 +397,7 @@ export function RecoveryPage({
               labelPlacement={labelPlacement}
               startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
               placeholder={embeddedInModal ? dict.auth.passwordPlaceholder : undefined}
+              errorText={fieldErrors.confirmPassword}
               autoComplete="new-password"
               required
               value={confirmPassword}
@@ -349,6 +405,8 @@ export function RecoveryPage({
               hidePasswordLabel={dict.auth.hidePassword}
               onValueChange={(val) => {
                 setConfirmPassword(val);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, confirmPassword: '' }));
                 confirmIdempotencyRef.current = null;
               }}
             />
@@ -385,6 +443,7 @@ export function RecoveryPage({
                 onClick={() => {
                   setStep('REQUEST');
                   setErrorMessage(null);
+                  setFieldErrors({});
                   setRecoveryCode('');
                   confirmIdempotencyRef.current = null;
                 }}
@@ -410,11 +469,16 @@ export function RecoveryPage({
               startIcon={embeddedInModal ? <PersonOutlineIcon fontSize="small" /> : undefined}
               placeholder={embeddedInModal ? dict.auth.loginIdentifierPlaceholder : undefined}
               helperText={dict.auth.loginIdentifierHelper}
+              errorText={fieldErrors.identifier}
               type="text"
               autoComplete="username"
               required
               value={identifier}
-              onValueChange={setIdentifier}
+              onValueChange={(val) => {
+                setIdentifier(val);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, identifier: '' }));
+              }}
             />
             {!embeddedInModal && (
               <Button
@@ -427,30 +491,32 @@ export function RecoveryPage({
                 {submitting ? dict.common.loading : dict.auth.recoveryBtn}
               </Button>
             )}
-            <Box>
-              {embeddedInModal && onSwitchMode ? (
-                <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => onSwitchMode('login')}
-                  variant="body2"
-                  underline="hover"
-                  sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
-                >
-                  {dict.common.back} · {dict.nav.signIn}
-                </MuiLink>
-              ) : (
-                <MuiLink
-                  component={RouterLink}
-                  to="/auth/login"
-                  variant="body2"
-                  underline="hover"
-                  sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
-                >
-                  {dict.common.back} · {dict.nav.signIn}
-                </MuiLink>
-              )}
-            </Box>
+            {(!embeddedInModal || !onBack) && (
+              <Box>
+                {embeddedInModal && onSwitchMode ? (
+                  <MuiLink
+                    component="button"
+                    type="button"
+                    onClick={() => onSwitchMode('login')}
+                    variant="body2"
+                    underline="hover"
+                    sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+                  >
+                    {dict.common.back} · {dict.nav.signIn}
+                  </MuiLink>
+                ) : (
+                  <MuiLink
+                    component={RouterLink}
+                    to="/auth/login"
+                    variant="body2"
+                    underline="hover"
+                    sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
+                  >
+                    {dict.common.back} · {dict.nav.signIn}
+                  </MuiLink>
+                )}
+              </Box>
+            )}
           </Stack>
         </Box>
       )}
@@ -488,12 +554,13 @@ export function RecoveryPage({
       if (step === 'CONFIRM') {
         setStep('REQUEST');
         setErrorMessage(null);
+        setFieldErrors({});
         setRecoveryCode('');
         confirmIdempotencyRef.current = null;
         return;
       }
       if (step === 'COMPLETED') {
-        onSwitchMode?.('login');
+        onSwitchMode?.('login', { initialIdentifier: identifier.trim() });
         return;
       }
       onBack?.();
@@ -507,8 +574,12 @@ export function RecoveryPage({
         submitLabel={modalSubmitLabel}
         submitDisabled={modalSubmitDisabled}
         submitReady={modalSubmitReady}
-        onSubmitClick={step === 'COMPLETED' ? () => onSwitchMode?.('login') : undefined}
-        onBack={handleModalBack}
+        onSubmitClick={
+          step === 'COMPLETED'
+            ? () => onSwitchMode?.('login', { initialIdentifier: identifier.trim() })
+            : undefined
+        }
+        onBack={step === 'REQUEST' ? onBack : handleModalBack}
         onClose={onClose}
       >
         {content}

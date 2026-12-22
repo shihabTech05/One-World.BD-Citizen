@@ -11,26 +11,19 @@ import {
   ArrowForward as ArrowForwardIcon,
   Close as CloseIcon,
 } from '@mui/icons-material';
-import type { AccountType } from '../../api/contracts/types';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
+import type { AuthModalMode, AuthModalOptions } from './authModalState';
 
-export type AuthModalMode = 'login' | 'activate' | 'recovery';
-
-export interface AuthModalOptions {
-  readonly accountType?: AccountType;
-  readonly verifyEmail?: string;
-  readonly verifyStep?: boolean;
-}
+export type { AuthModalMode, AuthModalOptions };
 
 export interface EmbeddedAuthProps {
   readonly embeddedInModal?: boolean;
   readonly onBack?: () => void;
   readonly onClose?: () => void;
+  readonly onAuthSuccessClose?: () => void;
   readonly onSwitchMode?: (mode: AuthModalMode, options?: AuthModalOptions) => void;
-  readonly initialAccountType?: AccountType;
-  readonly initialVerifyEmail?: string;
-  readonly initialVerifyStep?: boolean;
+  readonly initialIdentifier?: string;
 }
 
 export interface AuthModalShellProps {
@@ -43,15 +36,14 @@ export interface AuthModalShellProps {
   readonly onSubmitClick?: () => void;
   readonly onBack?: () => void;
   readonly onClose?: () => void;
-  readonly footerExtra?: React.ReactNode;
   readonly children: React.ReactNode;
 }
 
 /**
  * Shared modal frame aligned with the reference layout:
- * - Crisp white rounded card with square-rounded Back (←) and Close (×) icon buttons
- * - Bottom hairline divider under header, scrollable spacious body
- * - Pinned footer bar with top hairline divider and full-width rounded CTA button + trailing arrow
+ * - Crisp white dialog card with Back (<-) and Close (x) icon buttons
+ * - Thin hairline divider under header, scrollable responsive body
+ * - Pinned footer bar with thin divider and one full-width primary CTA button + trailing arrow
  */
 export function AuthModalShell({
   title,
@@ -63,17 +55,16 @@ export function AuthModalShell({
   onSubmitClick,
   onBack,
   onClose,
-  footerExtra,
   children,
 }: AuthModalShellProps) {
   const { dict } = useLocalization();
 
   const headerIconButtonSx = {
-    width: 40,
-    height: 40,
-    minWidth: 40,
-    minHeight: 40,
-    borderRadius: '10px',
+    width: { xs: 44, sm: 40 },
+    height: { xs: 44, sm: 40 },
+    minWidth: { xs: 44, sm: 40 },
+    minHeight: { xs: 44, sm: 40 },
+    borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
     border: '1px solid',
     borderColor: DESIGN_TOKENS.colors.border,
     backgroundColor: DESIGN_TOKENS.colors.surface,
@@ -85,7 +76,7 @@ export function AuthModalShell({
       borderColor: DESIGN_TOKENS.colors.borderStrong,
     },
     '&:focus-visible': {
-      outline: `2px solid ${DESIGN_TOKENS.colors.brandPrimary}`,
+      outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
       outlineOffset: 2,
     },
   } as const;
@@ -95,17 +86,18 @@ export function AuthModalShell({
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        maxHeight: 'calc(100dvh - 32px)',
+        maxHeight: { xs: 'calc(100dvh - 24px)', sm: 'calc(100dvh - 40px)' },
+        minHeight: 0,
         backgroundColor: DESIGN_TOKENS.colors.surface,
       }}
     >
-      {/* Reference Header Bar */}
+      {/* Header Bar */}
       <Stack
         direction="row"
-        spacing={2}
+        spacing={1.5}
         sx={{
-          px: { xs: 2.5, sm: 3.5 },
-          py: 2.25,
+          px: { xs: 2, sm: 3.25 },
+          py: { xs: 1.75, sm: 2.25 },
           alignItems: 'center',
           justifyContent: 'space-between',
           borderBottom: '1px solid',
@@ -113,15 +105,17 @@ export function AuthModalShell({
           flexShrink: 0,
         }}
       >
-        <Stack direction="row" spacing={1.75} sx={{ alignItems: 'center', minWidth: 0 }}>
-          <IconButton
-            type="button"
-            onClick={onBack ?? onClose}
-            aria-label={dict.auth.modalBackLabel}
-            sx={headerIconButtonSx}
-          >
-            <ArrowBackIcon sx={{ fontSize: 20 }} />
-          </IconButton>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>
+          {onBack ? (
+            <IconButton
+              type="button"
+              onClick={onBack}
+              aria-label={dict.auth.modalBackLabel}
+              sx={headerIconButtonSx}
+            >
+              <ArrowBackIcon sx={{ fontSize: 20 }} />
+            </IconButton>
+          ) : null}
           <Typography
             id={titleId}
             variant="h6"
@@ -132,7 +126,8 @@ export function AuthModalShell({
               color: DESIGN_TOKENS.colors.inkPrimary,
               letterSpacing: '-0.015em',
               lineHeight: 1.3,
-              textWrap: 'balance',
+              minWidth: 0,
+              overflowWrap: 'anywhere',
             }}
           >
             {title}
@@ -152,81 +147,84 @@ export function AuthModalShell({
       {/* Scrollable Body */}
       <Box
         sx={{
-          px: { xs: 2.5, sm: 3.5 },
-          py: { xs: 2.5, sm: 3 },
+          px: { xs: 2, sm: 3.25 },
+          py: { xs: 2.25, sm: 3 },
           overflowY: 'auto',
-          flex: 1,
+          flex: '1 1 auto',
+          minHeight: 0,
         }}
       >
         {children}
       </Box>
 
       {/* Pinned Footer CTA Bar */}
-      {(submitLabel || footerExtra) && (
+      {submitLabel ? (
         <Box
           sx={{
-            px: { xs: 2.5, sm: 3.5 },
-            py: 2.25,
+            px: { xs: 2, sm: 3.25 },
+            py: { xs: 1.75, sm: 2.25 },
             borderTop: '1px solid',
             borderColor: DESIGN_TOKENS.colors.border,
             backgroundColor: DESIGN_TOKENS.colors.surface,
             flexShrink: 0,
           }}
         >
-          {submitLabel ? (
-            <Button
-              type={formId ? 'submit' : 'button'}
-              form={formId}
-              onClick={formId ? undefined : onSubmitClick}
-              fullWidth
-              disabled={submitDisabled}
-              endIcon={<ArrowForwardIcon sx={{ fontSize: 19 }} />}
-              sx={{
-                minHeight: 50,
-                borderRadius: '12px',
-                fontSize: '0.975rem',
-                fontWeight: 600,
-                textTransform: 'none',
-                boxShadow: 'none',
-                border: '1.5px solid',
-                borderColor: submitDisabled
-                  ? DESIGN_TOKENS.colors.borderStrong
+          <Button
+            type={formId ? 'submit' : 'button'}
+            form={formId}
+            onClick={formId ? undefined : onSubmitClick}
+            fullWidth
+            disabled={submitDisabled}
+            endIcon={<ArrowForwardIcon sx={{ fontSize: 19, flexShrink: 0 }} />}
+            sx={{
+              minHeight: 50,
+              py: 1.15,
+              px: 2.5,
+              borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
+              fontSize: '0.975rem',
+              fontWeight: 600,
+              lineHeight: 1.3,
+              whiteSpace: 'normal',
+              textAlign: 'center',
+              textTransform: 'none',
+              boxShadow: 'none',
+              border: '1.5px solid',
+              borderColor: submitDisabled
+                ? DESIGN_TOKENS.colors.borderStrong
+                : DESIGN_TOKENS.colors.brandPrimary,
+              backgroundColor: submitDisabled
+                ? DESIGN_TOKENS.colors.surfaceSubtle
+                : submitReady
+                  ? DESIGN_TOKENS.colors.brandPrimary
+                  : DESIGN_TOKENS.colors.brandPrimaryLight,
+              color: submitDisabled
+                ? DESIGN_TOKENS.colors.inkSecondary
+                : submitReady
+                  ? '#FFFFFF'
                   : DESIGN_TOKENS.colors.brandPrimary,
-                backgroundColor: submitDisabled
-                  ? DESIGN_TOKENS.colors.surfaceSubtle
-                  : submitReady
-                    ? DESIGN_TOKENS.colors.brandPrimary
-                    : DESIGN_TOKENS.colors.brandPrimaryLight,
-                color: submitDisabled
-                  ? DESIGN_TOKENS.colors.inkSecondary
-                  : submitReady
-                    ? '#FFFFFF'
-                    : DESIGN_TOKENS.colors.brandPrimary,
-                transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease',
-                '&:hover': {
-                  boxShadow: 'none',
-                  backgroundColor: submitReady
-                    ? DESIGN_TOKENS.colors.brandPrimaryDark
-                    : DESIGN_TOKENS.colors.brandPrimary,
-                  borderColor: submitReady
-                    ? DESIGN_TOKENS.colors.brandPrimaryDark
-                    : DESIGN_TOKENS.colors.brandPrimary,
-                  color: '#FFFFFF',
-                },
-                '&.Mui-disabled': {
-                  borderColor: DESIGN_TOKENS.colors.borderStrong,
-                  backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
-                  color: DESIGN_TOKENS.colors.inkSecondary,
-                  opacity: 0.72,
-                },
-              }}
-            >
-              {submitLabel}
-            </Button>
-          ) : null}
-          {footerExtra}
+              transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease',
+              '&:hover': {
+                boxShadow: 'none',
+                backgroundColor: submitReady
+                  ? DESIGN_TOKENS.colors.brandPrimaryHover
+                  : DESIGN_TOKENS.colors.brandPrimary,
+                borderColor: submitReady
+                  ? DESIGN_TOKENS.colors.brandPrimaryHover
+                  : DESIGN_TOKENS.colors.brandPrimary,
+                color: '#FFFFFF',
+              },
+              '&.Mui-disabled': {
+                borderColor: DESIGN_TOKENS.colors.borderStrong,
+                backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
+                color: DESIGN_TOKENS.colors.inkSecondary,
+                opacity: 0.72,
+              },
+            }}
+          >
+            {submitLabel}
+          </Button>
         </Box>
-      )}
+      ) : null}
     </Box>
   );
 }
