@@ -70,11 +70,14 @@ export function LoginPage({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [verificationRequiredError, setVerificationRequiredError] = useState(false);
 
+  const lastAppliedInitialRef = React.useRef<string>(initialIdentifier);
+
   React.useEffect(() => {
-    if (initialIdentifier && !identifier) {
+    if (initialIdentifier && initialIdentifier !== lastAppliedInitialRef.current) {
+      lastAppliedInitialRef.current = initialIdentifier;
       setIdentifier(initialIdentifier);
     }
-  }, [initialIdentifier, identifier]);
+  }, [initialIdentifier]);
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';

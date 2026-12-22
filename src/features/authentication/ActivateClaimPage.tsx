@@ -84,7 +84,11 @@ export function ActivateClaimPage({
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
+  const lastAppliedSearchRef = useRef<string>(location.search);
+
   useEffect(() => {
+    if (lastAppliedSearchRef.current === location.search) return;
+    lastAppliedSearchRef.current = location.search;
     const parsed = parseActivateDeepLinkParams(location.search, appConfig.useDevSandbox);
     if (parsed.claimCode) {
       setClaimCode(parsed.claimCode);

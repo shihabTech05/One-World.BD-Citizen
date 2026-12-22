@@ -179,3 +179,13 @@ test('Auth Deep-Link Behavior: Activate preserves case-sensitive opaque tokens i
   assert.equal(invalidRec.token, '');
   assert.equal(invalidRec.invalid, true);
 });
+
+test('Auth Modal Helpers: formatRecoveryCountdown formats MM:SS, HH:MM:SS, and clamps negatives', async () => {
+  const { formatRecoveryCountdown } = await import('../features/authentication/authModalState');
+  assert.equal(formatRecoveryCountdown(-5), '00:00');
+  assert.equal(formatRecoveryCountdown(0), '00:00');
+  assert.equal(formatRecoveryCountdown(65), '01:05');
+  assert.equal(formatRecoveryCountdown(599), '09:59');
+  assert.equal(formatRecoveryCountdown(3661), '1:01:01');
+  assert.equal(formatRecoveryCountdown(7200), '2:00:00');
+});

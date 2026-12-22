@@ -31,14 +31,10 @@ import {
 import { useLocalization } from '../../localization/i18n';
 import { createIdempotencyKey } from '../../utilities/format';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
-import { parseRecoveryDeepLinkParams } from './authModalState';
-
-function formatCountdown(seconds: number): string {
-  const safe = Math.max(0, seconds);
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
+import {
+  formatRecoveryCountdown,
+  parseRecoveryDeepLinkParams,
+} from './authModalState';
 
 export function RecoveryPage({
   embeddedInModal = false,
@@ -77,7 +73,14 @@ export function RecoveryPage({
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
+  const lastAppliedSearchRef = useRef<string>(location.search);
+  const [confirmNeedsIdentifier, setConfirmNeedsIdentifier] = useState<boolean>(
+    () => !urlParams.identifier && !initialIdentifier
+  );
+
   useEffect(() => {
+    if (lastAppliedSearchRef.current === location.search) return;
+    lastAppliedSearchRef.current = location.search;
     const parsed = parseRecoveryDeepLinkParams(location.search);
     if (parsed.initialStep === 'CONFIRM' && parsed.token) {
       setStep('CONFIRM');
@@ -86,6 +89,9 @@ export function RecoveryPage({
       setSecondsLeft(parsed.initialSecondsLeft);
       if (parsed.identifier) {
         setIdentifier(parsed.identifier);
+        setConfirmNeedsIdentifier(false);
+      } else {
+        setConfirmNeedsIdentifier(!initialIdentifier);
       }
       setErrorMessage(null);
       setFieldErrors({});
@@ -97,6 +103,7 @@ export function RecoveryPage({
       setSecondsLeft(0);
       if (parsed.identifier) {
         setIdentifier(parsed.identifier);
+        setConfirmNeedsIdentifier(false);
       }
       setErrorMessage(
         parsed.expired ? dict.auth.recoveryLinkExpiredNotice : dict.auth.recoveryNeutralError
@@ -105,6 +112,7 @@ export function RecoveryPage({
     }
   }, [
     location.search,
+    initialIdentifier,
     dict.auth.recoveryLinkExpiredNotice,
     dict.auth.recoveryNeutralError,
   ]);
@@ -134,6 +142,7 @@ export function RecoveryPage({
     setResendCooldown(res.cooldownSeconds || 30);
     setDevOtpHint(appConfig.useDevSandbox ? res.devRecoveryOtpHint : undefined);
     setFieldErrors({});
+    setConfirmNeedsIdentifier(false);
     confirmIdempotencyRef.current = null;
     setStep('CONFIRM');
   };
@@ -314,7 +323,7 @@ export function RecoveryPage({
               <Alert severity="info">
                 <Typography variant="body2">{dict.auth.recoveryNeutralNotice}</Typography>
                 <Typography variant="body2" sx={{ mt: 0.75, fontWeight: 600 }}>
-                  {dict.auth.recoveryExpiresIn}: {formatCountdown(secondsLeft)}
+                  {dict.auth.recoveryExpiresIn}: {formatRecoveryCountdown(secondsLeft)}
                 </Typography>
               </Alert>
             )}
@@ -327,7 +336,7 @@ export function RecoveryPage({
 
             {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 
-            {!urlParams.identifier && !identifier && (
+            {confirmNeedsIdentifier && (
               <CitizenTextField
                 id="recovery-confirm-identifier"
                 label={dict.auth.loginIdentifierLabel}
