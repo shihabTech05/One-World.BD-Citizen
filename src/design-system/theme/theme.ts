@@ -1,6 +1,7 @@
 import { createTheme } from '@mui/material/styles';
 import type { LanguageCode } from '../../api/contracts/types';
 import { DESIGN_TOKENS } from '../tokens/tokens';
+import { ResponsiveDialogTransition } from '../components/ResponsiveDialogTransition';
 
 export function resolveFontFamilyForLanguage(language: LanguageCode): string {
   switch (language) {
@@ -389,11 +390,68 @@ export function createCitizenTheme(language: LanguageCode) {
         },
       },
       MuiDialog: {
+        defaultProps: {
+          slots: {
+            transition: ResponsiveDialogTransition,
+          },
+        },
         styleOverrides: {
-          paper: {
+          container: ({ theme }) => ({
+            [theme.breakpoints.down('sm')]: {
+              alignItems: 'flex-end',
+              justifyContent: 'center',
+            },
+          }),
+          paper: ({ theme }) => ({
             borderRadius: DESIGN_TOKENS.radius.lg,
             border: `1px solid ${DESIGN_TOKENS.colors.border}`,
-          },
+            [theme.breakpoints.down('sm')]: {
+              margin: 0,
+              width: '100%',
+              maxWidth: '100%',
+              height: 'auto',
+              maxHeight: 'calc(100dvh - 16px)',
+              borderTopLeftRadius: DESIGN_TOKENS.radius.lg,
+              borderTopRightRadius: DESIGN_TOKENS.radius.lg,
+              borderBottomLeftRadius: 0,
+              borderBottomRightRadius: 0,
+              borderBottom: 'none',
+              borderLeft: 'none',
+              borderRight: 'none',
+              '&.MuiDialog-paperWidthXs, &.MuiDialog-paperWidthSm, &.MuiDialog-paperWidthMd, &.MuiDialog-paperWidthLg, &.MuiDialog-paperWidthXl, &.MuiDialog-paperFullWidth, &.MuiDialog-paperFullScreen': {
+                margin: 0,
+                width: '100%',
+                maxWidth: '100%',
+                height: 'auto',
+                maxHeight: 'calc(100dvh - 16px)',
+                borderBottomLeftRadius: 0,
+                borderBottomRightRadius: 0,
+              },
+            },
+          }),
+          paperFullWidth: ({ theme }) => ({
+            [theme.breakpoints.down('sm')]: {
+              width: '100%',
+              maxWidth: '100%',
+              margin: 0,
+            },
+          }),
+        },
+      },
+      MuiDialogActions: {
+        styleOverrides: {
+          root: ({ theme }) => ({
+            [theme.breakpoints.down('sm')]: {
+              padding: '12px 16px',
+              paddingBottom: 'max(16px, env(safe-area-inset-bottom))',
+              gap: 8,
+              flexWrap: 'wrap',
+              '& > button': {
+                width: '100%',
+                marginLeft: '0 !important',
+              },
+            },
+          }),
         },
       },
       MuiAlert: {

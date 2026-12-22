@@ -46,7 +46,7 @@ export function ConfirmDialog({
       slotProps={{
         paper: {
           sx: {
-            mx: { xs: 2, sm: 3 },
+            mx: { xs: 0, sm: 3 },
             p: 0.5,
           },
         },
@@ -61,7 +61,7 @@ export function ConfirmDialog({
       <DialogActions
         sx={{
           px: 3,
-          pb: 2.5,
+          pb: { xs: 'max(20px, env(safe-area-inset-bottom))', sm: 2.5 },
           pt: 1,
           gap: 1,
           flexDirection: { xs: 'column-reverse', sm: 'row' },
@@ -98,10 +98,16 @@ export function MobileBottomSheet({
       onClose={onClose}
       slotProps={{ paper: {
         sx: {
+          width: '100%',
+          maxWidth: '100%',
+          height: 'auto',
           borderTopLeftRadius: 16,
           borderTopRightRadius: 16,
-          maxHeight: '85vh',
+          borderBottomLeftRadius: 0,
+          borderBottomRightRadius: 0,
+          maxHeight: 'calc(100dvh - 16px)',
           p: 2.5,
+          pb: 'max(20px, env(safe-area-inset-bottom))',
         },
       } }}
     >

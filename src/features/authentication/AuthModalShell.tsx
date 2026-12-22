@@ -86,7 +86,8 @@ export function AuthModalShell({
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        maxHeight: { xs: 'calc(100dvh - 24px)', sm: 'calc(100dvh - 40px)' },
+        height: 'auto',
+        maxHeight: { xs: 'calc(100dvh - 16px)', sm: 'calc(100dvh - 40px)' },
         minHeight: 0,
         backgroundColor: DESIGN_TOKENS.colors.surface,
       }}
@@ -162,7 +163,8 @@ export function AuthModalShell({
         <Box
           sx={{
             px: { xs: 2, sm: 3.25 },
-            py: { xs: 1.75, sm: 2.25 },
+            pt: { xs: 1.75, sm: 2.25 },
+            pb: { xs: 'max(16px, env(safe-area-inset-bottom))', sm: 2.25 },
             borderTop: '1px solid',
             borderColor: DESIGN_TOKENS.colors.border,
             backgroundColor: DESIGN_TOKENS.colors.surface,
