@@ -49,7 +49,10 @@ import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { selectDisplayName } from '../../utilities/localizeRecord';
 import { buildQueryScope, citizenQueryKeys } from '../configuration/queryKeys';
-import { hasAccountPermission } from '../configuration/sessionRules';
+import {
+  hasAccountPermission,
+  sanitizeCitizenDisplayEmail,
+} from '../configuration/sessionRules';
 import { useAuth } from '../providers/AuthProvider';
 
 const SIDEBAR_EXPANDED = 292;
@@ -251,16 +254,24 @@ export function PortalLayout() {
               </Typography>
             </Stack>
           )}
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <MailOutlineOutlinedIcon sx={{ fontSize: 15, color: '#526470' }} aria-hidden="true" />
-            <Typography variant="body2" noWrap sx={{ fontSize: '0.84rem', color: DESIGN_TOKENS.colors.inkPrimary }}>
-              {user.email}
-            </Typography>
-          </Stack>
+          {(() => {
+            const safeEmail = sanitizeCitizenDisplayEmail(
+              user.email,
+              session?.authMode === 'SIMULATION_PASSWORD'
+            );
+            return safeEmail ? (
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <MailOutlineOutlinedIcon sx={{ fontSize: 15, color: '#526470' }} aria-hidden="true" />
+                <Typography variant="body2" noWrap sx={{ fontSize: '0.84rem', color: DESIGN_TOKENS.colors.inkPrimary }}>
+                  {safeEmail}
+                </Typography>
+              </Stack>
+            ) : null;
+          })()}
         </Stack>
       </Box>
 
-      {session?.authMode === 'SIMULATION_CODE' && (
+      {(session?.authMode === 'SIMULATION_CODE' || session?.authMode === 'SIMULATION_PASSWORD') && (
         <Typography variant="caption" sx={{ display: 'block', mt: 1.25, fontSize: '0.75rem', color: '#526470' }}>
           {dict.profile.simulationModeBadge}
         </Typography>

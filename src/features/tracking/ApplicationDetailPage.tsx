@@ -32,7 +32,11 @@ import { citizenApi } from '../../api/endpoints/citizenApi';
 import { ApiClientError } from '../../api/client/httpClient';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
-import { hasAccountPermission } from '../../app/configuration/sessionRules';
+import { appConfig } from '../../app/configuration/env';
+import {
+  hasAccountPermission,
+  sanitizeCitizenDisplayEmail,
+} from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -234,7 +238,7 @@ function formatReceiptAmount(order: PaymentReceipt): string {
 
 export function ApplicationDetailPage() {
   const { applicationId } = useParams<{ applicationId: string }>();
-  const { user, accessToken, sessionGeneration } = useAuth();
+  const { user, session, accessToken, sessionGeneration } = useAuth();
   const { dict, language } = useLocalization();
   const navigate = useNavigate();
 
@@ -250,6 +254,19 @@ export function ApplicationDetailPage() {
     queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId),
+  });
+
+  const isSimulationProfileEligible =
+    Boolean(accessToken && applicationId) &&
+    (session?.authMode === 'SIMULATION_PASSWORD' ||
+      appConfig.simulationIntegrationMode ||
+      appConfig.useDevSandbox);
+
+  const simulationProfileQuery = useQuery({
+    queryKey: citizenQueryKeys.simulationCaseProfile(queryScope, applicationId),
+    queryFn: ({ signal }) => citizenApi.getSimulationCaseProfile(accessToken, applicationId!, signal),
+    enabled: isSimulationProfileEligible,
+    retry: false,
   });
 
   const requestsQuery = useQuery({
@@ -506,57 +523,127 @@ export function ApplicationDetailPage() {
                   )}
                 </Stack>
                 <Grid container spacing={1.75}>
-                  <DetailField label={dict.common.destination} value={dict.common.serbiaRs} />
-                  <DetailField
-                    label={dict.common.submittedDate}
-                    value={
-                      app.submittedAt
-                        ? formatDateTime(app.submittedAt, language, true)
-                        : app.createdAt
-                          ? formatDateTime(app.createdAt, language, true)
-                          : '—'
-                    }
-                  />
-                  {app.submittedByCompanyName && (
-                    <DetailField
-                      label={dict.common.submittingCompany}
-                      value={app.submittedByCompanyName}
-                    />
-                  )}
-                  <DetailField
-                    label={dict.wizard.fm02.fullNameEn}
-                    value={app.formData.fm02.fm02_full_name_en}
-                  />
-                  <DetailField
-                    label={dict.wizard.fm02.fullNameBn}
-                    value={app.formData.fm02.fm02_full_name_bn}
-                  />
-                  <DetailField
-                    label={dict.wizard.fm02.nidNumber}
-                    value={app.formData.fm02.fm02_nid_number}
-                  />
-                  <DetailField
-                    label={dict.wizard.fm03.passportNumber}
-                    value={app.formData.fm03.fm03_passport_number}
-                  />
-                  <DetailField
-                    label={dict.wizard.fm04.mobile}
-                    value={app.formData.fm04.fm04_mobile_number}
-                  />
-                  <DetailField label={dict.wizard.fm04.email} value={app.formData.fm04.fm04_email} />
+                  {(() => {
+                    const simProfile = simulationProfileQuery.data;
+                    const readField = (
+                      source: Readonly<Record<string, unknown>> | string | undefined,
+                      keys: readonly string[]
+                    ): string => {
+                      if (!source) return '';
+                      if (typeof source === 'string') return source.trim();
+                      for (const key of keys) {
+                        const val = source[key];
+                        if (typeof val === 'string' && val.trim()) {
+                          return val.trim();
+                        }
+                      }
+                      return '';
+                    };
+                    const submittingCompanyName =
+                      readField(simProfile?.submittingCompany, ['name', 'companyName', 'company_name']) ||
+                      app.submittedByCompanyName ||
+                      '';
+                    const personalFullNameEn =
+                      readField(simProfile?.personal, ['fullNameEn', 'full_name_en']) ||
+                      app.formData.fm02.fm02_full_name_en;
+                    const personalFullNameBn =
+                      readField(simProfile?.personal, ['fullNameBn', 'full_name_bn']) ||
+                      app.formData.fm02.fm02_full_name_bn;
+                    const personalPassport =
+                      readField(simProfile?.personal, ['passportNumber', 'passport_number']) ||
+                      app.formData.fm03.fm03_passport_number;
+                    const personalPhone =
+                      readField(simProfile?.personal, ['phone', 'mobile']) ||
+                      app.formData.fm04.fm04_mobile_number;
+                    const safeEmail = sanitizeCitizenDisplayEmail(
+                      readField(simProfile?.personal, ['email']) || app.formData.fm04.fm04_email,
+                      session?.authMode === 'SIMULATION_PASSWORD'
+                    );
+                    return (
+                      <>
+                        <DetailField label={dict.common.destination} value={dict.common.serbiaRs} />
+                        <DetailField
+                          label={dict.common.submittedDate}
+                          value={
+                            app.submittedAt
+                              ? formatDateTime(app.submittedAt, language, true)
+                              : app.createdAt
+                                ? formatDateTime(app.createdAt, language, true)
+                                : '—'
+                          }
+                        />
+                        {submittingCompanyName && (
+                          <DetailField
+                            label={dict.common.submittingCompany}
+                            value={submittingCompanyName}
+                          />
+                        )}
+                        {simProfile?.officeStage && (
+                          <DetailField
+                            label={dict.tracking.officeStageLabel}
+                            value={simProfile.officeStage.replace(/_/g, ' ')}
+                          />
+                        )}
+                        <DetailField
+                          label={dict.wizard.fm02.fullNameEn}
+                          value={personalFullNameEn}
+                        />
+                        <DetailField
+                          label={dict.wizard.fm02.fullNameBn}
+                          value={personalFullNameBn}
+                        />
+                        <DetailField
+                          label={dict.wizard.fm02.nidNumber}
+                          value={app.formData.fm02.fm02_nid_number}
+                        />
+                        <DetailField
+                          label={dict.wizard.fm03.passportNumber}
+                          value={personalPassport}
+                        />
+                        <DetailField
+                          label={dict.wizard.fm04.mobile}
+                          value={personalPhone}
+                        />
+                        {safeEmail ? (
+                          <DetailField label={dict.wizard.fm04.email} value={safeEmail} />
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </Grid>
 
                 <Divider sx={{ my: 2.5 }} />
 
                 <Grid container spacing={1.75}>
-                  <DetailField
-                    label={dict.wizard.fm05.employerName}
-                    value={app.formData.fm05.fm05_serbia_employer_name}
-                  />
-                  <DetailField
-                    label={dict.wizard.fm05.jobTitleSerbia}
-                    value={app.formData.fm05.fm05_job_title_serbia}
-                  />
+                  {(() => {
+                    const emp = simulationProfileQuery.data?.declaredEmployer;
+                    const empName =
+                      typeof emp === 'string'
+                        ? emp.trim()
+                        : emp && typeof emp.name === 'string'
+                          ? emp.name.trim()
+                          : emp && typeof emp.employerName === 'string'
+                            ? emp.employerName.trim()
+                            : '';
+                    const empRole =
+                      emp && typeof emp === 'object' && typeof emp.roleTitle === 'string'
+                        ? emp.roleTitle.trim()
+                        : emp && typeof emp === 'object' && typeof emp.jobTitleSerbia === 'string'
+                          ? emp.jobTitleSerbia.trim()
+                          : '';
+                    return (
+                      <>
+                        <DetailField
+                          label={dict.wizard.fm05.employerName}
+                          value={empName || app.formData.fm05.fm05_serbia_employer_name}
+                        />
+                        <DetailField
+                          label={dict.wizard.fm05.jobTitleSerbia}
+                          value={empRole || app.formData.fm05.fm05_job_title_serbia}
+                        />
+                      </>
+                    );
+                  })()}
                   <DetailField
                     label={dict.wizard.fm05.contractRef}
                     value={app.formData.fm05.fm05_contract_reference}
@@ -586,14 +673,65 @@ export function ApplicationDetailPage() {
                 <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
                   {dict.tracking.documentsHeading}
                 </Typography>
-                <DocumentUploader
-                  slots={refQuery.data.documentSlots}
-                  documents={app.documents}
-                  readOnly
-                  onAuthorizePreview={(docId) =>
-                    citizenApi.getAuthorizedDocumentPreview(accessToken, app.applicationId, docId)
-                  }
-                />
+                {simulationProfileQuery.data &&
+                simulationProfileQuery.data.documents.length > 0 &&
+                simulationProfileQuery.data.documents.every((d) => d.simulatedReference) &&
+                session?.authMode === 'SIMULATION_PASSWORD' ? (
+                  <Stack spacing={1.25}>
+                    <Alert severity="info" sx={{ borderRadius: '12px' }}>
+                      {dict.tracking.simulatedDocumentsNotice}
+                    </Alert>
+                    {simulationProfileQuery.data.documents.map((doc) => (
+                      <Box
+                        key={`${doc.fileId}-${doc.version}`}
+                        sx={{
+                          p: 1.5,
+                          borderRadius: '12px',
+                          border: '1px solid #E4E9ED',
+                          backgroundColor: '#FAFDFD',
+                        }}
+                      >
+                        <Stack
+                          direction={{ xs: 'column', sm: 'row' }}
+                          spacing={1}
+                          sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+                        >
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 700, wordBreak: 'break-word' }}>
+                              {doc.reference}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {doc.fieldId} · v{doc.version}
+                            </Typography>
+                          </Box>
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              px: 1,
+                              py: 0.3,
+                              borderRadius: '8px',
+                              backgroundColor: '#EAF3F4',
+                              color: '#184A5E',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {doc.result}
+                          </Typography>
+                        </Stack>
+                      </Box>
+                    ))}
+                  </Stack>
+                ) : (
+                  <DocumentUploader
+                    slots={refQuery.data.documentSlots}
+                    documents={app.documents}
+                    readOnly
+                    onAuthorizePreview={(docId) =>
+                      citizenApi.getAuthorizedDocumentPreview(accessToken, app.applicationId, docId)
+                    }
+                  />
+                )}
               </CardContent>
             </Card>
           </Stack>

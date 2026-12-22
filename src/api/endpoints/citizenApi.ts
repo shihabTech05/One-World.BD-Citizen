@@ -1,5 +1,11 @@
 import { appConfig } from '../../app/configuration/env';
-import { isValidClaimOrClientReference, isValidSimulationLoginCode } from '../../app/configuration/sessionRules';
+import {
+  isValidClaimOrClientReference,
+  isValidSimulationLoginCode,
+  normalizeBangladeshPhone,
+  normalizeSimulationLoginCode,
+  validateSimulationPasswordPolicy,
+} from '../../app/configuration/sessionRules';
 import { computeFileSha256Hex } from '../../utilities/crypto';
 import { createIdempotencyKey } from '../../utilities/format';
 import { selectLocalizedText, isSerbianMissingBackendTranslation } from '../../utilities/localizeRecord';
@@ -67,6 +73,11 @@ import {
   type HostedReferenceOption,
   type HostedReferencePage,
   validateReleasedReportProjection,
+  validateSimulationCaseProfileProjection,
+  validateSimulationFirstTimeResponse,
+  validateSimulationForgotPasswordResponse,
+  validateSimulationLoginResponse,
+  validateSimulationSetPasswordResponse,
   validateUploadBytesReceipt,
   validateUploadStageDescriptor,
   validateRequestResponseUploadStageDescriptor,
@@ -127,6 +138,14 @@ import {
   type ReferenceSetResponse,
   type ReleasedReportProjection,
   type SimulatedPaymentOptions,
+  type SimulationCaseProfileProjection,
+  type SimulationFirstTimeRequest,
+  type SimulationFirstTimeResponse,
+  type SimulationForgotPasswordResponse,
+  type SimulationLoginRequest,
+  type SimulationLoginResponse,
+  type SimulationSetPasswordRequest,
+  type SimulationSetPasswordResponse,
   type UploadStageDescriptor,
   type RequestResponseUploadStageDescriptor,
   type RequestResponseUploadAttachment,
@@ -809,6 +828,246 @@ export const citizenApi = {
     };
     registerSessionAccountContext(taggedSession);
     return taggedSession;
+  },
+
+  async simulationFirstTime(
+    payload: SimulationFirstTimeRequest,
+    options?: {
+      baseUrlOverride?: string;
+      allowCandidateSimulation?: boolean;
+      signal?: AbortSignal;
+    }
+  ): Promise<SimulationFirstTimeResponse> {
+    const contract = SIMULATION_BACKEND_CONTRACTS.SIM_FIRST_TIME;
+    const normalizedPhone = normalizeBangladeshPhone(payload.phone ?? '');
+    const normalizedCode = normalizeSimulationLoginCode(payload.code ?? '');
+    if (!normalizedPhone) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid Bangladesh mobile number.',
+        operationId: contract.operationId,
+        statusCode: 422,
+        fieldErrors: { phone: 'validation.phoneFormat' },
+      });
+    }
+    if (!isValidSimulationLoginCode(normalizedCode)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid 6-digit login code.',
+        operationId: contract.operationId,
+        statusCode: 422,
+        fieldErrors: { code: 'validation.simulationCodeFormat' },
+      });
+    }
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        contract,
+        () => devSandboxServer.simulationFirstTime(normalizedPhone, normalizedCode),
+        options?.signal
+      );
+    }
+    return executeRemoteHttpRequest<SimulationFirstTimeResponse>({
+      contract,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      body: { phone: normalizedPhone, code: normalizedCode },
+      signal: options?.signal,
+      responseValidator: validateSimulationFirstTimeResponse,
+    });
+  },
+
+  async simulationSetPassword(
+    payload: SimulationSetPasswordRequest,
+    options?: {
+      phone?: string;
+      caseId?: string;
+      baseUrlOverride?: string;
+      allowCandidateSimulation?: boolean;
+      signal?: AbortSignal;
+      fetchImpl?: typeof fetch;
+    }
+  ): Promise<{ response: SimulationSetPasswordResponse; session: AuthSession }> {
+    const contract = SIMULATION_BACKEND_CONTRACTS.SIM_SET_PASSWORD;
+    const setupToken = (payload.setupToken ?? '').trim();
+    if (!setupToken) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Password setup session has expired. Verify your phone number and login code again.',
+        operationId: contract.operationId,
+        statusCode: 401,
+      });
+    }
+    const policy = validateSimulationPasswordPolicy(payload.password, payload.confirmPassword);
+    if (!policy.valid) {
+      throw new ApiClientError({
+        code: policy.code ?? 'PASSWORD_POLICY',
+        message:
+          policy.code === 'PASSWORD_MISMATCH'
+            ? 'Passwords do not match.'
+            : 'Password must be 8 characters to 72 UTF-8 bytes with no control characters.',
+        operationId: contract.operationId,
+        statusCode: 422,
+        fieldErrors:
+          policy.code === 'PASSWORD_MISMATCH'
+            ? { confirmPassword: 'validation.passwordMismatch' }
+            : { password: 'validation.simulationPasswordPolicy' },
+      });
+    }
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      const result = await runSandboxOperation(
+        contract,
+        () =>
+          devSandboxServer.simulationSetPassword({
+            setupToken,
+            password: payload.password,
+            confirmPassword: payload.confirmPassword,
+          }),
+        options?.signal
+      );
+      registerSessionAccountContext(result.session);
+      await persistSandboxHttpOnlyCookie(result.session);
+      return result;
+    }
+    const response = await executeRemoteHttpRequest<SimulationSetPasswordResponse>({
+      contract,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      body: {
+        setupToken,
+        password: payload.password,
+        confirmPassword: payload.confirmPassword,
+      },
+      signal: options?.signal,
+      responseValidator: validateSimulationSetPasswordResponse,
+    });
+    const session = await managedAuthClient.establishSessionFromSimulationTokens(response.session, {
+      caseId: response.caseId ?? options?.caseId,
+      phone: options?.phone,
+      operationId: contract.operationId,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      signal: options?.signal,
+      fetchImpl: options?.fetchImpl,
+    });
+    registerSessionAccountContext(session);
+    return { response, session };
+  },
+
+  async simulationLogin(
+    payload: SimulationLoginRequest,
+    options?: {
+      baseUrlOverride?: string;
+      allowCandidateSimulation?: boolean;
+      signal?: AbortSignal;
+      fetchImpl?: typeof fetch;
+    }
+  ): Promise<{ response: SimulationLoginResponse; session: AuthSession }> {
+    const contract = SIMULATION_BACKEND_CONTRACTS.SIM_LOGIN;
+    const normalizedPhone = normalizeBangladeshPhone(payload.phone ?? '');
+    if (!normalizedPhone) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid Bangladesh mobile number.',
+        operationId: contract.operationId,
+        statusCode: 422,
+        fieldErrors: { phone: 'validation.phoneFormat' },
+      });
+    }
+    if (!payload.password || !payload.password.trim()) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter your password.',
+        operationId: contract.operationId,
+        statusCode: 422,
+        fieldErrors: { password: 'validation.required' },
+      });
+    }
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      const result = await runSandboxOperation(
+        contract,
+        () =>
+          devSandboxServer.simulationLogin({
+            phone: normalizedPhone,
+            password: payload.password,
+          }),
+        options?.signal
+      );
+      registerSessionAccountContext(result.session);
+      await persistSandboxHttpOnlyCookie(result.session);
+      return result;
+    }
+    const response = await executeRemoteHttpRequest<SimulationLoginResponse>({
+      contract,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      body: { phone: normalizedPhone, password: payload.password },
+      signal: options?.signal,
+      responseValidator: validateSimulationLoginResponse,
+    });
+    const session = await managedAuthClient.establishSessionFromSimulationTokens(response.session, {
+      caseId: response.caseId,
+      phone: normalizedPhone,
+      operationId: contract.operationId,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      signal: options?.signal,
+      fetchImpl: options?.fetchImpl,
+    });
+    registerSessionAccountContext(session);
+    return { response, session };
+  },
+
+  async simulationForgotPassword(options?: {
+    baseUrlOverride?: string;
+    allowCandidateSimulation?: boolean;
+    signal?: AbortSignal;
+  }): Promise<SimulationForgotPasswordResponse> {
+    const contract = SIMULATION_BACKEND_CONTRACTS.SIM_FORGOT_PASSWORD;
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        contract,
+        () => devSandboxServer.simulationForgotPassword(),
+        options?.signal
+      );
+    }
+    return executeRemoteHttpRequest<SimulationForgotPasswordResponse>({
+      contract,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      body: {},
+      signal: options?.signal,
+      responseValidator: validateSimulationForgotPasswordResponse,
+    });
+  },
+
+  async getSimulationCaseProfile(
+    accessToken: string | null,
+    caseId: string,
+    signal?: AbortSignal,
+    options?: {
+      baseUrlOverride?: string;
+      allowCandidateSimulation?: boolean;
+    }
+  ): Promise<SimulationCaseProfileProjection> {
+    const contract = SIMULATION_BACKEND_CONTRACTS.SIM_GET_CASE_PROFILE;
+    if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
+      return runSandboxOperation(
+        contract,
+        () => devSandboxServer.getSimulationCaseProfile(accessToken, caseId),
+        signal
+      );
+    }
+    return executeRemoteHttpRequest<SimulationCaseProfileProjection>({
+      contract,
+      baseUrlOverride: options?.baseUrlOverride,
+      allowCandidateSimulation: options?.allowCandidateSimulation,
+      accessToken,
+      accountContext: getRegisteredSessionAccountContext(accessToken) ?? 'INDIVIDUAL',
+      pathParams: { caseId },
+      signal,
+      responseValidator: (raw, opId) =>
+        validateSimulationCaseProfileProjection(raw, opId, caseId),
+    });
   },
 
   async register(

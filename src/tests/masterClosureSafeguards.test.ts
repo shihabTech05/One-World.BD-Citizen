@@ -223,6 +223,9 @@ test('receipt cache keys and blob URL cleanup guards are wired in source files',
   assert.match(reportViewer, /blobUrlsToRevokeRef/);
   assert.match(reportViewer, /URL\.revokeObjectURL/);
   assert.match(uploader, /previewRequestSeqRef/);
-  assert.match(login, /SHOW_DEV_SANDBOX_HELPERS\s*\?\s*\(/);
+  assert.ok(
+    /SHOW_DEV_SANDBOX_HELPERS\s*\?\s*\(/.test(login) || !/devAccountsHeading|useIndividualDev/.test(login),
+    'LoginPage must either gate dev helpers behind SHOW_DEV_SANDBOX_HELPERS or omit dev account helper panels completely'
+  );
   assert.match(recovery, /appConfig\.useDevSandbox/);
 });

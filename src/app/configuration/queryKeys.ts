@@ -60,6 +60,9 @@ export const citizenQueryKeys = {
   applicationPreview: (scope: ProtectedQueryScope, applicationId: string | undefined) =>
     ['protected', ...serializeScope(scope), 'application-preview', applicationId ?? 'none'] as const,
 
+  simulationCaseProfile: (scope: ProtectedQueryScope, caseId: string | undefined) =>
+    ['protected', ...serializeScope(scope), 'simulation-case-profile', caseId ?? 'none'] as const,
+
   caseRequests: (scope: ProtectedQueryScope, applicationId: string | undefined) =>
     [
       'protected',

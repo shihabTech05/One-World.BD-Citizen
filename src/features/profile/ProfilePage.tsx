@@ -122,10 +122,11 @@ export function ProfilePage() {
     [user, sessionGeneration]
   );
   const preferenceKey = citizenQueryKeys.profilePreferences(queryScope);
+  const canReadPreferences = !user?.allowedActions || user.allowedActions.includes('A85');
   const preferenceQuery = useQuery({
     queryKey: preferenceKey,
     queryFn: ({ signal }) => citizenApi.readProfilePreferences(accessToken, signal),
-    enabled: connected && Boolean(accessToken && user),
+    enabled: connected && Boolean(accessToken && user && canReadPreferences),
     refetchOnWindowFocus: false,
   });
   const activeGeneration = useRef(sessionGeneration);

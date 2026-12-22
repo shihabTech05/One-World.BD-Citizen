@@ -109,8 +109,9 @@ export interface AuthSession {
   readonly expiresAt: string;
   readonly restoredFromCookie?: boolean;
   readonly authTransport?: 'MANAGED_SUPABASE' | 'REMOTE_GATEWAY' | 'DEV_SANDBOX';
-  readonly authMode?: 'MANAGED_PASSWORD' | 'SIMULATION_CODE';
+  readonly authMode?: 'MANAGED_PASSWORD' | 'SIMULATION_CODE' | 'SIMULATION_PASSWORD';
   readonly accountContext?: AccountType;
+  readonly activeCaseId?: string;
   readonly user: AuthUserProfile;
 }
 
@@ -154,6 +155,88 @@ export interface AuthLoginPayload {
 
 export interface AuthSimulationCodeLoginPayload {
   readonly loginCode: string;
+}
+
+/** Rev04 candidate v50 / backend v27 managed session payload returned by set-password & login. */
+export interface SimulationManagedSessionPayload {
+  readonly access_token: string;
+  readonly refresh_token: string;
+  readonly token_type?: string;
+  readonly expires_in?: number;
+  readonly expires_at?: number | string;
+  readonly session_id?: string;
+  readonly user?: Readonly<Record<string, unknown>>;
+}
+
+export interface SimulationFirstTimeRequest {
+  readonly phone: string;
+  readonly code: string;
+}
+
+export type SimulationFirstTimeResponse =
+  | {
+      readonly next: 'CREATE_PASSWORD';
+      readonly setupToken: string;
+      readonly expiresAt?: string;
+      readonly expiresInSeconds?: number;
+      readonly caseId?: string;
+    }
+  | {
+      readonly next: 'LOGIN';
+    };
+
+export interface SimulationSetPasswordRequest {
+  readonly setupToken: string;
+  readonly password: string;
+  readonly confirmPassword: string;
+}
+
+export interface SimulationSetPasswordResponse {
+  readonly next: 'PROFILE';
+  readonly session: SimulationManagedSessionPayload;
+  readonly caseId?: string;
+}
+
+export interface SimulationLoginRequest {
+  readonly phone: string;
+  readonly password: string;
+}
+
+export interface SimulationLoginResponse {
+  readonly next?: 'PROFILE' | 'PORTAL';
+  readonly session: SimulationManagedSessionPayload;
+  readonly caseId?: string;
+}
+
+export type SimulationForgotPasswordRequest = Record<string, never>;
+
+export interface SimulationForgotPasswordResponse {
+  readonly available: false;
+  readonly code?: string;
+  readonly message?: string;
+}
+
+export interface SimulationProfileDocument {
+  readonly fileId: string;
+  readonly fieldId: string;
+  readonly reference: string;
+  readonly result: string;
+  readonly version: number;
+  readonly simulatedReference: boolean;
+}
+
+export interface SimulationCaseProfileProjection {
+  readonly clientRef: string;
+  readonly caseId: string;
+  readonly applicationVersionId: string;
+  readonly reference: string;
+  readonly personal: Readonly<Record<string, unknown>>;
+  readonly submittingCompany?: Readonly<Record<string, unknown>> | string;
+  readonly declaredEmployer?: Readonly<Record<string, unknown>> | string;
+  readonly documents: readonly SimulationProfileDocument[];
+  readonly status: string;
+  readonly officeStage: string;
+  readonly allowedActions: readonly string[];
 }
 
 export interface AuthRecoveryRequestResponse {
@@ -856,7 +939,13 @@ export type ApiErrorCode =
   | 'SESSION_REVOKED'
   | 'CONTACT_VERIFICATION_REQUIRED'
   | 'RECOVERY_INVALID_OR_EXPIRED'
+  | 'RECOVERY_UNAVAILABLE'
   | 'RATE_LIMITED'
+  | 'RATE_LIMIT'
+  | 'PASSWORD_MISMATCH'
+  | 'PASSWORD_POLICY'
+  | 'SETUP_BUSY'
+  | 'TEMPORARILY_UNAVAILABLE'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'CONFLICT_REVISION'
