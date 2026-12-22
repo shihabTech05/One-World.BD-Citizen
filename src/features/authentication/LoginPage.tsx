@@ -32,12 +32,20 @@ import {
 import { useAuth } from '../../app/providers/AuthProvider';
 import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import {
+  CitizenIdentifierField,
   CitizenPasswordField,
-  CitizenTextField,
+  type IdentifierSuggestionOption,
 } from '../../design-system/components/FormControls';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
+import {
+  buildLoginSuggestions,
+  loadRecentLoginIdentifiers,
+  removeRecentLoginIdentifier,
+  saveRecentLoginIdentifier,
+  type LoginIdentifierSuggestion,
+} from './loginSuggestions';
 
 declare const __OWBD_DEV_SESSION_BRIDGE__: boolean | undefined;
 const SHOW_DEV_SANDBOX_HELPERS =
@@ -69,6 +77,9 @@ export function LoginPage({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [verificationRequiredError, setVerificationRequiredError] = useState(false);
+  const [recentIdentifiers, setRecentIdentifiers] = useState<string[]>(() =>
+    loadRecentLoginIdentifiers()
+  );
 
   const lastAppliedInitialRef = React.useRef<string>(initialIdentifier);
 
@@ -78,6 +89,52 @@ export function LoginPage({
       setIdentifier(initialIdentifier);
     }
   }, [initialIdentifier]);
+
+  const sandboxSuggestions = React.useMemo<readonly LoginIdentifierSuggestion[]>(() => {
+    if (!SHOW_DEV_SANDBOX_HELPERS) return [];
+    return [
+      {
+        value: 'ariful.islam@example.test',
+        label: dict.auth.useIndividualDev,
+        group: 'sandbox',
+        devPassword: 'dev-synthetic-pass',
+      },
+      {
+        value: 'OWBD-CIT-10421',
+        label: dict.auth.useIndividualRefDev,
+        group: 'sandbox',
+        devPassword: 'dev-synthetic-pass',
+      },
+    ];
+  }, [dict.auth.useIndividualDev, dict.auth.useIndividualRefDev]);
+
+  const identifierSuggestions = React.useMemo<IdentifierSuggestionOption[]>(() => {
+    const merged = buildLoginSuggestions(recentIdentifiers, sandboxSuggestions);
+    return merged.map((item) => ({
+      value: item.value,
+      label: item.label ?? (item.group === 'sandbox' ? dict.auth.sandboxAccountsLabel : dict.auth.recentAccountsLabel),
+      removable: item.group === 'recent',
+    }));
+  }, [recentIdentifiers, sandboxSuggestions, dict.auth.recentAccountsLabel, dict.auth.sandboxAccountsLabel]);
+
+  const handleSelectIdentifierSuggestion = (option: IdentifierSuggestionOption) => {
+    setErrorMessage(null);
+    setVerificationRequiredError(false);
+    setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
+    if (SHOW_DEV_SANDBOX_HELPERS) {
+      const matched = sandboxSuggestions.find(
+        (item) => item.value.toLowerCase() === option.value.toLowerCase()
+      );
+      if (matched?.devPassword) {
+        setPassword(matched.devPassword);
+        setFieldErrors((prev) => ({ ...prev, password: '' }));
+      }
+    }
+  };
+
+  const handleRemoveRecentIdentifier = (target: string) => {
+    setRecentIdentifiers(removeRecentLoginIdentifier(target));
+  };
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
@@ -130,6 +187,7 @@ export function LoginPage({
         password,
       });
       setAuthenticatedSession(session);
+      setRecentIdentifiers(saveRecentLoginIdentifier(identifier.trim()));
       (onAuthSuccessClose ?? onClose)?.();
       const requestedFrom = (location.state as { from?: string } | null)?.from;
       navigate(resolvePostAuthDestination(session.user, requestedFrom), { replace: true });
@@ -316,17 +374,20 @@ export function LoginPage({
 
         <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
           <Stack spacing={2.5}>
-            <CitizenTextField
+            <CitizenIdentifierField
               id="login-email"
               label={dict.auth.loginIdentifierLabel}
               labelPlacement="top"
               startIcon={<PersonOutlineIcon fontSize="small" />}
               placeholder={dict.auth.loginIdentifierPlaceholder}
               errorText={fieldErrors.identifier || fieldErrors.email}
-              type="text"
               autoComplete="username"
               required
               value={identifier}
+              suggestions={identifierSuggestions}
+              removeSuggestionLabel={dict.auth.removeSuggestionLabel}
+              onSelectSuggestion={handleSelectIdentifierSuggestion}
+              onRemoveSuggestion={handleRemoveRecentIdentifier}
               onValueChange={(nextVal) => {
                 setIdentifier(nextVal);
                 setErrorMessage(null);
@@ -427,17 +488,21 @@ export function LoginPage({
 
       <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
         <Stack spacing={2.5}>
-          <CitizenTextField
+          <CitizenIdentifierField
             id="login-email"
             label={dict.auth.loginIdentifierLabel}
             helperText={dict.auth.loginIdentifierHelper}
             errorText={fieldErrors.identifier || fieldErrors.email}
-            type="text"
             autoComplete="username"
             required
             value={identifier}
+            suggestions={identifierSuggestions}
+            removeSuggestionLabel={dict.auth.removeSuggestionLabel}
+            onSelectSuggestion={handleSelectIdentifierSuggestion}
+            onRemoveSuggestion={handleRemoveRecentIdentifier}
             onValueChange={(nextVal) => {
               setIdentifier(nextVal);
+              setErrorMessage(null);
               setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
             }}
           />

@@ -29,12 +29,12 @@ function flattenKeys(obj: unknown, prefix = ''): string[] {
 
 test('V2.2 UI-01: Centralized palette, 4px grid, typography scale, and touch target theme tokens', () => {
   const citizenTheme = createCitizenTheme('en');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimary, '#0B6258');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimaryDark, '#084B44');
-  assert.equal(DESIGN_TOKENS.colors.brandPrimaryLight, '#E6F2F0');
-  assert.equal(DESIGN_TOKENS.colors.canvas, '#F5F7F9');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimary, '#356B8A');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimaryDark, '#28546E');
+  assert.equal(DESIGN_TOKENS.colors.brandPrimaryLight, '#EBF2F6');
+  assert.equal(DESIGN_TOKENS.colors.canvas, '#F7F6F2');
   assert.equal(DESIGN_TOKENS.colors.surface, '#FFFFFF');
-  assert.equal(DESIGN_TOKENS.colors.border, '#CBD5DC');
+  assert.equal(DESIGN_TOKENS.colors.border, '#D7DFDE');
   assert.equal(DESIGN_TOKENS.spacing.unit, 4);
   assert.equal(DESIGN_TOKENS.controls.buttonMinHeight, 44);
   assert.equal(DESIGN_TOKENS.controls.touchTargetMin, 44);

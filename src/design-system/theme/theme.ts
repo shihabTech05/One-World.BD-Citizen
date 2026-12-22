@@ -24,13 +24,13 @@ export function createCitizenTheme(language: LanguageCode) {
       primary: {
         main: DESIGN_TOKENS.colors.brandPrimary,
         dark: DESIGN_TOKENS.colors.brandPrimaryHover,
-        light: '#168073',
+        light: '#4C84A4',
         contrastText: '#FFFFFF',
       },
       secondary: {
         main: DESIGN_TOKENS.colors.brandSecondary,
         dark: DESIGN_TOKENS.colors.brandPrimaryHover,
-        light: '#1F6D64',
+        light: '#649490',
         contrastText: '#FFFFFF',
       },
       background: {
@@ -178,7 +178,7 @@ export function createCitizenTheme(language: LanguageCode) {
               backgroundColor: DESIGN_TOKENS.colors.brandPrimary,
               '&:hover': {
                 backgroundColor: DESIGN_TOKENS.colors.brandPrimaryHover,
-                boxShadow: '0 8px 18px -6px rgba(11, 98, 88, 0.35)',
+                boxShadow: '0 8px 18px -6px rgba(53, 107, 138, 0.30)',
               },
             },
           },

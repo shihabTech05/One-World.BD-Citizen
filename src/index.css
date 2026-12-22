@@ -2,16 +2,16 @@
 
 @layer base {
   :root {
-    --ow-canvas: #f5f7f9;
+    --ow-canvas: #f7f6f2;
     --ow-surface: #ffffff;
-    --ow-surface-subtle: #eef2f4;
-    --ow-ink: #172b36;
-    --ow-muted: #52616b;
-    --ow-border: #cbd5dc;
-    --ow-border-strong: #b2bfc8;
-    --ow-primary: #0b6258;
-    --ow-primary-hover: #084b44;
-    --ow-primary-selected: #e6f2f0;
+    --ow-surface-subtle: #efece6;
+    --ow-ink: #1e2f38;
+    --ow-muted: #536670;
+    --ow-border: #d7dfde;
+    --ow-border-strong: #bfc9c8;
+    --ow-primary: #356b8a;
+    --ow-primary-hover: #28546e;
+    --ow-primary-selected: #ebf2f6;
   }
 
   html {
@@ -31,8 +31,8 @@
   }
 
   ::selection {
-    background-color: rgba(11, 98, 88, 0.16);
-    color: #084b44;
+    background-color: rgba(53, 107, 138, 0.16);
+    color: #28546e;
   }
 
   [lang="bn"],

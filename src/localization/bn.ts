@@ -320,6 +320,9 @@ export const bn: TranslationDictionary = {
     passwordPlaceholder: 'আপনার পাসওয়ার্ড লিখুন',
     modalBackLabel: 'পেছনে যান',
     modalCloseLabel: 'ডায়ালগ বন্ধ করুন',
+    recentAccountsLabel: 'এই ডিভাইসে সাম্প্রতিক সাইন-ইন',
+    sandboxAccountsLabel: 'স্যান্ডবক্স টেস্ট অ্যাকাউন্ট',
+    removeSuggestionLabel: 'সংরক্ষিত তথ্য মুছুন',
   },
   dashboard: {
     individualTitle: 'ক্লায়েন্ট পোর্টাল ড্যাশবোর্ড',

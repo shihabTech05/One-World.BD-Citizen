@@ -19,6 +19,7 @@ import {
 } from '@mui/material';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 
 const TOP_LABELED_INPUT_SX = {
@@ -691,5 +692,221 @@ export function CitizenCheckboxField({
       />
       {errorText && <FormHelperText>{errorText}</FormHelperText>}
     </FormControl>
+  );
+}
+
+export interface IdentifierSuggestionOption {
+  readonly value: string;
+  readonly label?: string;
+  readonly subtitle?: string;
+  readonly removable?: boolean;
+}
+
+export interface CitizenIdentifierFieldProps {
+  id: string;
+  label: string;
+  value: string;
+  suggestions: readonly IdentifierSuggestionOption[];
+  onValueChange: (value: string) => void;
+  onSelectSuggestion?: (option: IdentifierSuggestionOption) => void;
+  onRemoveSuggestion?: (value: string) => void;
+  removeSuggestionLabel?: string;
+  placeholder?: string;
+  helperText?: string;
+  errorText?: string;
+  autoComplete?: string;
+  required?: boolean;
+  fullWidth?: boolean;
+  labelPlacement?: 'floating' | 'top';
+  startIcon?: React.ReactNode;
+}
+
+export function CitizenIdentifierField({
+  id,
+  label,
+  value,
+  suggestions,
+  onValueChange,
+  onSelectSuggestion,
+  onRemoveSuggestion,
+  removeSuggestionLabel = 'Remove suggestion',
+  placeholder,
+  helperText,
+  errorText,
+  autoComplete = 'username',
+  required = false,
+  fullWidth = true,
+  labelPlacement = 'floating',
+  startIcon,
+}: CitizenIdentifierFieldProps) {
+  const isTop = labelPlacement === 'top';
+  const mergedStartAdornment = startIcon ? (
+    <InputAdornment position="start" sx={{ color: '#8A99A1', mr: 0.75 }}>
+      {startIcon}
+    </InputAdornment>
+  ) : undefined;
+
+  const field = (
+    <Autocomplete<IdentifierSuggestionOption, false, false, true>
+      id={id}
+      freeSolo
+      openOnFocus={suggestions.length > 0}
+      options={[...suggestions]}
+      value={null}
+      inputValue={value}
+      onInputChange={(_event, nextInputValue, reason) => {
+        if (reason === 'reset') return;
+        onValueChange(nextInputValue);
+      }}
+      onChange={(_event, nextValue) => {
+        if (!nextValue) return;
+        if (typeof nextValue === 'string') {
+          onValueChange(nextValue);
+          return;
+        }
+        onValueChange(nextValue.value);
+        onSelectSuggestion?.(nextValue);
+      }}
+      getOptionLabel={(opt) => (typeof opt === 'string' ? opt : opt.value)}
+      filterOptions={(options, state) => {
+        const query = state.inputValue.trim().toLowerCase();
+        if (!query) return options;
+        return options.filter(
+          (opt) =>
+            opt.value.toLowerCase().includes(query) ||
+            (opt.label?.toLowerCase().includes(query) ?? false) ||
+            (opt.subtitle?.toLowerCase().includes(query) ?? false)
+        );
+      }}
+      renderOption={(props, option) => {
+        const { key, ...optionProps } = props as React.HTMLAttributes<HTMLLIElement> & { key: React.Key };
+        return (
+          <Box
+            component="li"
+            key={key}
+            {...optionProps}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1,
+              py: 1,
+              px: 1.5,
+            }}
+          >
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography
+                variant="body2"
+                sx={{
+                  fontWeight: 600,
+                  color: DESIGN_TOKENS.colors.inkPrimary,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {option.value}
+              </Typography>
+              {(option.label || option.subtitle) && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block', fontSize: '0.78rem', lineHeight: 1.3 }}
+                >
+                  {[option.label, option.subtitle].filter(Boolean).join(' · ')}
+                </Typography>
+              )}
+            </Box>
+            {option.removable && onRemoveSuggestion && (
+              <IconButton
+                type="button"
+                size="small"
+                aria-label={`${removeSuggestionLabel}: ${option.value}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onRemoveSuggestion(option.value);
+                }}
+                sx={{
+                  width: 32,
+                  height: 32,
+                  minWidth: 32,
+                  minHeight: 32,
+                  color: DESIGN_TOKENS.colors.inkSecondary,
+                  flexShrink: 0,
+                  '&:hover': {
+                    backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
+                    color: DESIGN_TOKENS.colors.inkPrimary,
+                  },
+                }}
+              >
+                <CloseIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            )}
+          </Box>
+        );
+      }}
+      slotProps={{
+        popper: {
+          sx: {
+            zIndex: 1450,
+          },
+        },
+        listbox: {
+          sx: {
+            py: 0.5,
+          },
+        },
+        paper: {
+          elevation: 0,
+          sx: {
+            mt: 0.5,
+            borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+            border: '1px solid',
+            borderColor: DESIGN_TOKENS.colors.border,
+            boxShadow: '0 12px 28px -12px rgba(30, 47, 56, 0.18)',
+          },
+        },
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          label={isTop ? undefined : label}
+          placeholder={placeholder}
+          required={required}
+          fullWidth={fullWidth}
+          error={Boolean(errorText)}
+          helperText={errorText || helperText}
+          type="text"
+          slotProps={{
+            ...params.slotProps,
+            htmlInput: {
+              ...params.slotProps.htmlInput,
+              autoComplete,
+            },
+            input: {
+              ...params.slotProps.input,
+              ...(mergedStartAdornment ? { startAdornment: mergedStartAdornment } : {}),
+            },
+          }}
+          sx={isTop ? TOP_LABELED_INPUT_SX : undefined}
+        />
+      )}
+    />
+  );
+
+  if (!isTop) {
+    return field;
+  }
+
+  return (
+    <Box sx={{ width: fullWidth ? '100%' : 'auto' }}>
+      <TopFieldLabel htmlFor={id} label={label} required={required} />
+      {field}
+    </Box>
   );
 }

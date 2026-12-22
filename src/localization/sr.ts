@@ -324,6 +324,9 @@ export const sr: TranslationDictionary = {
     passwordPlaceholder: 'Унесите своју лозинку',
     modalBackLabel: 'Назад',
     modalCloseLabel: 'Затвори прозор',
+    recentAccountsLabel: 'Недавне пријаве на овом уређају',
+    sandboxAccountsLabel: 'Тест налог у пешчанику',
+    removeSuggestionLabel: 'Уклони сачувани идентификатор',
   },
   dashboard: {
     individualTitle: 'Контролна табла портала клијента',

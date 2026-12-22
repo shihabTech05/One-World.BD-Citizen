@@ -123,7 +123,7 @@ export function WellbeingPage() {
                     '&:hover': {
                       transform: 'translateY(-3px)',
                       borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                      boxShadow: '0 14px 32px -16px rgba(11, 98, 88, 0.18)',
+                      boxShadow: '0 14px 32px -16px rgba(53, 107, 138, 0.18)',
                     },
                   }}
                 >
@@ -216,7 +216,7 @@ export function WellbeingPage() {
                 '&:hover': { borderColor: DESIGN_TOKENS.colors.borderStrong },
                 '&.Mui-expanded': {
                   borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                  boxShadow: '0 8px 24px -14px rgba(11, 98, 88, 0.16)',
+                  boxShadow: '0 8px 24px -14px rgba(53, 107, 138, 0.16)',
                 },
               }}
             >

@@ -189,3 +189,68 @@ test('Auth Modal Helpers: formatRecoveryCountdown formats MM:SS, HH:MM:SS, and c
   assert.equal(formatRecoveryCountdown(3661), '1:01:01');
   assert.equal(formatRecoveryCountdown(7200), '2:00:00');
 });
+
+test('Login Identifier Suggestions: stores only bounded unique non-secret identifiers and merges sandbox options cleanly', async () => {
+  const {
+    buildLoginSuggestions,
+    loadRecentLoginIdentifiers,
+    removeRecentLoginIdentifier,
+    saveRecentLoginIdentifier,
+    sanitizeStoredLoginIdentifier,
+  } = await import('../features/authentication/loginSuggestions');
+
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+    key: () => null,
+    get length() {
+      return store.size;
+    },
+  } as Storage;
+
+  assert.equal(sanitizeStoredLoginIdentifier('   '), null);
+  assert.equal(sanitizeStoredLoginIdentifier('has space@example.org'), null);
+  assert.equal(sanitizeStoredLoginIdentifier('eyJhbGciOiJIUzI1NiJ9.payload.sig'), null);
+  assert.equal(sanitizeStoredLoginIdentifier('  citizen@example.org  '), 'citizen@example.org');
+
+  saveRecentLoginIdentifier('user1@example.org', mockStorage);
+  saveRecentLoginIdentifier('user2@example.org', mockStorage);
+  saveRecentLoginIdentifier('USER1@example.org', mockStorage);
+  assert.deepEqual(loadRecentLoginIdentifiers(mockStorage), ['USER1@example.org', 'user2@example.org']);
+
+  for (let i = 3; i <= 7; i += 1) {
+    saveRecentLoginIdentifier(`user${i}@example.org`, mockStorage);
+  }
+  assert.equal(loadRecentLoginIdentifiers(mockStorage).length, 5);
+
+  const merged = buildLoginSuggestions(loadRecentLoginIdentifiers(mockStorage), [
+    { value: 'sandbox@example.test', label: 'Sandbox', group: 'sandbox' },
+    { value: 'user7@example.org', label: 'Dup', group: 'sandbox' },
+  ]);
+  assert.equal(merged[0].value, 'sandbox@example.test');
+  assert.equal(merged[0].group, 'sandbox');
+  assert.equal(
+    merged.filter((m) => m.value.toLowerCase() === 'user7@example.org').length,
+    1,
+    'Merged suggestions must deduplicate case-insensitively'
+  );
+
+  removeRecentLoginIdentifier('user7@example.org', mockStorage);
+  assert.equal(
+    loadRecentLoginIdentifiers(mockStorage).some((x) => x.toLowerCase() === 'user7@example.org'),
+    false
+  );
+
+  for (const key of ['recentAccountsLabel', 'sandboxAccountsLabel', 'removeSuggestionLabel'] as const) {
+    assert.ok(en.auth[key].trim().length > 0, `en.auth.${key} missing`);
+    assert.ok(bn.auth[key].trim().length > 0, `bn.auth.${key} missing`);
+    assert.ok(sr.auth[key].trim().length > 0, `sr.auth.${key} missing`);
+  }
+});

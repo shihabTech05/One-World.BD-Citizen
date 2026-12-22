@@ -73,7 +73,7 @@ const interactiveCardSx = {
   '&:hover': {
     transform: 'translateY(-3px)',
     borderColor: DESIGN_TOKENS.colors.brandPrimary,
-    boxShadow: '0 14px 32px -16px rgba(11, 98, 88, 0.18)',
+    boxShadow: '0 14px 32px -16px rgba(53, 107, 138, 0.18)',
   },
 } as const;
 
@@ -361,7 +361,7 @@ export function PublicHomePage() {
         <Container maxWidth="lg">
           <Box
             sx={{
-              background: `linear-gradient(155deg, ${DESIGN_TOKENS.colors.heroSurface} 0%, #F4F9F8 100%)`,
+              background: `linear-gradient(155deg, ${DESIGN_TOKENS.colors.heroSurface} 0%, #F4F7F6 100%)`,
               borderRadius: { xs: '14px', md: '18px' },
               border: '1px solid',
               borderColor: DESIGN_TOKENS.colors.border,
@@ -527,8 +527,8 @@ export function PublicHomePage() {
                     aspectRatio: { xs: '16 / 10', lg: '4 / 3' },
                     borderRadius: '14px',
                     overflow: 'hidden',
-                    border: '1px solid rgba(11, 98, 88, 0.16)',
-                    boxShadow: '0 20px 44px -22px rgba(11, 98, 88, 0.32)',
+                    border: '1px solid rgba(53, 107, 138, 0.16)',
+                    boxShadow: '0 20px 44px -22px rgba(53, 107, 138, 0.28)',
                     backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
                     '&:hover img': {
                       transform: 'scale(1.025)',
@@ -796,7 +796,7 @@ export function PublicHomePage() {
                         transform: 'translateX(3px)',
                         backgroundColor: DESIGN_TOKENS.colors.surface,
                         borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                        boxShadow: '0 8px 20px -14px rgba(11, 98, 88, 0.2)',
+                        boxShadow: '0 8px 20px -14px rgba(53, 107, 138, 0.2)',
                       },
                     }}
                   >
@@ -961,7 +961,7 @@ export function PublicHomePage() {
                       },
                       '&.Mui-expanded': {
                         borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                        boxShadow: '0 8px 24px -14px rgba(11, 98, 88, 0.16)',
+                        boxShadow: '0 8px 24px -14px rgba(53, 107, 138, 0.16)',
                       },
                     }}
                   >

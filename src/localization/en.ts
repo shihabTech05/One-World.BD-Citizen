@@ -318,6 +318,9 @@ export const en = {
     passwordPlaceholder: 'Enter your password',
     modalBackLabel: 'Go back',
     modalCloseLabel: 'Close dialog',
+    recentAccountsLabel: 'Recent sign-in on this device',
+    sandboxAccountsLabel: 'Sandbox test account',
+    removeSuggestionLabel: 'Remove saved identifier',
   },
   dashboard: {
     individualTitle: 'Client Portal Dashboard',
