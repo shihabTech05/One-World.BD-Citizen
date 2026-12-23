@@ -3,7 +3,6 @@ import {
   Alert,
   Box,
   Button,
-  Divider,
   Link as MuiLink,
   Stack,
   Typography,
@@ -1160,24 +1159,48 @@ export function LoginPage({
             setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
           }}
         />
-        <CitizenPasswordField
-          id="login-password"
-          label={dict.auth.passwordLabel}
-          labelPlacement={labelPlacement}
-          startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
-          placeholder={dict.auth.passwordPlaceholder}
-          autoComplete="current-password"
-          required
-          value={password}
-          errorText={fieldErrors.password}
-          showPasswordLabel={dict.auth.showPassword}
-          hidePasswordLabel={dict.auth.hidePassword}
-          onValueChange={(nextVal) => {
-            setPassword(nextVal);
-            setErrorMessage(null);
-            setFieldErrors((prev) => ({ ...prev, password: '' }));
-          }}
-        />
+        <Box>
+          <CitizenPasswordField
+            id="login-password"
+            label={dict.auth.passwordLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
+            placeholder={dict.auth.passwordPlaceholder}
+            autoComplete="current-password"
+            required
+            value={password}
+            errorText={fieldErrors.password}
+            showPasswordLabel={dict.auth.showPassword}
+            hidePasswordLabel={dict.auth.hidePassword}
+            onValueChange={(nextVal) => {
+              setPassword(nextVal);
+              setErrorMessage(null);
+              setFieldErrors((prev) => ({ ...prev, password: '' }));
+            }}
+          />
+          {embeddedInModal && (
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.25 }}>
+              <MuiLink
+                component="button"
+                type="button"
+                onClick={() => onSwitchMode?.('recovery')}
+                disabled={submitting}
+                underline="hover"
+                sx={{
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  color: DESIGN_TOKENS.colors.brandPrimary,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  minHeight: { xs: 44, sm: 34 },
+                  px: 0.25,
+                }}
+              >
+                {dict.auth.recoverAccountAction}
+              </MuiLink>
+            </Box>
+          )}
+        </Box>
         {!embeddedInModal && (
           <Button
             type="submit"
@@ -1234,64 +1257,94 @@ export function LoginPage({
         {formContent}
 
         {!isSimulationFlow && (
-          <>
-            <Stack
-              direction="row"
-              spacing={1.5}
+          <Box
+            component="button"
+            type="button"
+            onClick={() => onSwitchMode?.('activate')}
+            sx={{
+              mt: 1.5,
+              width: '100%',
+              minHeight: 56,
+              px: 1.75,
+              py: 1.25,
+              borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
+              border: '1px solid',
+              borderColor: DESIGN_TOKENS.colors.border,
+              backgroundColor: DESIGN_TOKENS.colors.canvas,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+              textAlign: 'left',
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+              transition: 'border-color 150ms ease, background-color 150ms ease',
+              '&:hover': {
+                borderColor: DESIGN_TOKENS.colors.brandPrimary,
+                backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
+                '& .owbd-activate-arrow': {
+                  transform: 'translateX(2px)',
+                },
+              },
+              '&:focus-visible': {
+                outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                outlineOffset: 2,
+              },
+            }}
+          >
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+              <Box
+                aria-hidden="true"
+                sx={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+                  backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
+                  color: DESIGN_TOKENS.colors.brandPrimary,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <KeyOutlinedIcon sx={{ fontSize: 18 }} />
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    display: 'block',
+                    fontSize: '0.78125rem',
+                    lineHeight: 1.3,
+                    color: DESIGN_TOKENS.colors.inkSecondary,
+                  }}
+                >
+                  {dict.auth.activateAccountPrompt}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                    lineHeight: 1.35,
+                    color: DESIGN_TOKENS.colors.brandPrimary,
+                  }}
+                >
+                  {dict.auth.activateAccountAction}
+                </Typography>
+              </Box>
+            </Stack>
+            <ArrowForwardIcon
+              className="owbd-activate-arrow"
               sx={{
-                mt: 2.5,
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
+                fontSize: 18,
+                color: DESIGN_TOKENS.colors.brandPrimary,
+                flexShrink: 0,
+                transition: 'transform 150ms ease',
               }}
-            >
-              <Typography variant="body2" sx={{ color: DESIGN_TOKENS.colors.inkPrimary, fontSize: '0.9375rem' }}>
-                {dict.auth.forgotDetailsPrompt}
-              </Typography>
-              <MuiLink
-                component="button"
-                type="button"
-                onClick={() => onSwitchMode?.('recovery')}
-                underline="hover"
-                sx={{
-                  fontSize: '0.9375rem',
-                  fontWeight: 600,
-                  color: DESIGN_TOKENS.colors.brandPrimary,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  minHeight: 40,
-                }}
-              >
-                {dict.auth.recoverAccountAction}
-              </MuiLink>
-            </Stack>
-
-            <Divider sx={{ my: 2 }} />
-
-            <Stack
-              direction="row"
-              spacing={1.5}
-              useFlexGap
-              sx={{ alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}
-            >
-              <MuiLink
-                component="button"
-                type="button"
-                onClick={() => onSwitchMode?.('activate')}
-                variant="body2"
-                underline="hover"
-                sx={{
-                  fontWeight: 600,
-                  color: DESIGN_TOKENS.colors.brandPrimary,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  minHeight: 40,
-                }}
-              >
-                {dict.auth.claimLink}
-              </MuiLink>
-            </Stack>
-          </>
+              aria-hidden="true"
+            />
+          </Box>
         )}
       </AuthModalShell>
     );
