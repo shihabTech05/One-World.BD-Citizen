@@ -342,7 +342,7 @@ test('V1.5 Fix 02 & Fix 03: release gate blocks certified production when hosted
 
   const viteCfg = fs.readFileSync(path.join(WORKSPACE_ROOT, 'vite.config.ts'), 'utf8');
   assert.match(viteCfg, /version:\s*'R3\.2\.2'/);
-  assert.match(viteCfg, /revision:\s*'B01-V1\.5'/);
+  assert.match(viteCfg, /revision:\s*'B01-V1\\.6'/);
   assert.match(viteCfg, /certifiedRelease/);
 
   const workflowYml = fs.readFileSync(
@@ -350,7 +350,7 @@ test('V1.5 Fix 02 & Fix 03: release gate blocks certified production when hosted
     'utf8'
   );
   assert.match(workflowYml, /"version": "R3\.2\.2"/);
-  assert.match(workflowYml, /"revision": "B01-V1\.5"/);
+  assert.match(workflowYml, /"revision": "B01-V1\\.6"/);
   assert.match(workflowYml, /verify:release-gate -- --channel=certified-production/);
   assert.match(workflowYml, /deploy_preview:/);
   assert.match(workflowYml, /deploy_certified_production:/);
