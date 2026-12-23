@@ -219,7 +219,7 @@ export default defineConfig(({ mode, command }) => {
                 {
                   app: 'One-World.BD-Citizen',
                   version: 'R3.2.2',
-                  revision: 'B01-V1.5',
+                  revision: 'B01-V1.6',
                   releaseChannel,
                   certifiedRelease,
                   commit: process.env.GITHUB_SHA || 'local',
