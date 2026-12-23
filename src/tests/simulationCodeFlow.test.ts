@@ -25,6 +25,24 @@ test('SIM-01: Simulation login contract stays isolated from canonical 36 Citizen
   assert.equal(simContract.authoritativePath, null);
 });
 
+test('SIM-01A: Office-led login lifecycle matches deployed production owbd-api v4 routes', () => {
+  const expected = {
+    SIM_FIRST_TIME: ['POST', '/account/simulation/first-time'],
+    SIM_SET_PASSWORD: ['POST', '/account/simulation/set-password'],
+    SIM_LOGIN: ['POST', '/account/simulation/login'],
+    SIM_FORGOT_PASSWORD: ['POST', '/account/simulation/forgot-password'],
+    SIM_GET_CASE_PROFILE: ['GET', '/account/simulation/profile/:caseId'],
+  } as const;
+  for (const [key, [method, path]] of Object.entries(expected)) {
+    const contract = SIMULATION_BACKEND_CONTRACTS[key as keyof typeof expected];
+    assert.equal(contract.method, method);
+    assert.equal(contract.path, path);
+    assert.equal(contract.authoritativePath, path);
+    assert.equal(contract.handoffStatus, 'RECONCILED_FRONTEND_CONTRACT');
+    assert.equal(contract.liveProbeStatus, 'VERIFIED_PRODUCTION_SIMULATION_V4');
+  }
+});
+
 test('SIM-02: Sample simulation login codes 111111, 222222, 333333 authenticate verified paid individual personas', async () => {
   devSandboxServer.reset();
 

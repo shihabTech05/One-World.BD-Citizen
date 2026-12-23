@@ -381,7 +381,7 @@ test('V1.4 Fix 08: release metadata version is synchronized and B01 release gate
   const pkg = JSON.parse(fs.readFileSync(path.join(WORKSPACE_ROOT, 'package.json'), 'utf8')) as { version: string };
   assert.equal(pkg.version, '3.2.2');
   assert.equal(APP_VERSION, 'R3.2.2');
-  assert.equal(APP_REVISION, 'B01-V1.5');
+  assert.equal(APP_REVISION, 'B01-V1.6');
 
   const blockedGate = evaluateB01ReleaseGate({
     localUnitAndSecurity: 'PASS',

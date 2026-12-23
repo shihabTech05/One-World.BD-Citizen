@@ -14,7 +14,7 @@ export interface AppRuntimeConfig {
   readonly credentialsMode: ApiCredentialsMode;
   readonly isProduction: boolean;
   readonly useDevSandbox: boolean;
-  /** Narrowly scoped non-production flag active ONLY when explicitly opted into candidate v50. */
+  /** Explicit simulation login integration; production requires its release flag and pinned API. */
   readonly simulationIntegrationMode: boolean;
   readonly configurationStatus: ApiConfigurationStatus;
   readonly configurationIssue: string | null;
@@ -24,6 +24,7 @@ export interface AppRuntimeConfig {
 export const APPROVED_PRODUCTION_SUPABASE_HOST = 'kxnwyeqyutuedowmrjll.supabase.co';
 export const APPROVED_MANAGED_AUTH_ORIGIN = 'https://kxnwyeqyutuedowmrjll.supabase.co';
 export const APPROVED_PRODUCTION_API_PATH = '/functions/v1/owbd-api';
+export const APPROVED_PRODUCTION_API_URL = `https://${APPROVED_PRODUCTION_SUPABASE_HOST}${APPROVED_PRODUCTION_API_PATH}`;
 export const APPROVED_CANDIDATE_API_PATH = '/functions/v1/owbd-api-candidate';
 export const APPROVED_CANDIDATE_API_URL = `https://${APPROVED_PRODUCTION_SUPABASE_HOST}${APPROVED_CANDIDATE_API_PATH}`;
 
@@ -249,7 +250,7 @@ function resolveCredentialsMode(
 }
 
 export const APP_VERSION = 'R3.2.2';
-export const APP_REVISION = 'B01-V1.5';
+export const APP_REVISION = 'B01-V1.6';
 
 export function evaluateApiConfiguration(
   env: Record<string, string | boolean | undefined>
@@ -260,6 +261,9 @@ export function evaluateApiConfiguration(
     !isProduction &&
     releaseChannel !== 'certified-production' &&
     String(env.VITE_ENABLE_CANDIDATE_SIMULATION_MODE ?? '').trim().toLowerCase() === 'true';
+  const productionSimulationLoginOptIn =
+    isProduction &&
+    String(env.VITE_ENABLE_PRODUCTION_SIMULATION_LOGIN ?? '').trim().toLowerCase() === 'true';
 
   const rawApiBaseUrl = String(env.VITE_API_BASE_URL ?? '');
   const rawSupabaseUrl = String(env.VITE_SUPABASE_URL ?? '');
@@ -335,7 +339,8 @@ export function evaluateApiConfiguration(
 
   const managedAuthReady = Boolean(supabaseUrlCheck.validUrl && supabaseKeyCheck.validKey);
   const simulationIntegrationMode =
-    candidateSimulationOptIn && validUrl === APPROVED_CANDIDATE_API_URL;
+    (candidateSimulationOptIn && validUrl === APPROVED_CANDIDATE_API_URL) ||
+    (productionSimulationLoginOptIn && validUrl === APPROVED_PRODUCTION_API_URL);
 
   if (validUrl || managedAuthReady) {
     return {

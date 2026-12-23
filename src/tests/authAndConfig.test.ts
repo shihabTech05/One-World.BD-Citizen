@@ -22,6 +22,7 @@ import {
   validateConfiguredApiUrl,
   validateSupabaseAnonKey,
 } from '../app/configuration/env';
+import { isProductionLoginRouteUnavailable } from '../features/authentication/authModalState';
 import {
   hasAccountPermission,
   isAuthFailureError,
@@ -155,6 +156,45 @@ test('CIT-06: Production API & Managed Auth config forbids sandbox fallback, rej
   const devDefault = evaluateApiConfiguration({ PROD: false, VITE_API_BASE_URL: '' });
   assert.equal(devDefault.useDevSandbox, true);
   assert.equal(devDefault.configurationStatus, 'DEV_SANDBOX');
+});
+
+test('CIT-06A: Production simulation login activates only for its explicit flag and pinned API', () => {
+  const productionApi =
+    'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api';
+  const enabled = evaluateApiConfiguration({
+    PROD: true,
+    VITE_RELEASE_CHANNEL: 'preview',
+    VITE_ENABLE_PRODUCTION_SIMULATION_LOGIN: 'true',
+    VITE_API_BASE_URL: productionApi,
+  });
+  assert.equal(enabled.configurationStatus, 'CONFIGURED_REMOTE');
+  assert.equal(enabled.simulationIntegrationMode, true);
+  assert.equal(
+    isProductionLoginRouteUnavailable(enabled),
+    false,
+    'The deployed production login routes must open the existing Citizen login flow'
+  );
+
+  const disabled = evaluateApiConfiguration({
+    PROD: true,
+    VITE_API_BASE_URL: productionApi,
+  });
+  assert.equal(disabled.simulationIntegrationMode, false);
+  assert.equal(isProductionLoginRouteUnavailable(disabled), true);
+
+  const wrongApi = evaluateApiConfiguration({
+    PROD: true,
+    VITE_ENABLE_PRODUCTION_SIMULATION_LOGIN: 'true',
+    VITE_API_BASE_URL: 'https://api.oneworldbd.example',
+  });
+  assert.equal(wrongApi.simulationIntegrationMode, false);
+
+  const nonProduction = evaluateApiConfiguration({
+    PROD: false,
+    VITE_ENABLE_PRODUCTION_SIMULATION_LOGIN: 'true',
+    VITE_API_BASE_URL: productionApi,
+  });
+  assert.equal(nonProduction.simulationIntegrationMode, false);
 });
 
 test('CIT-03 & CIT-04: Login identifiers, redirect sanitization, portal scope, managed profile mapping, and expiry checks', () => {
