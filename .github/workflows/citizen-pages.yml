@@ -73,11 +73,25 @@ jobs:
       - run: npm test
       - name: Resolve release channel
         id: channel
+        env:
+          VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
+          VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
+          VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
+          OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN || '' }}
+          OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL || '' }}
+          OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD || '' }}
+          OWBD_HOSTED_COMPANY_EMAIL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_COMPANY_EMAIL || '' }}
+          OWBD_HOSTED_COMPANY_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_COMPANY_PASSWORD || '' }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release_channel }}" = "certified-production" ]; then
             echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
           elif [ "${{ vars.CERTIFIED_PRODUCTION_RELEASE }}" = "true" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
+            if npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"; then
+              echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::Hosted certified-production gate is currently blocked; falling back to uncertified preview deployment (releaseChannel=preview, certifiedRelease=false)."
+              echo "release_channel=preview" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "release_channel=preview" >> "$GITHUB_OUTPUT"
           fi
