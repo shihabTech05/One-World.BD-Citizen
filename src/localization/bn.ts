@@ -352,6 +352,12 @@ export const bn: TranslationDictionary = {
     backToLoginAction: 'লগ ইনে ফিরে যান',
     backToHomeAction: 'হোমে ফিরে যান',
     supportReferenceLabel: 'রেফারেন্স আইডি',
+    activateAccountPrompt: 'এখনো পাসওয়ার্ড তৈরি করেননি?',
+    activateAccountAction: 'অ্যাকাউন্ট সক্রিয় করুন',
+    activateAccountTitle: 'আপনার অ্যাকাউন্ট সক্রিয় করুন',
+    activateStep1Meta: 'ধাপ ১ / ২ · কোড যাচাই',
+    activateStep2Meta: 'ধাপ ২ / ২ · পাসওয়ার্ড তৈরি',
+    alreadyHaveAccountPrompt: 'ইতিমধ্যে পাসওয়ার্ড আছে?',
   },
   dashboard: {
     individualTitle: 'হোম',

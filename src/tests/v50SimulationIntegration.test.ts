@@ -633,6 +633,12 @@ test('V50-06: EN/BN/SR dictionaries maintain 100% non-empty parity for all Rev04
     'backToLoginAction',
     'backToHomeAction',
     'supportReferenceLabel',
+    'activateAccountPrompt',
+    'activateAccountAction',
+    'activateAccountTitle',
+    'activateStep1Meta',
+    'activateStep2Meta',
+    'alreadyHaveAccountPrompt',
   ];
 
   for (const key of authKeys) {
@@ -652,4 +658,20 @@ test('V50-06: EN/BN/SR dictionaries maintain 100% non-empty parity for all Rev04
   assert.ok(en.validation.simulationPasswordPolicy.trim().length > 0);
   assert.ok(bn.validation.simulationPasswordPolicy.trim().length > 0);
   assert.ok(sr.validation.simulationPasswordPolicy.trim().length > 0);
+});
+
+test('V50-07: Merged login & first-time activation step machine defaults to login and supports clean back navigation', async () => {
+  const {
+    resolveInitialSimulationStep,
+    resolveSimulationBackStep,
+    resolveFirstTimeNextStep,
+  } = await import('../features/authentication/authModalState');
+
+  assert.equal(resolveInitialSimulationStep(), 'login');
+  assert.equal(resolveSimulationBackStep('login'), null);
+  assert.equal(resolveSimulationBackStep('activateFirstTime'), 'login');
+  assert.equal(resolveSimulationBackStep('setPassword'), 'activateFirstTime');
+  assert.equal(resolveSimulationBackStep('recoveryUnavailable'), 'login');
+  assert.equal(resolveFirstTimeNextStep('CREATE_PASSWORD'), 'setPassword');
+  assert.equal(resolveFirstTimeNextStep('LOGIN'), 'login');
 });

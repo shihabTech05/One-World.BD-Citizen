@@ -350,6 +350,12 @@ export const en = {
     backToLoginAction: 'Back to Log In',
     backToHomeAction: 'Back to Home',
     supportReferenceLabel: 'Reference ID',
+    activateAccountPrompt: "Don't have a password yet?",
+    activateAccountAction: 'Activate your account',
+    activateAccountTitle: 'Activate your account',
+    activateStep1Meta: 'Step 1 of 2 · Verify code',
+    activateStep2Meta: 'Step 2 of 2 · Create password',
+    alreadyHaveAccountPrompt: 'Already have a password?',
   },
   dashboard: {
     individualTitle: 'Home',

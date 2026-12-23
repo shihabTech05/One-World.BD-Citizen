@@ -9,11 +9,14 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  ArrowForward as ArrowForwardIcon,
+  KeyOutlined as KeyOutlinedIcon,
   LockOutlined as LockOutlinedIcon,
   PersonOutlined as PersonOutlineIcon,
   PhoneOutlined as PhoneOutlinedIcon,
   PinOutlined as PinOutlinedIcon,
   PublicOutlined as PublicOutlinedIcon,
+  TimerOutlined as TimerOutlinedIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
@@ -48,16 +51,19 @@ import {
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
-import { formatRecoveryCountdown } from './authModalState';
+import {
+  formatRecoveryCountdown,
+  resolveFirstTimeNextStep,
+  resolveInitialSimulationStep,
+  resolveSimulationBackStep,
+  type SimulationAuthStep,
+} from './authModalState';
 import {
   buildLoginSuggestions,
   loadRecentLoginIdentifiers,
   removeRecentLoginIdentifier,
   saveRecentLoginIdentifier,
 } from './loginSuggestions';
-
-type SimulationTabMode = 'firstTime' | 'returning';
-type SimulationViewStep = 'credentials' | 'setPassword' | 'recoveryUnavailable';
 
 interface SetupFlowState {
   readonly expiresAtMs: number;
@@ -95,13 +101,13 @@ export function LoginPage({
 
   const isSimulationFlow = appConfig.useDevSandbox || appConfig.simulationIntegrationMode;
 
-  // Candidate v50 simulation auth states
-  const [simTab, setSimTab] = useState<SimulationTabMode>(() =>
-    initialIdentifier ? 'returning' : 'firstTime'
-  );
-  const [simStep, setSimStep] = useState<SimulationViewStep>('credentials');
+  // Candidate v50 merged simulation auth state (defaults to normal mobile + password login)
+  const [simStep, setSimStep] = useState<SimulationAuthStep>(() => resolveInitialSimulationStep());
   const [simPhone, setSimPhone] = useState(() =>
-    normalizeBangladeshPhone(initialIdentifier) ?? (initialIdentifier.startsWith('01') || initialIdentifier.startsWith('+880') ? initialIdentifier : '')
+    normalizeBangladeshPhone(initialIdentifier) ??
+    (initialIdentifier.startsWith('01') || initialIdentifier.startsWith('+880')
+      ? initialIdentifier
+      : '')
   );
   const [simCode, setSimCode] = useState('');
   const [simPassword, setSimPassword] = useState('');
@@ -151,7 +157,7 @@ export function LoginPage({
         const normalized = normalizeBangladeshPhone(initialIdentifier);
         if (normalized) {
           setSimPhone(normalized);
-          setSimTab('returning');
+          setSimStep('login');
         }
       }
     }
@@ -177,8 +183,7 @@ export function LoginPage({
       setSetupSecondsLeft(remaining);
       if (remaining <= 0) {
         clearSetupSecrets();
-        setSimStep('credentials');
-        setSimTab('firstTime');
+        setSimStep('activateFirstTime');
         setSimCode('');
         setErrorMessage(dict.auth.setPasswordExpiredNotice);
         setInfoNotice(null);
@@ -225,11 +230,10 @@ export function LoginPage({
     sessionInvalidationReason ??
     (searchReason === 'EXPIRED' || searchReason === 'REVOKED' ? searchReason : null);
 
-  const handleSimTabSwitch = (nextTab: SimulationTabMode) => {
-    if (nextTab === simTab && simStep === 'credentials') return;
+  const handleNavigateSimStep = (nextStep: SimulationAuthStep) => {
+    if (nextStep === simStep) return;
     clearSetupSecrets();
-    setSimStep('credentials');
-    setSimTab(nextTab);
+    setSimStep(nextStep);
     setSimCode('');
     setSimPassword('');
     setErrorMessage(null);
@@ -237,18 +241,12 @@ export function LoginPage({
     setInfoNotice(null);
     setFieldErrors({});
     setVerificationRequiredError(false);
-  };
-
-  const handleReturnToLoginFromSubstep = (targetTab: SimulationTabMode = simTab) => {
-    clearSetupSecrets();
-    setSimStep('credentials');
-    setSimTab(targetTab);
-    setSimPassword('');
-    setErrorMessage(null);
-    setErrorRequestId(undefined);
-    setInfoNotice(null);
-    setFieldErrors({});
     setRecoveryRequestId(undefined);
+    if (nextStep === 'activateFirstTime') {
+      focusFieldById(normalizeBangladeshPhone(simPhone) ? 'login-sim-code' : 'login-sim-phone');
+    } else if (nextStep === 'login') {
+      focusFieldById(normalizeBangladeshPhone(simPhone) ? 'login-returning-password' : 'login-returning-phone');
+    }
   };
 
   const handleOpenSimulationForgotPassword = async () => {
@@ -297,13 +295,12 @@ export function LoginPage({
     }
 
     if (isSimulationFlow) {
-      // Step 1B: Set Password using in-memory setupToken
+      // Step 2 of Activation: Set Password using in-memory setupToken
       if (simStep === 'setPassword') {
         const token = setupTokenRef.current;
         if (!token || (setupFlow && setupFlow.expiresAtMs <= Date.now())) {
           clearSetupSecrets();
-          setSimStep('credentials');
-          setSimTab('firstTime');
+          setSimStep('activateFirstTime');
           setSimCode('');
           setErrorMessage(dict.auth.setPasswordExpiredNotice);
           return;
@@ -367,8 +364,7 @@ export function LoginPage({
             } else if (err.shape.code === 'UNAVAILABLE' && err.shape.statusCode === 401) {
               // Expired or invalid setupToken: return cleanly to phone/code step
               clearSetupSecrets();
-              setSimStep('credentials');
-              setSimTab('firstTime');
+              setSimStep('activateFirstTime');
               setSimCode('');
               setErrorMessage(dict.auth.setPasswordExpiredNotice);
             } else {
@@ -383,8 +379,8 @@ export function LoginPage({
         return;
       }
 
-      // Mode 1: First-time phone + 6-digit login code
-      if (simTab === 'firstTime') {
+      // Step 1 of Activation: First-time phone + 6-digit office login code
+      if (simStep === 'activateFirstTime') {
         const normalizedPhone = normalizeBangladeshPhone(simPhone);
         const normalizedCode = normalizeSimulationLoginCode(simCode);
         const nextFieldErrors: Record<string, string> = {};
@@ -411,6 +407,7 @@ export function LoginPage({
           setSimPhone(normalizedPhone!);
           setSimCode('');
 
+          const nextStep = resolveFirstTimeNextStep(result.next);
           if (result.next === 'CREATE_PASSWORD') {
             setupTokenRef.current = result.setupToken;
             const expiryMs =
@@ -426,11 +423,12 @@ export function LoginPage({
             setSetupConfirmPassword('');
             setSetupBusyCountdown(0);
             setSetupInterrupted(false);
-            setSimStep('setPassword');
+            setSimStep(nextStep);
+            focusFieldById('login-setup-password');
           } else {
-            // Password already configured: switch cleanly to Returning applicant tab
+            // Password already configured: route cleanly back to normal Login view
             clearSetupSecrets();
-            setSimTab('returning');
+            setSimStep(nextStep);
             setSimPassword('');
             setInfoNotice(dict.auth.alreadyConfiguredLoginNotice);
             focusFieldById('login-returning-password');
@@ -549,17 +547,19 @@ export function LoginPage({
       ? setupPolicyCheck.valid && setupBusyCountdown === 0
       : simStep === 'recoveryUnavailable'
         ? true
-        : simTab === 'firstTime'
+        : simStep === 'activateFirstTime'
           ? Boolean(normalizeBangladeshPhone(simPhone) && isValidSimulationLoginCode(simCode))
           : Boolean(normalizeBangladeshPhone(simPhone) && simPassword.trim().length > 0)
     : Boolean(identifier.trim() && password.trim().length >= 6);
 
   const modalTitle = isSimulationFlow
-    ? simStep === 'setPassword'
-      ? dict.auth.setPasswordTitle
-      : simStep === 'recoveryUnavailable'
-        ? dict.auth.recoveryUnavailableTitle
-        : dict.auth.loginTitle
+    ? simStep === 'activateFirstTime'
+      ? dict.auth.activateAccountTitle
+      : simStep === 'setPassword'
+        ? dict.auth.setPasswordTitle
+        : simStep === 'recoveryUnavailable'
+          ? dict.auth.recoveryUnavailableTitle
+          : dict.auth.loginTitle
     : dict.auth.loginTitle;
 
   const submitLabel = submitting
@@ -571,45 +571,124 @@ export function LoginPage({
           : dict.auth.setPasswordAction
         : simStep === 'recoveryUnavailable'
           ? dict.auth.backToLoginAction
-          : simTab === 'firstTime'
+          : simStep === 'activateFirstTime'
             ? dict.auth.continueAction
             : dict.nav.signIn
       : dict.nav.signIn;
 
-  const destinationBadge = (
+  const showDestinationContext =
+    !isSimulationFlow || simStep === 'login' || simStep === 'activateFirstTime';
+
+  const destinationStrip = showDestinationContext ? (
     <Box
       sx={{
-        mb: 2,
-        px: 1.5,
-        py: 1,
-        borderRadius: `${DESIGN_TOKENS.radius.md}px`,
-        border: '1px solid',
+        mb: 2.25,
+        pb: 1.5,
+        borderBottom: '1px solid',
         borderColor: DESIGN_TOKENS.colors.border,
-        backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 1,
+        gap: 1.5,
       }}
     >
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+      <Stack direction="row" spacing={0.85} sx={{ alignItems: 'center', minWidth: 0 }}>
         <PublicOutlinedIcon
-          sx={{ fontSize: 18, color: DESIGN_TOKENS.colors.brandPrimary, flexShrink: 0 }}
+          sx={{ fontSize: 16, color: DESIGN_TOKENS.colors.brandPrimary, flexShrink: 0 }}
           aria-hidden="true"
         />
-        <Typography variant="body2" sx={{ color: DESIGN_TOKENS.colors.inkSecondary, fontWeight: 500 }}>
+        <Typography
+          variant="body2"
+          sx={{ fontSize: '0.8125rem', color: DESIGN_TOKENS.colors.inkSecondary, fontWeight: 500 }}
+        >
           {dict.common.destination}
         </Typography>
       </Stack>
-      <Typography variant="body2" sx={{ color: DESIGN_TOKENS.colors.inkPrimary, fontWeight: 700, whiteSpace: 'nowrap' }}>
+      <Typography
+        variant="body2"
+        sx={{
+          fontSize: '0.8125rem',
+          color: DESIGN_TOKENS.colors.inkPrimary,
+          fontWeight: 600,
+          whiteSpace: 'nowrap',
+        }}
+      >
         {selectedDestination === 'RS' ? dict.common.serbiaRs : selectedDestination}
       </Typography>
+    </Box>
+  ) : null;
+
+  const renderActivationProgress = (stepNumber: 1 | 2) => (
+    <Box sx={{ mb: 2.25 }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+      >
+        <Typography
+          variant="caption"
+          sx={{
+            fontSize: '0.8125rem',
+            fontWeight: 600,
+            color: DESIGN_TOKENS.colors.brandPrimary,
+            letterSpacing: '0.01em',
+          }}
+        >
+          {stepNumber === 1 ? dict.auth.activateStep1Meta : dict.auth.activateStep2Meta}
+        </Typography>
+        {stepNumber === 2 && (
+          <Stack
+            direction="row"
+            spacing={0.5}
+            sx={{ alignItems: 'center', color: DESIGN_TOKENS.colors.inkSecondary, flexShrink: 0 }}
+            aria-label={`${dict.auth.setPasswordExpiresIn} ${formatRecoveryCountdown(setupSecondsLeft)}`}
+          >
+            <TimerOutlinedIcon sx={{ fontSize: 15 }} aria-hidden="true" />
+            <Typography
+              variant="caption"
+              sx={{
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                fontFamily: DESIGN_TOKENS.typography.monoFont,
+                color: DESIGN_TOKENS.colors.inkPrimary,
+              }}
+            >
+              {formatRecoveryCountdown(setupSecondsLeft)}
+            </Typography>
+          </Stack>
+        )}
+      </Stack>
+      <Box
+        aria-hidden="true"
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 0.75,
+        }}
+      >
+        <Box
+          sx={{
+            height: 3,
+            borderRadius: 99,
+            backgroundColor: DESIGN_TOKENS.colors.brandPrimary,
+          }}
+        />
+        <Box
+          sx={{
+            height: 3,
+            borderRadius: 99,
+            backgroundColor:
+              stepNumber === 2 ? DESIGN_TOKENS.colors.brandPrimary : DESIGN_TOKENS.colors.border,
+            transition: 'background-color 180ms ease',
+          }}
+        />
+      </Box>
     </Box>
   );
 
   const noticesBlock = (
     <>
-      {destinationBadge}
+      {destinationStrip}
 
       {apiMisconfigured && (
         <Alert severity="error" sx={{ mb: 2 }}>
@@ -687,48 +766,6 @@ export function LoginPage({
     </>
   );
 
-  const simulationModeTabs =
-    isSimulationFlow && simStep === 'credentials' ? (
-      <Box
-        role="tablist"
-        aria-label={dict.auth.loginTitle}
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 0.75,
-          mb: 2,
-          p: 0.5,
-          borderRadius: `${DESIGN_TOKENS.radius.md}px`,
-          backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
-          border: '1px solid',
-          borderColor: DESIGN_TOKENS.colors.border,
-        }}
-      >
-        <Button
-          type="button"
-          role="tab"
-          aria-selected={simTab === 'firstTime'}
-          variant={simTab === 'firstTime' ? 'contained' : 'text'}
-          size="small"
-          onClick={() => handleSimTabSwitch('firstTime')}
-          sx={{ minHeight: 38, fontWeight: 600, px: 1 }}
-        >
-          {dict.auth.firstTimeTabLabel}
-        </Button>
-        <Button
-          type="button"
-          role="tab"
-          aria-selected={simTab === 'returning'}
-          variant={simTab === 'returning' ? 'contained' : 'text'}
-          size="small"
-          onClick={() => handleSimTabSwitch('returning')}
-          sx={{ minHeight: 38, fontWeight: 600, px: 1 }}
-        >
-          {dict.auth.returningTabLabel}
-        </Button>
-      </Box>
-    ) : null;
-
   const labelPlacement = embeddedInModal ? 'top' : 'floating';
 
   const formContent = isSimulationFlow ? (
@@ -759,7 +796,7 @@ export function LoginPage({
             variant="contained"
             size="large"
             fullWidth
-            onClick={() => handleReturnToLoginFromSubstep('returning')}
+            onClick={() => handleNavigateSimStep('login')}
           >
             {dict.auth.backToLoginAction}
           </Button>
@@ -767,29 +804,20 @@ export function LoginPage({
       </Stack>
     ) : simStep === 'setPassword' ? (
       <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
+        {renderActivationProgress(2)}
         <Stack spacing={2}>
-          <Alert severity={setupInterrupted ? 'warning' : 'info'} sx={{ py: 0.75 }}>
-            <Typography variant="body2">
-              {setupInterrupted ? dict.auth.setupInterruptedNotice : dict.auth.setPasswordPolicyHint}
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{
-                display: 'block',
-                mt: 0.5,
-                fontWeight: 700,
-                fontFamily: DESIGN_TOKENS.typography.monoFont,
-              }}
-            >
-              {dict.auth.setPasswordExpiresIn}: {formatRecoveryCountdown(setupSecondsLeft)}
-            </Typography>
-          </Alert>
+          {setupInterrupted && (
+            <Alert severity="warning" sx={{ py: 0.75 }}>
+              <Typography variant="body2">{dict.auth.setupInterruptedNotice}</Typography>
+            </Alert>
+          )}
           <CitizenPasswordField
             id="login-setup-password"
             label={dict.auth.newPasswordLabel}
             labelPlacement={labelPlacement}
             startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
             placeholder={dict.auth.passwordPlaceholder}
+            helperText={dict.auth.setPasswordPolicyHint}
             autoComplete="new-password"
             required
             value={setupPassword}
@@ -838,90 +866,127 @@ export function LoginPage({
                 variant="text"
                 size="medium"
                 fullWidth
-                onClick={() => handleReturnToLoginFromSubstep('firstTime')}
+                onClick={() => handleNavigateSimStep('activateFirstTime')}
               >
-                {dict.auth.backToLoginAction}
+                {dict.auth.modalBackLabel}
               </Button>
             </Stack>
           )}
         </Stack>
       </Box>
+    ) : simStep === 'activateFirstTime' ? (
+      <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
+        {renderActivationProgress(1)}
+        <Stack spacing={2}>
+          <CitizenTextField
+            id="login-sim-phone"
+            label={dict.auth.phoneNumberLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <PhoneOutlinedIcon fontSize="small" /> : undefined}
+            placeholder={dict.auth.phoneNumberPlaceholder}
+            errorText={fieldErrors.phone}
+            type="tel"
+            autoComplete="tel"
+            required
+            value={simPhone}
+            onValueChange={(nextVal) => {
+              setSimPhone(nextVal);
+              setErrorMessage(null);
+              setErrorRequestId(undefined);
+              setInfoNotice(null);
+              setFieldErrors((prev) => ({ ...prev, phone: '' }));
+            }}
+          />
+          <CitizenNumericField
+            id="login-sim-code"
+            label={dict.auth.simulationCodeLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
+            placeholder={dict.auth.simulationCodePlaceholder}
+            helperText={dict.auth.firstTimeCodeHelper}
+            errorText={fieldErrors.code}
+            maxLength={6}
+            required
+            value={simCode}
+            onValueChange={(nextVal) => {
+              // Allow both ASCII and Bengali digits up to 6 chars
+              const cleaned = nextVal.replace(/[^0-9০-৯]/g, '').slice(0, 6);
+              setSimCode(cleaned);
+              setErrorMessage(null);
+              setErrorRequestId(undefined);
+              setInfoNotice(null);
+              setFieldErrors((prev) => ({ ...prev, code: '' }));
+            }}
+          />
+          {!embeddedInModal && (
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={submitting || apiMisconfigured}
+            >
+              {submitLabel}
+            </Button>
+          )}
+          <Stack
+            direction="row"
+            spacing={0.75}
+            sx={{
+              pt: 0.5,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
+            <Typography
+              variant="body2"
+              sx={{ fontSize: '0.875rem', color: DESIGN_TOKENS.colors.inkSecondary }}
+            >
+              {dict.auth.alreadyHaveAccountPrompt}
+            </Typography>
+            <MuiLink
+              component="button"
+              type="button"
+              onClick={() => handleNavigateSimStep('login')}
+              underline="hover"
+              sx={{
+                fontSize: '0.875rem',
+                fontWeight: 600,
+                color: DESIGN_TOKENS.colors.brandPrimary,
+                display: 'inline-flex',
+                alignItems: 'center',
+                minHeight: 44,
+                px: 0.5,
+              }}
+            >
+              {dict.nav.signIn}
+            </MuiLink>
+          </Stack>
+        </Stack>
+      </Box>
     ) : (
       <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
-        {simTab === 'firstTime' ? (
-          <Stack spacing={2}>
-            <CitizenTextField
-              id="login-sim-phone"
-              label={dict.auth.phoneNumberLabel}
-              labelPlacement={labelPlacement}
-              startIcon={embeddedInModal ? <PhoneOutlinedIcon fontSize="small" /> : undefined}
-              placeholder={dict.auth.phoneNumberPlaceholder}
-              errorText={fieldErrors.phone}
-              type="tel"
-              autoComplete="tel"
-              required
-              value={simPhone}
-              onValueChange={(nextVal) => {
-                setSimPhone(nextVal);
-                setErrorMessage(null);
-                setErrorRequestId(undefined);
-                setInfoNotice(null);
-                setFieldErrors((prev) => ({ ...prev, phone: '' }));
-              }}
-            />
-            <CitizenNumericField
-              id="login-sim-code"
-              label={dict.auth.simulationCodeLabel}
-              labelPlacement={labelPlacement}
-              startIcon={embeddedInModal ? <PinOutlinedIcon fontSize="small" /> : undefined}
-              placeholder={dict.auth.simulationCodePlaceholder}
-              helperText={dict.auth.firstTimeCodeHelper}
-              errorText={fieldErrors.code}
-              maxLength={6}
-              required
-              value={simCode}
-              onValueChange={(nextVal) => {
-                // Allow both ASCII and Bengali digits up to 6 chars
-                const cleaned = nextVal.replace(/[^0-9০-৯]/g, '').slice(0, 6);
-                setSimCode(cleaned);
-                setErrorMessage(null);
-                setErrorRequestId(undefined);
-                setInfoNotice(null);
-                setFieldErrors((prev) => ({ ...prev, code: '' }));
-              }}
-            />
-            {!embeddedInModal && (
-              <Button
-                type="submit"
-                variant="contained"
-                size="large"
-                fullWidth
-                disabled={submitting || apiMisconfigured}
-              >
-                {submitLabel}
-              </Button>
-            )}
-          </Stack>
-        ) : (
-          <Stack spacing={2}>
-            <CitizenTextField
-              id="login-returning-phone"
-              label={dict.auth.phoneNumberLabel}
-              labelPlacement={labelPlacement}
-              startIcon={embeddedInModal ? <PhoneOutlinedIcon fontSize="small" /> : undefined}
-              placeholder={dict.auth.phoneNumberPlaceholder}
-              errorText={fieldErrors.phone}
-              type="tel"
-              autoComplete="tel"
-              required
-              value={simPhone}
-              onValueChange={(nextVal) => {
-                setSimPhone(nextVal);
-                setErrorMessage(null);
-                setErrorRequestId(undefined);
-                setFieldErrors((prev) => ({ ...prev, phone: '' }));
-              }}
-            />
+        <Stack spacing={2}>
+          <CitizenTextField
+            id="login-returning-phone"
+            label={dict.auth.phoneNumberLabel}
+            labelPlacement={labelPlacement}
+            startIcon={embeddedInModal ? <PhoneOutlinedIcon fontSize="small" /> : undefined}
+            placeholder={dict.auth.phoneNumberPlaceholder}
+            errorText={fieldErrors.phone}
+            type="tel"
+            autoComplete="tel"
+            required
+            value={simPhone}
+            onValueChange={(nextVal) => {
+              setSimPhone(nextVal);
+              setErrorMessage(null);
+              setErrorRequestId(undefined);
+              setFieldErrors((prev) => ({ ...prev, phone: '' }));
+            }}
+          />
+          <Box>
             <CitizenPasswordField
               id="login-returning-password"
               label={dict.auth.passwordLabel}
@@ -941,7 +1006,7 @@ export function LoginPage({
                 setFieldErrors((prev) => ({ ...prev, password: '' }));
               }}
             />
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: '-6px !important' }}>
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.25 }}>
               <MuiLink
                 component="button"
                 type="button"
@@ -949,30 +1014,122 @@ export function LoginPage({
                 disabled={submitting}
                 underline="hover"
                 sx={{
-                  fontSize: '0.875rem',
+                  fontSize: '0.8125rem',
                   fontWeight: 600,
                   color: DESIGN_TOKENS.colors.brandPrimary,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  minHeight: 36,
+                  minHeight: { xs: 44, sm: 34 },
+                  px: 0.25,
                 }}
               >
                 {dict.auth.forgotPasswordLink}
               </MuiLink>
             </Box>
-            {!embeddedInModal && (
-              <Button
-                type="submit"
-                variant="contained"
-                size="large"
-                fullWidth
-                disabled={submitting || apiMisconfigured}
+          </Box>
+
+          {!embeddedInModal && (
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              fullWidth
+              disabled={submitting || apiMisconfigured}
+            >
+              {submitLabel}
+            </Button>
+          )}
+
+          {/* First-time account activation transition */}
+          <Box
+            component="button"
+            type="button"
+            onClick={() => handleNavigateSimStep('activateFirstTime')}
+            sx={{
+              mt: '6px !important',
+              width: '100%',
+              minHeight: 56,
+              px: 1.75,
+              py: 1.25,
+              borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
+              border: '1px solid',
+              borderColor: DESIGN_TOKENS.colors.border,
+              backgroundColor: DESIGN_TOKENS.colors.canvas,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+              textAlign: 'left',
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+              transition: 'border-color 150ms ease, background-color 150ms ease',
+              '&:hover': {
+                borderColor: DESIGN_TOKENS.colors.brandPrimary,
+                backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
+                '& .owbd-activate-arrow': {
+                  transform: 'translateX(2px)',
+                },
+              },
+              '&:focus-visible': {
+                outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                outlineOffset: 2,
+              },
+            }}
+          >
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+              <Box
+                aria-hidden="true"
+                sx={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: `${DESIGN_TOKENS.radius.md}px`,
+                  backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
+                  color: DESIGN_TOKENS.colors.brandPrimary,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
               >
-                {submitLabel}
-              </Button>
-            )}
-          </Stack>
-        )}
+                <KeyOutlinedIcon sx={{ fontSize: 18 }} />
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    display: 'block',
+                    fontSize: '0.78125rem',
+                    lineHeight: 1.3,
+                    color: DESIGN_TOKENS.colors.inkSecondary,
+                  }}
+                >
+                  {dict.auth.activateAccountPrompt}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                    lineHeight: 1.35,
+                    color: DESIGN_TOKENS.colors.brandPrimary,
+                  }}
+                >
+                  {dict.auth.activateAccountAction}
+                </Typography>
+              </Box>
+            </Stack>
+            <ArrowForwardIcon
+              className="owbd-activate-arrow"
+              sx={{
+                fontSize: 18,
+                color: DESIGN_TOKENS.colors.brandPrimary,
+                flexShrink: 0,
+                transition: 'transform 150ms ease',
+              }}
+              aria-hidden="true"
+            />
+          </Box>
+        </Stack>
       </Box>
     )
   ) : (
@@ -1036,9 +1193,11 @@ export function LoginPage({
     </Box>
   );
 
+  const simulationBackStep = isSimulationFlow ? resolveSimulationBackStep(simStep) : null;
+
   const handleModalBack = () => {
-    if (isSimulationFlow && simStep !== 'credentials') {
-      handleReturnToLoginFromSubstep(simStep === 'recoveryUnavailable' ? 'returning' : 'firstTime');
+    if (simulationBackStep) {
+      handleNavigateSimStep(simulationBackStep);
       return;
     }
     clearSetupSecrets();
@@ -1065,14 +1224,13 @@ export function LoginPage({
         submitReady={isSubmitReady}
         onSubmitClick={
           isSimulationFlow && simStep === 'recoveryUnavailable'
-            ? () => handleReturnToLoginFromSubstep('returning')
+            ? () => handleNavigateSimStep('login')
             : undefined
         }
-        onBack={isSimulationFlow && simStep !== 'credentials' ? handleModalBack : onBack}
+        onBack={simulationBackStep ? handleModalBack : onBack}
         onClose={handleModalClose}
       >
         {noticesBlock}
-        {simulationModeTabs}
         {formContent}
 
         {!isSimulationFlow && (
@@ -1145,11 +1303,12 @@ export function LoginPage({
       subtitle={
         isSimulationFlow && simStep === 'setPassword'
           ? dict.auth.setPasswordSubtitle
-          : dict.auth.loginSubtitle
+          : isSimulationFlow && simStep === 'activateFirstTime'
+            ? dict.auth.firstTimeCodeHelper
+            : dict.auth.loginSubtitle
       }
     >
       {noticesBlock}
-      {simulationModeTabs}
       {formContent}
 
       <Stack

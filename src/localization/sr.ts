@@ -356,6 +356,12 @@ export const sr: TranslationDictionary = {
     backToLoginAction: 'Назад на пријаву',
     backToHomeAction: 'Назад на почетну',
     supportReferenceLabel: 'Референтни ИД',
+    activateAccountPrompt: 'Још немате лозинку?',
+    activateAccountAction: 'Активирајте налог',
+    activateAccountTitle: 'Активирајте свој налог',
+    activateStep1Meta: 'Корак 1 од 2 · Потврда кода',
+    activateStep2Meta: 'Корак 2 од 2 · Креирање лозинке',
+    alreadyHaveAccountPrompt: 'Већ имате лозинку?',
   },
   dashboard: {
     individualTitle: 'Почетна',
