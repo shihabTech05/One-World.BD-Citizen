@@ -409,6 +409,8 @@ export const appConfig: AppRuntimeConfig = evaluateApiConfiguration(metaEnv);
 
 export const BRAND_ASSETS = {
   heroCorridor: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/hero_citizen_corridor_1797139517538.jpg`,
+  heroCorridorArch: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/hero_dhaka_belgrade_arch_1798007013208.jpg`,
+  dossierOfficeDesk: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/dossier_office_desk_arch_1798007013254.jpg`,
   wellbeingBanner: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/wellbeing_guidance_banner_1797139517618.jpg`,
   officeCoordination: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/office_coordination_editorial_1797139519540.jpg`,
 } as const;

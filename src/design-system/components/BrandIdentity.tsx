@@ -12,6 +12,7 @@ export interface BrandIdentityProps {
   readonly variant?: BrandIdentityVariant;
   readonly to?: string;
   readonly subtitle?: string;
+  readonly tone?: 'light' | 'dark';
 }
 
 const VARIANT_DIMENSIONS: Readonly<
@@ -98,14 +99,15 @@ export const BRAND_EMBLEM_PROVENANCE = {
  * Bangladesh national emblem | Serbian coat of arms | One World.BD
  * Preserves original heraldic proportions and colors from locally bundled SVG assets.
  */
-export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentityProps) {
+export function BrandIdentity({ variant = 'header', to, subtitle, tone = 'light' }: BrandIdentityProps) {
   const { dict } = useLocalization();
   const dims = VARIANT_DIMENSIONS[variant];
+  const isDark = tone === 'dark';
 
   const dividerSx = {
     width: '1px',
     height: { xs: dims.dividerHeightXs, md: dims.dividerHeightMd },
-    backgroundColor: DESIGN_TOKENS.colors.borderStrong,
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.24)' : DESIGN_TOKENS.colors.borderStrong,
     flexShrink: 0,
   };
 
@@ -156,7 +158,7 @@ export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentit
             fontSize: { xs: dims.titleSizeXs, md: dims.titleSizeMd },
             lineHeight: 1.2,
             letterSpacing: '-0.015em',
-            color: DESIGN_TOKENS.colors.brandPrimary,
+            color: isDark ? '#F8FAFC' : DESIGN_TOKENS.colors.brandPrimary,
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -167,9 +169,13 @@ export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentit
         {subtitle && (
           <Typography
             variant="caption"
-            color="text.secondary"
             noWrap
-            sx={{ display: 'block', mt: 0.25, lineHeight: 1.25 }}
+            sx={{
+              display: 'block',
+              mt: 0.25,
+              lineHeight: 1.25,
+              color: isDark ? 'rgba(226, 232, 240, 0.78)' : 'text.secondary',
+            }}
           >
             {subtitle}
           </Typography>
@@ -192,7 +198,7 @@ export function BrandIdentity({ variant = 'header', to, subtitle }: BrandIdentit
           minWidth: 0,
           maxWidth: '100%',
           '&:focus-visible': {
-            outline: `2px solid ${DESIGN_TOKENS.colors.brandPrimary}`,
+            outline: `2px solid ${isDark ? '#E5AE61' : DESIGN_TOKENS.colors.brandPrimary}`,
             outlineOffset: 3,
           },
         }}
