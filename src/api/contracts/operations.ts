@@ -21,6 +21,7 @@ export type LiveHostedProbeStatus =
   | 'VERIFIED_PUBLIC_VALIDATION_V3'
   | 'FORBIDDEN_ON_ACCEPTANCE_V3'
   | 'AUTH_GATE_VERIFIED_CANDIDATE_V15'
+  | 'VERIFIED_PRODUCTION_SIMULATION_V4'
   | 'SUPABASE_AUTH_GATEWAY_ACTIVE'
   | 'NOT_DEPLOYED_IN_PRODUCTION';
 
@@ -911,8 +912,8 @@ export const SIMULATION_BACKEND_CONTRACTS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'NONE',
-    handoffStatus: 'CANDIDATE_V15_RESTRICTED',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'VERIFIED_PRODUCTION_SIMULATION_V4',
     method: 'POST',
     path: '/account/simulation/first-time',
     authoritativePath: '/account/simulation/first-time',
@@ -930,8 +931,8 @@ export const SIMULATION_BACKEND_CONTRACTS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'NONE',
-    handoffStatus: 'CANDIDATE_V15_RESTRICTED',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'VERIFIED_PRODUCTION_SIMULATION_V4',
     method: 'POST',
     path: '/account/simulation/set-password',
     authoritativePath: '/account/simulation/set-password',
@@ -949,8 +950,8 @@ export const SIMULATION_BACKEND_CONTRACTS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'NONE',
-    handoffStatus: 'CANDIDATE_V15_RESTRICTED',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'VERIFIED_PRODUCTION_SIMULATION_V4',
     method: 'POST',
     path: '/account/simulation/login',
     authoritativePath: '/account/simulation/login',
@@ -968,8 +969,8 @@ export const SIMULATION_BACKEND_CONTRACTS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'NONE',
-    handoffStatus: 'CANDIDATE_V15_RESTRICTED',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'VERIFIED_PRODUCTION_SIMULATION_V4',
     method: 'POST',
     path: '/account/simulation/forgot-password',
     authoritativePath: '/account/simulation/forgot-password',
@@ -987,8 +988,8 @@ export const SIMULATION_BACKEND_CONTRACTS = {
     contractGroup: 'A01-A86',
     transport: 'EDGE_HTTP',
     authMechanism: 'BEARER_JWT_AND_APIKEY',
-    handoffStatus: 'CANDIDATE_V15_RESTRICTED',
-    liveProbeStatus: 'NOT_DEPLOYED_IN_PRODUCTION',
+    handoffStatus: 'RECONCILED_FRONTEND_CONTRACT',
+    liveProbeStatus: 'VERIFIED_PRODUCTION_SIMULATION_V4',
     method: 'GET',
     path: '/account/simulation/profile/:caseId',
     authoritativePath: '/account/simulation/profile/:caseId',
