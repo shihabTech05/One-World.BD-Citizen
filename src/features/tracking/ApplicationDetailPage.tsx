@@ -47,8 +47,8 @@ import {
   canDownloadSimulatedReceipt,
   downloadAuthorizedSimulatedReceipt,
 } from '../../design-system/components/PaymentReceiptComponents';
-import { formatCurrencyEur, formatDateTime } from '../../utilities/format';
-import type { ApplicationStatus, PaymentReceipt } from '../../api/contracts/types';
+import { formatCurrencyAmount, formatCurrencyEur, formatDateTime } from '../../utilities/format';
+import type { ApplicationStatus, LanguageCode, PaymentReceipt } from '../../api/contracts/types';
 
 const CARD_SX = {
   borderRadius: '18px',
@@ -89,7 +89,10 @@ function CaseProgressStrip({
   const activeIndex =
     status === 'REPORT_RELEASED'
       ? 3
-      : status === 'SERBIA_OFFICE_PROCESSING' || isActionNeeded
+      : status === 'SERBIA_OFFICE_PROCESSING' ||
+          status === 'READY_FOR_TRANSFER' ||
+          status === 'TRANSFERRED' ||
+          isActionNeeded
         ? 1
         : 0;
 
@@ -230,10 +233,8 @@ function DetailField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatReceiptAmount(order: PaymentReceipt): string {
-  const numeric = Number(order.total);
-  if (!Number.isFinite(numeric)) return '—';
-  return `${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${order.currency}`;
+function formatReceiptAmount(order: PaymentReceipt, language: LanguageCode): string {
+  return formatCurrencyAmount(order.total, order.currency, language);
 }
 
 export function ApplicationDetailPage() {
@@ -373,7 +374,8 @@ export function ApplicationDetailPage() {
     receiptQuery.error instanceof ApiClientError && receiptQuery.error.shape.statusCode === 404;
 
   const handleBack = () => {
-    if (window.history.length > 1) {
+    const historyState = window.history.state as { idx?: number } | null;
+    if (typeof historyState?.idx === 'number' && historyState.idx > 0) {
       navigate(-1);
     } else {
       navigate('/portal/applications');
@@ -791,7 +793,7 @@ export function ApplicationDetailPage() {
                 <DetailField label={dict.common.applicationId} value={app.applicationCode} />
                 <DetailField
                   label={dict.payment.totalAmount}
-                  value={formatReceiptAmount(receiptQuery.data)}
+                  value={formatReceiptAmount(receiptQuery.data, language)}
                 />
                 <DetailField
                   label={dict.payment.paidAt}
@@ -801,7 +803,11 @@ export function ApplicationDetailPage() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     {dict.common.status}
                   </Typography>
-                  <StatusChip status="PAID" />
+                  {(receiptQuery.data.status ?? app.paymentStatus) ? (
+                    <StatusChip status={(receiptQuery.data.status ?? app.paymentStatus)!} />
+                  ) : (
+                    <Typography variant="body1" color="text.secondary">—</Typography>
+                  )}
                 </Grid>
                 {user?.clientReference && (
                   <DetailField

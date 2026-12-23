@@ -11,7 +11,6 @@ import {
   ArrowForward as ArrowForwardIcon,
   KeyOutlined as KeyOutlinedIcon,
   LockOutlined as LockOutlinedIcon,
-  PersonOutlined as PersonOutlineIcon,
   PhoneOutlined as PhoneOutlinedIcon,
   PinOutlined as PinOutlinedIcon,
   PublicOutlined as PublicOutlinedIcon,
@@ -31,7 +30,6 @@ import {
 } from '../../app/configuration/destinationCountry';
 import { appConfig } from '../../app/configuration/env';
 import {
-  isValidLoginIdentifier,
   isValidSimulationLoginCode,
   normalizeBangladeshPhone,
   normalizeSimulationLoginCode,
@@ -41,28 +39,21 @@ import {
 import { useAuth } from '../../app/providers/AuthProvider';
 import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import {
-  CitizenIdentifierField,
   CitizenNumericField,
   CitizenPasswordField,
   CitizenTextField,
-  type IdentifierSuggestionOption,
 } from '../../design-system/components/FormControls';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
 import { AuthModalShell, type EmbeddedAuthProps } from './AuthModalShell';
 import {
   formatRecoveryCountdown,
+  isProductionLoginRouteUnavailable,
   resolveFirstTimeNextStep,
   resolveInitialSimulationStep,
   resolveSimulationBackStep,
   type SimulationAuthStep,
 } from './authModalState';
-import {
-  buildLoginSuggestions,
-  loadRecentLoginIdentifiers,
-  removeRecentLoginIdentifier,
-  saveRecentLoginIdentifier,
-} from './loginSuggestions';
 
 interface SetupFlowState {
   readonly expiresAtMs: number;
@@ -99,6 +90,7 @@ export function LoginPage({
   const location = useLocation();
 
   const isSimulationFlow = appConfig.useDevSandbox || appConfig.simulationIntegrationMode;
+  const isProductionLoginUnavailable = isProductionLoginRouteUnavailable(appConfig);
 
   // Candidate v50 merged simulation auth state (defaults to normal mobile + password login)
   const [simStep, setSimStep] = useState<SimulationAuthStep>(() => resolveInitialSimulationStep());
@@ -123,18 +115,10 @@ export function LoginPage({
   // Strict memory-only storage for opaque setupToken (never persisted to storage, URL, or logs)
   const setupTokenRef = useRef<string | null>(null);
 
-  // Standard managed auth state (used only on certified-production non-simulation builds)
-  const [identifier, setIdentifier] = useState(initialIdentifier);
-  const [password, setPassword] = useState('');
-  const [recentIdentifiers, setRecentIdentifiers] = useState<string[]>(() =>
-    loadRecentLoginIdentifiers()
-  );
-
   // Shared submission & error state
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [verificationRequiredError, setVerificationRequiredError] = useState(false);
 
   const lastAppliedInitialRef = useRef<string>(initialIdentifier);
 
@@ -151,7 +135,6 @@ export function LoginPage({
   useEffect(() => {
     if (initialIdentifier && initialIdentifier !== lastAppliedInitialRef.current) {
       lastAppliedInitialRef.current = initialIdentifier;
-      setIdentifier(initialIdentifier);
       if (isSimulationFlow) {
         const normalized = normalizeBangladeshPhone(initialIdentifier);
         if (normalized) {
@@ -170,7 +153,6 @@ export function LoginPage({
       setSimPassword('');
       setSetupPassword('');
       setSetupConfirmPassword('');
-      setPassword('');
     };
   }, []);
 
@@ -202,19 +184,6 @@ export function LoginPage({
     return () => window.clearInterval(timer);
   }, [setupBusyCountdown]);
 
-  const identifierSuggestions = React.useMemo<IdentifierSuggestionOption[]>(() => {
-    const merged = buildLoginSuggestions(recentIdentifiers, []);
-    return merged.map((item) => ({
-      value: item.value,
-      label: item.label ?? dict.auth.recentAccountsLabel,
-      removable: item.group === 'recent',
-    }));
-  }, [recentIdentifiers, dict.auth.recentAccountsLabel]);
-
-  const handleRemoveRecentIdentifier = (target: string) => {
-    setRecentIdentifiers(removeRecentLoginIdentifier(target));
-  };
-
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
 
@@ -239,7 +208,6 @@ export function LoginPage({
     setErrorRequestId(undefined);
     setInfoNotice(null);
     setFieldErrors({});
-    setVerificationRequiredError(false);
     setRecoveryRequestId(undefined);
     if (nextStep === 'activateFirstTime') {
       focusFieldById(normalizeBangladeshPhone(simPhone) ? 'login-sim-code' : 'login-sim-phone');
@@ -280,7 +248,6 @@ export function LoginPage({
     setErrorMessage(null);
     setErrorRequestId(undefined);
     setFieldErrors({});
-    setVerificationRequiredError(false);
     clearSessionInvalidationNotice();
     clearLogoutWarning();
 
@@ -290,6 +257,11 @@ export function LoginPage({
           ? dict.auth.apiConfigInvalidBody
           : dict.auth.apiConfigMissingBody
       );
+      return;
+    }
+
+    if (!isSimulationFlow || isProductionLoginUnavailable) {
+      setErrorMessage(dict.auth.productionLoginUnavailableBody);
       return;
     }
 
@@ -487,54 +459,6 @@ export function LoginPage({
       } finally {
         setSubmitting(false);
       }
-      return;
-    }
-
-    // Standard managed production auth path (when simulation flow is disabled)
-    if (!isValidLoginIdentifier(identifier)) {
-      setFieldErrors({ identifier: dict.validation.loginIdentifier });
-      setErrorMessage(dict.validation.loginIdentifier);
-      focusFieldById('login-email');
-      return;
-    }
-    if (password.trim().length < 6) {
-      setFieldErrors({ password: dict.validation.passwordMin });
-      setErrorMessage(dict.validation.passwordMin);
-      focusFieldById('login-password');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const session = await citizenApi.login({
-        identifier: identifier.trim(),
-        ...(identifier.includes('@') ? { email: identifier.trim() } : {}),
-        password,
-      });
-      setAuthenticatedSession(session);
-      setPassword('');
-      setRecentIdentifiers(saveRecentLoginIdentifier(identifier.trim()));
-      (onAuthSuccessClose ?? onClose)?.();
-      const requestedFrom = (location.state as { from?: string } | null)?.from;
-      navigate(resolvePostAuthDestination(session.user, requestedFrom), { replace: true });
-    } catch (err) {
-      reportClientDiagnostic('LoginPage.handleSubmit', err);
-      setErrorRequestId(extractApiRequestId(err));
-      if (err instanceof ApiClientError) {
-        if (err.shape.fieldErrors) {
-          setFieldErrors(err.shape.fieldErrors);
-        }
-        if (err.shape.code === 'CONTACT_VERIFICATION_REQUIRED') {
-          setVerificationRequiredError(true);
-          setErrorMessage(dict.auth.verificationRequiredNotice);
-        } else {
-          setErrorMessage(formatUserFacingApiError(err, dict));
-        }
-      } else {
-        setErrorMessage(formatUserFacingApiError(err, dict));
-      }
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -549,7 +473,7 @@ export function LoginPage({
         : simStep === 'activateFirstTime'
           ? Boolean(normalizeBangladeshPhone(simPhone) && isValidSimulationLoginCode(simCode))
           : Boolean(normalizeBangladeshPhone(simPhone) && simPassword.trim().length > 0)
-    : Boolean(identifier.trim() && password.trim().length >= 6);
+    : !apiMisconfigured;
 
   const modalTitle = isSimulationFlow
     ? simStep === 'activateFirstTime'
@@ -573,7 +497,7 @@ export function LoginPage({
           : simStep === 'activateFirstTime'
             ? dict.auth.continueAction
             : dict.nav.signIn
-      : dict.nav.signIn;
+      : dict.auth.backToHomeAction;
 
   const showDestinationContext =
     !isSimulationFlow || simStep === 'login' || simStep === 'activateFirstTime';
@@ -735,30 +659,6 @@ export function LoginPage({
             >
               {dict.auth.supportReferenceLabel}: {errorRequestId}
             </Typography>
-          )}
-          {verificationRequiredError && (
-            <Stack direction="row" spacing={2} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
-              {embeddedInModal && onSwitchMode ? (
-                <MuiLink
-                  component="button"
-                  type="button"
-                  onClick={() => onSwitchMode('activate')}
-                  underline="hover"
-                  sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 40 }}
-                >
-                  {dict.auth.claimLink}
-                </MuiLink>
-              ) : (
-                <MuiLink
-                  component={RouterLink}
-                  to="/auth/activate"
-                  underline="hover"
-                  sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}
-                >
-                  {dict.auth.claimLink}
-                </MuiLink>
-              )}
-            </Stack>
           )}
         </Alert>
       )}
@@ -1132,88 +1032,27 @@ export function LoginPage({
       </Box>
     )
   ) : (
-    <Box component="form" id={formId} onSubmit={handleSubmit} noValidate>
-      <Stack spacing={2.25}>
-        <CitizenIdentifierField
-          id="login-email"
-          label={dict.auth.loginIdentifierLabel}
-          labelPlacement={labelPlacement}
-          startIcon={embeddedInModal ? <PersonOutlineIcon fontSize="small" /> : undefined}
-          placeholder={dict.auth.loginIdentifierPlaceholder}
-          errorText={fieldErrors.identifier || fieldErrors.email}
-          autoComplete="username"
-          required
-          value={identifier}
-          suggestions={identifierSuggestions}
-          removeSuggestionLabel={dict.auth.removeSuggestionLabel}
-          onSelectSuggestion={() => {
-            setErrorMessage(null);
-            setVerificationRequiredError(false);
-            setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
-          }}
-          onRemoveSuggestion={handleRemoveRecentIdentifier}
-          onValueChange={(nextVal) => {
-            setIdentifier(nextVal);
-            setErrorMessage(null);
-            setVerificationRequiredError(false);
-            setFieldErrors((prev) => ({ ...prev, identifier: '', email: '' }));
-          }}
-        />
-        <Box>
-          <CitizenPasswordField
-            id="login-password"
-            label={dict.auth.passwordLabel}
-            labelPlacement={labelPlacement}
-            startIcon={embeddedInModal ? <LockOutlinedIcon fontSize="small" /> : undefined}
-            placeholder={dict.auth.passwordPlaceholder}
-            autoComplete="current-password"
-            required
-            value={password}
-            errorText={fieldErrors.password}
-            showPasswordLabel={dict.auth.showPassword}
-            hidePasswordLabel={dict.auth.hidePassword}
-            onValueChange={(nextVal) => {
-              setPassword(nextVal);
-              setErrorMessage(null);
-              setFieldErrors((prev) => ({ ...prev, password: '' }));
-            }}
-          />
-          {embeddedInModal && (
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.25 }}>
-              <MuiLink
-                component="button"
-                type="button"
-                onClick={() => onSwitchMode?.('recovery')}
-                disabled={submitting}
-                underline="hover"
-                sx={{
-                  fontSize: '0.8125rem',
-                  fontWeight: 600,
-                  color: DESIGN_TOKENS.colors.brandPrimary,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  minHeight: { xs: 44, sm: 34 },
-                  px: 0.25,
-                }}
-              >
-                {dict.auth.recoverAccountAction}
-              </MuiLink>
-            </Box>
-          )}
-        </Box>
-        {!embeddedInModal && (
-          <Button
-            type="submit"
-            variant="contained"
-            size="large"
-            fullWidth
-            disabled={submitting || apiMisconfigured}
-          >
-            {submitLabel}
-          </Button>
-        )}
-      </Stack>
-    </Box>
+    <Stack spacing={2}>
+      {!apiMisconfigured && (
+        <Alert severity="warning">
+          <Typography variant="subtitle2" sx={{ mb: 0.4 }}>
+            {dict.auth.productionLoginUnavailableTitle}
+          </Typography>
+          <Typography variant="body2">{dict.auth.productionLoginUnavailableBody}</Typography>
+        </Alert>
+      )}
+      {!embeddedInModal && (
+        <Button
+          type="button"
+          variant="contained"
+          size="large"
+          fullWidth
+          onClick={() => navigate('/')}
+        >
+          {dict.auth.backToHomeAction}
+        </Button>
+      )}
+    </Stack>
   );
 
   const simulationBackStep = isSimulationFlow ? resolveSimulationBackStep(simStep) : null;
@@ -1233,119 +1072,34 @@ export function LoginPage({
   };
 
   if (embeddedInModal) {
+    const isModalSafeReturnAction =
+      !isSimulationFlow || simStep === 'recoveryUnavailable';
     return (
       <AuthModalShell
         title={modalTitle}
         titleId="owbd-auth-modal-title"
-        formId={simStep === 'recoveryUnavailable' ? undefined : formId}
+        formId={isModalSafeReturnAction ? undefined : formId}
         submitLabel={submitLabel}
         submitDisabled={
-          submitting ||
-          apiMisconfigured ||
-          (isSimulationFlow && simStep === 'setPassword' && setupBusyCountdown > 0)
+          !isSimulationFlow
+            ? false
+            : submitting ||
+              apiMisconfigured ||
+              (simStep === 'setPassword' && setupBusyCountdown > 0)
         }
         submitReady={isSubmitReady}
         onSubmitClick={
-          isSimulationFlow && simStep === 'recoveryUnavailable'
-            ? () => handleNavigateSimStep('login')
-            : undefined
+          !isSimulationFlow
+            ? handleModalClose
+            : simStep === 'recoveryUnavailable'
+              ? () => handleNavigateSimStep('login')
+              : undefined
         }
         onBack={simulationBackStep ? handleModalBack : onBack}
         onClose={handleModalClose}
       >
         {noticesBlock}
         {formContent}
-
-        {!isSimulationFlow && (
-          <Box
-            component="button"
-            type="button"
-            onClick={() => onSwitchMode?.('activate')}
-            sx={{
-              mt: 1.5,
-              width: '100%',
-              minHeight: 56,
-              px: 1.75,
-              py: 1.25,
-              borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
-              border: '1px solid',
-              borderColor: DESIGN_TOKENS.colors.border,
-              backgroundColor: DESIGN_TOKENS.colors.canvas,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 1.5,
-              textAlign: 'left',
-              cursor: 'pointer',
-              fontFamily: 'inherit',
-              transition: 'border-color 150ms ease, background-color 150ms ease',
-              '&:hover': {
-                borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
-                '& .owbd-activate-arrow': {
-                  transform: 'translateX(2px)',
-                },
-              },
-              '&:focus-visible': {
-                outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
-                outlineOffset: 2,
-              },
-            }}
-          >
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
-              <Box
-                aria-hidden="true"
-                sx={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: `${DESIGN_TOKENS.radius.md}px`,
-                  backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
-                  color: DESIGN_TOKENS.colors.brandPrimary,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <KeyOutlinedIcon sx={{ fontSize: 18 }} />
-              </Box>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    display: 'block',
-                    fontSize: '0.78125rem',
-                    lineHeight: 1.3,
-                    color: DESIGN_TOKENS.colors.inkSecondary,
-                  }}
-                >
-                  {dict.auth.activateAccountPrompt}
-                </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{
-                    fontSize: '0.875rem',
-                    fontWeight: 600,
-                    lineHeight: 1.35,
-                    color: DESIGN_TOKENS.colors.brandPrimary,
-                  }}
-                >
-                  {dict.auth.activateAccountAction}
-                </Typography>
-              </Box>
-            </Stack>
-            <ArrowForwardIcon
-              className="owbd-activate-arrow"
-              sx={{
-                fontSize: 18,
-                color: DESIGN_TOKENS.colors.brandPrimary,
-                flexShrink: 0,
-                transition: 'transform 150ms ease',
-              }}
-              aria-hidden="true"
-            />
-          </Box>
-        )}
       </AuthModalShell>
     );
   }
@@ -1354,57 +1108,39 @@ export function LoginPage({
     <AuthLayoutFrame
       title={modalTitle}
       subtitle={
-        isSimulationFlow && simStep === 'setPassword'
-          ? dict.auth.setPasswordSubtitle
-          : isSimulationFlow && simStep === 'activateFirstTime'
-            ? dict.auth.firstTimeCodeHelper
-            : dict.auth.loginSubtitle
+        !isSimulationFlow
+          ? dict.auth.productionLoginUnavailableTitle
+          : simStep === 'setPassword'
+            ? dict.auth.setPasswordSubtitle
+            : simStep === 'activateFirstTime'
+              ? dict.auth.firstTimeCodeHelper
+              : dict.auth.loginSubtitle
       }
     >
       {noticesBlock}
       {formContent}
 
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1}
-        sx={{
-          justifyContent: 'space-between',
-          alignItems: { xs: 'flex-start', sm: 'center' },
-          mt: 2.25,
-        }}
-      >
-        <MuiLink
-          component={RouterLink}
-          to="/"
-          variant="body2"
-          underline="hover"
-          sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+      {isSimulationFlow && (
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1}
+          sx={{
+            justifyContent: 'space-between',
+            alignItems: { xs: 'flex-start', sm: 'center' },
+            mt: 2.25,
+          }}
         >
-          {dict.auth.backToHomeAction}
-        </MuiLink>
-        {!isSimulationFlow && (
-          <Stack direction="row" spacing={2}>
-            <MuiLink
-              component={RouterLink}
-              to="/auth/recovery"
-              variant="body2"
-              underline="hover"
-              sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40 }}
-            >
-              {dict.auth.forgotPasswordLink}
-            </MuiLink>
-            <MuiLink
-              component={RouterLink}
-              to="/auth/activate"
-              variant="body2"
-              underline="hover"
-              sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40 }}
-            >
-              {dict.auth.claimLink}
-            </MuiLink>
-          </Stack>
-        )}
-      </Stack>
+          <MuiLink
+            component={RouterLink}
+            to="/"
+            variant="body2"
+            underline="hover"
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+          >
+            {dict.auth.backToHomeAction}
+          </MuiLink>
+        </Stack>
+      )}
     </AuthLayoutFrame>
   );
 }

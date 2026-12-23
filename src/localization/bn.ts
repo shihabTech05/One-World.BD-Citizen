@@ -118,10 +118,13 @@ export const bn: TranslationDictionary = {
     DRAFT: 'খসড়া',
     SUBMITTED_PENDING_PAYMENT: 'পেমেন্ট অপেক্ষমাণ',
     PAID_PENDING_ACTIVATION: 'নাগরিক ক্লেইম অপেক্ষমাণ',
+    PAID_PENDING_REVIEW: 'পরিশোধিত · পর্যালোচনা অপেক্ষমাণ',
     BD_OFFICE_INTAKE: 'গৃহীত',
     EVIDENCE_REQUESTED: 'নথি প্রয়োজন',
     REOPENED_FOR_CORRECTION: 'সংশোধন প্রয়োজন',
     SERBIA_OFFICE_PROCESSING: 'পর্যালোচনায়',
+    READY_FOR_TRANSFER: 'স্থানান্তরের জন্য প্রস্তুত',
+    TRANSFERRED: 'স্থানান্তরিত',
     REPORT_RELEASED: 'রিপোর্ট প্রস্তুত',
     CANCELLED: 'বাতিল',
     UNPAID: 'অপরিশোধিত',
@@ -358,6 +361,9 @@ export const bn: TranslationDictionary = {
     activateStep1Meta: 'ধাপ ১ / ২ · কোড যাচাই',
     activateStep2Meta: 'ধাপ ২ / ২ · পাসওয়ার্ড তৈরি',
     alreadyHaveAccountPrompt: 'ইতিমধ্যে পাসওয়ার্ড আছে?',
+    productionLoginUnavailableTitle: 'পোর্টাল লগ ইন সাময়িকভাবে অনুপলব্ধ',
+    productionLoginUnavailableBody:
+      'অফিস-পরিচালিত মোবাইল নম্বর ও লগইন কোড যাচাই সেবা এখনো এই প্রোডাকশন পরিবেশে চালু হয়নি। হোম পেজে ফিরে যান অথবা সহায়তার জন্য অনুমোদিত ওয়ান ওয়ার্ল্ড.বিডি অফিসে যোগাযোগ করুন।',
   },
   dashboard: {
     individualTitle: 'হোম',

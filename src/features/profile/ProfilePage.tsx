@@ -35,7 +35,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { appConfig } from '../../app/configuration/env';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { hasAccountPermission } from '../../app/configuration/sessionRules';
-import { createIdempotencyKey, formatDateTime, toLocaleDigits } from '../../utilities/format';
+import {
+  createIdempotencyKey,
+  formatCurrencyAmount,
+  formatDateTime,
+  toLocaleDigits,
+} from '../../utilities/format';
 import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import {
@@ -65,10 +70,8 @@ type CaseBucketFilter = 'ALL' | 'ACTION' | 'ACTIVE' | 'READY';
 const INK_PRIMARY = DESIGN_TOKENS.colors.inkPrimary;
 const INK_SECONDARY = '#526470';
 
-function formatReceiptAmount(receipt: PaymentReceipt): string {
-  const numeric = Number(receipt.total);
-  if (!Number.isFinite(numeric)) return '—';
-  return `${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${receipt.currency}`;
+function formatReceiptAmount(receipt: PaymentReceipt, language: LanguageCode): string {
+  return formatCurrencyAmount(receipt.total, receipt.currency, language);
 }
 
 function getCaseVisual(status: string) {
@@ -86,17 +89,38 @@ function getCaseVisual(status: string) {
       bg: '#FBE8E7',
     };
   }
-  if (status === 'CANCELLED') {
+  if (status === 'REOPENED_FOR_CORRECTION' || status === 'SUBMITTED_PENDING_PAYMENT') {
+    return {
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+      color: DESIGN_TOKENS.colors.statusWarning,
+      bg: '#FDF6EA',
+    };
+  }
+  if (status === 'CANCELLED' || status === 'DRAFT') {
     return {
       icon: <BlockIcon sx={{ fontSize: 19 }} />,
       color: DESIGN_TOKENS.colors.statusNeutral,
       bg: '#EEF2F4',
     };
   }
+  if (
+    status === 'PAID_PENDING_ACTIVATION' ||
+    status === 'PAID_PENDING_REVIEW' ||
+    status === 'BD_OFFICE_INTAKE' ||
+    status === 'SERBIA_OFFICE_PROCESSING' ||
+    status === 'READY_FOR_TRANSFER' ||
+    status === 'TRANSFERRED'
+  ) {
+    return {
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+      color: '#1E5B75',
+      bg: '#E5F1F6',
+    };
+  }
   return {
     icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
-    color: '#1E5B75',
-    bg: '#E5F1F6',
+    color: DESIGN_TOKENS.colors.statusNeutral,
+    bg: '#EEF2F4',
   };
 }
 
@@ -162,7 +186,7 @@ export function ProfilePage() {
 
   const selectedCanViewReceipt = Boolean(
     selectedReceiptApp?.allowedActions.includes('VIEW_RECEIPT') &&
-      selectedReceiptApp.paymentStatus === 'PAID'
+      (!selectedReceiptApp.paymentStatus || selectedReceiptApp.paymentStatus === 'PAID')
   );
 
   const receiptQuery = useQuery({
@@ -914,7 +938,7 @@ export function ProfilePage() {
                     {dict.payment.totalAmount}
                   </Typography>
                   <Typography variant="body1" sx={{ fontWeight: 700 }}>
-                    {formatReceiptAmount(receiptQuery.data)}
+                    {formatReceiptAmount(receiptQuery.data, language)}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -929,7 +953,11 @@ export function ProfilePage() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     {dict.receipt.receiptStatusLabel}
                   </Typography>
-                  <StatusChip status="PAID" />
+                  {(receiptQuery.data.status ?? selectedReceiptApp?.paymentStatus) ? (
+                    <StatusChip status={(receiptQuery.data.status ?? selectedReceiptApp?.paymentStatus)!} />
+                  ) : (
+                    <Typography variant="body1" color="text.secondary">—</Typography>
+                  )}
                 </Grid>
                 {user.clientReference && (
                   <Grid size={{ xs: 12, sm: 6 }}>

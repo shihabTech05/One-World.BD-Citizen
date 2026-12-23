@@ -91,13 +91,36 @@ const VALID_APPLICATION_STATUSES = new Set<ApplicationStatus>([
   'DRAFT',
   'SUBMITTED_PENDING_PAYMENT',
   'PAID_PENDING_ACTIVATION',
+  'PAID_PENDING_REVIEW',
   'BD_OFFICE_INTAKE',
   'EVIDENCE_REQUESTED',
   'REOPENED_FOR_CORRECTION',
   'SERBIA_OFFICE_PROCESSING',
+  'READY_FOR_TRANSFER',
+  'TRANSFERRED',
   'REPORT_RELEASED',
   'CANCELLED',
 ]);
+
+function requireSafeApplicationStatus(
+  obj: Record<string, unknown>,
+  key: string,
+  operationId: string,
+  contextName: string
+): ApplicationStatus {
+  const val = obj[key];
+  if (typeof val !== 'string' || !val.trim()) {
+    throwUnexpectedResponse(operationId, `${contextName} is missing status field "${key}".`);
+  }
+  const trimmed = val.trim();
+  if (VALID_APPLICATION_STATUSES.has(trimmed as ApplicationStatus)) {
+    return trimmed as ApplicationStatus;
+  }
+  if (/^[A-Z][A-Z0-9_]{1,63}$/.test(trimmed)) {
+    return trimmed as ApplicationStatus;
+  }
+  throwUnexpectedResponse(operationId, `${contextName} has invalid enum value for "${key}".`);
+}
 
 const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>([
   'UNPAID',
@@ -2518,10 +2541,9 @@ function validateApplicationTimelineEvent(
     descriptionEn: requireNonEmptyString(raw, 'descriptionEn', operationId, 'ApplicationTimelineEvent'),
     descriptionBn: requireNonEmptyString(raw, 'descriptionBn', operationId, 'ApplicationTimelineEvent'),
     descriptionSr: optionalString(raw, 'descriptionSr', operationId, 'ApplicationTimelineEvent'),
-    statusAfter: requireEnum(
+    statusAfter: requireSafeApplicationStatus(
       raw,
       'statusAfter',
-      VALID_APPLICATION_STATUSES,
       operationId,
       'ApplicationTimelineEvent'
     ),
@@ -2664,7 +2686,7 @@ export function validateCitizenApplication(
     normalized.citizenClaimStatus === undefined
       ? undefined
       : requireEnum(normalized, 'citizenClaimStatus', VALID_CLAIM_STATUSES, operationId, 'CitizenApplication');
-  const status = requireEnum(normalized, 'status', VALID_APPLICATION_STATUSES, operationId, 'CitizenApplication');
+  const status = requireSafeApplicationStatus(normalized, 'status', operationId, 'CitizenApplication');
   const paymentStatus =
     normalized.paymentStatus === undefined
       ? undefined
@@ -3145,9 +3167,20 @@ export function validateHostedCaseIndexPage(raw: unknown, operationId: string): 
 
 /** A14 is an issued receipt and carries exact amounts as decimal strings. */
 export function validateHostedPaymentReceipt(raw: unknown, operationId: string, expectedCaseId: string): PaymentReceipt {
-  if (!isPlainObject(raw) || raw.caseId !== expectedCaseId || raw.currency !== 'BDT' || raw.isSimulated !== true) {
+  if (
+    !isPlainObject(raw) ||
+    raw.caseId !== expectedCaseId ||
+    typeof raw.currency !== 'string' ||
+    !/^[A-Z]{3}$/.test(raw.currency.trim()) ||
+    raw.isSimulated !== true
+  ) {
     throwUnexpectedResponse(operationId, 'A14 receipt identity, currency or simulation flag is invalid.');
   }
+  const currency = raw.currency.trim();
+  const status =
+    raw.status === undefined
+      ? undefined
+      : requireEnum(raw, 'status', VALID_PAYMENT_STATUSES, operationId, 'PaymentReceipt');
   const amount = (key: string): number => {
     const value = raw[key];
     if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value)) {
@@ -3169,7 +3202,8 @@ export function validateHostedPaymentReceipt(raw: unknown, operationId: string, 
     caseId: expectedCaseId,
     caseRef: requireNonEmptyString(raw, 'caseRef', operationId, 'PaymentReceipt'),
     issuedAt: requireIsoTimestamp(raw, 'issuedAt', operationId, 'PaymentReceipt'),
-    subtotal, tax, total, currency: 'BDT', isSimulated: true,
+    subtotal, tax, total, currency, isSimulated: true,
+    ...(status ? { status } : {}),
     channel: optionalString(raw, 'channel', operationId, 'PaymentReceipt'),
     method: optionalString(raw, 'method', operationId, 'PaymentReceipt'),
     transactionRef: optionalString(raw, 'transactionRef', operationId, 'PaymentReceipt'),

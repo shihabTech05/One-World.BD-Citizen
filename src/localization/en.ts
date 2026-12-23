@@ -116,10 +116,13 @@ export const en = {
     DRAFT: 'Draft',
     SUBMITTED_PENDING_PAYMENT: 'Awaiting Payment',
     PAID_PENDING_ACTIVATION: 'Pending Citizen Claim',
+    PAID_PENDING_REVIEW: 'Paid · Pending Review',
     BD_OFFICE_INTAKE: 'Received',
     EVIDENCE_REQUESTED: 'Action Needed',
     REOPENED_FOR_CORRECTION: 'Needs Update',
     SERBIA_OFFICE_PROCESSING: 'In Review',
+    READY_FOR_TRANSFER: 'Ready for Transfer',
+    TRANSFERRED: 'Transferred',
     REPORT_RELEASED: 'Report Ready',
     CANCELLED: 'Cancelled',
     UNPAID: 'Unpaid',
@@ -356,6 +359,9 @@ export const en = {
     activateStep1Meta: 'Step 1 of 2 · Verify code',
     activateStep2Meta: 'Step 2 of 2 · Create password',
     alreadyHaveAccountPrompt: 'Already have a password?',
+    productionLoginUnavailableTitle: 'Portal sign-in is temporarily unavailable',
+    productionLoginUnavailableBody:
+      'Office-led phone number and login-code verification routes are not yet deployed on this production environment. Return to the home page or contact an authorized One World.BD office for case assistance.',
   },
   dashboard: {
     individualTitle: 'Home',

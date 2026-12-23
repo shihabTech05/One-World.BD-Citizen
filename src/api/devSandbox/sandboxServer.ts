@@ -881,10 +881,13 @@ class DevelopmentSandboxServer {
     const { app } = this.findAuthorizedApp(user, caseId, operationId);
 
     const officeStageMap: Record<string, string> = {
+      PAID_PENDING_REVIEW: 'PAID_PENDING_REVIEW',
       BD_OFFICE_INTAKE: 'BD_OFFICE_INTAKE',
       EVIDENCE_REQUESTED: 'EVIDENCE_REQUESTED',
       REOPENED_FOR_CORRECTION: 'BD_OFFICE_REVIEW',
       SERBIA_OFFICE_PROCESSING: 'SERBIA_OFFICE_VERIFICATION',
+      READY_FOR_TRANSFER: 'READY_FOR_TRANSFER',
+      TRANSFERRED: 'SERBIA_OFFICE_TRANSFERRED',
       REPORT_RELEASED: 'REPORT_RELEASED',
       CANCELLED: 'CANCELLED',
     };

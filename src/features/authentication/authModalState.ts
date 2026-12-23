@@ -185,3 +185,14 @@ export function resolveFirstTimeNextStep(next: 'CREATE_PASSWORD' | 'LOGIN'): Sim
   return next === 'CREATE_PASSWORD' ? 'setPassword' : 'login';
 }
 
+export function isProductionLoginRouteUnavailable(config: {
+  readonly useDevSandbox: boolean;
+  readonly simulationIntegrationMode: boolean;
+  readonly configurationStatus: string;
+}): boolean {
+  return (
+    !config.useDevSandbox &&
+    !config.simulationIntegrationMode &&
+    config.configurationStatus === 'CONFIGURED_REMOTE'
+  );
+}

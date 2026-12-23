@@ -6,10 +6,13 @@ export type ApplicationStatus =
   | 'DRAFT'
   | 'SUBMITTED_PENDING_PAYMENT'
   | 'PAID_PENDING_ACTIVATION'
+  | 'PAID_PENDING_REVIEW'
   | 'BD_OFFICE_INTAKE'
   | 'EVIDENCE_REQUESTED'
   | 'REOPENED_FOR_CORRECTION'
   | 'SERBIA_OFFICE_PROCESSING'
+  | 'READY_FOR_TRANSFER'
+  | 'TRANSFERRED'
   | 'REPORT_RELEASED'
   | 'CANCELLED';
 
@@ -536,7 +539,7 @@ export interface ApplicationTimelineEvent {
   readonly descriptionEn: string;
   readonly descriptionBn: string;
   readonly descriptionSr?: string;
-  readonly statusAfter: ApplicationStatus;
+  readonly statusAfter: ApplicationStatus | string;
 }
 
 export interface EvidenceRequestItem {
@@ -568,7 +571,8 @@ export interface PaymentReceipt {
   readonly subtotal: number;
   readonly tax: number;
   readonly total: number;
-  readonly currency: 'BDT';
+  readonly currency: string;
+  readonly status?: PaymentStatus;
   readonly isSimulated: true;
   readonly channel?: string;
   readonly method?: string;

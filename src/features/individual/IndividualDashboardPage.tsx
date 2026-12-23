@@ -64,17 +64,38 @@ function getCaseVisual(status: string) {
       bg: '#FBE8E7',
     };
   }
-  if (status === 'CANCELLED') {
+  if (status === 'REOPENED_FOR_CORRECTION' || status === 'SUBMITTED_PENDING_PAYMENT') {
+    return {
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+      color: DESIGN_TOKENS.colors.statusWarning,
+      bg: '#FDF6EA',
+    };
+  }
+  if (status === 'CANCELLED' || status === 'DRAFT') {
     return {
       icon: <BlockIcon sx={{ fontSize: 19 }} />,
       color: DESIGN_TOKENS.colors.statusNeutral,
       bg: '#EEF2F4',
     };
   }
+  if (
+    status === 'PAID_PENDING_ACTIVATION' ||
+    status === 'PAID_PENDING_REVIEW' ||
+    status === 'BD_OFFICE_INTAKE' ||
+    status === 'SERBIA_OFFICE_PROCESSING' ||
+    status === 'READY_FOR_TRANSFER' ||
+    status === 'TRANSFERRED'
+  ) {
+    return {
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+      color: '#1E5B75',
+      bg: '#E5F1F6',
+    };
+  }
   return {
     icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
-    color: '#1E5B75',
-    bg: '#E5F1F6',
+    color: DESIGN_TOKENS.colors.statusNeutral,
+    bg: '#EEF2F4',
   };
 }
 

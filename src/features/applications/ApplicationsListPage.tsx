@@ -31,9 +31,16 @@ const ALLOWED_PAGE_SIZES = [10, 20, 50];
 const DEFAULT_PAGE_SIZE = 20;
 
 const CLIENT_VISIBLE_STATUS_OPTIONS = [
+  'DRAFT',
+  'SUBMITTED_PENDING_PAYMENT',
+  'PAID_PENDING_ACTIVATION',
+  'PAID_PENDING_REVIEW',
   'BD_OFFICE_INTAKE',
   'EVIDENCE_REQUESTED',
+  'REOPENED_FOR_CORRECTION',
   'SERBIA_OFFICE_PROCESSING',
+  'READY_FOR_TRANSFER',
+  'TRANSFERRED',
   'REPORT_RELEASED',
   'CANCELLED',
 ] as const;
@@ -45,10 +52,23 @@ function getCaseVisual(status: string) {
   if (status === 'EVIDENCE_REQUESTED') {
     return { icon: <ErrorOutlineIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusError, bg: '#FAEDED' };
   }
-  if (status === 'CANCELLED') {
+  if (status === 'REOPENED_FOR_CORRECTION' || status === 'SUBMITTED_PENDING_PAYMENT') {
+    return { icon: <ScheduleIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusWarning, bg: '#FDF6EA' };
+  }
+  if (status === 'CANCELLED' || status === 'DRAFT') {
     return { icon: <BlockIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusNeutral, bg: '#F0F3F5' };
   }
-  return { icon: <ScheduleIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.brandPrimary, bg: '#EBF3F7' };
+  if (
+    status === 'PAID_PENDING_ACTIVATION' ||
+    status === 'PAID_PENDING_REVIEW' ||
+    status === 'BD_OFFICE_INTAKE' ||
+    status === 'SERBIA_OFFICE_PROCESSING' ||
+    status === 'READY_FOR_TRANSFER' ||
+    status === 'TRANSFERRED'
+  ) {
+    return { icon: <ScheduleIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.brandPrimary, bg: '#EBF3F7' };
+  }
+  return { icon: <ScheduleIcon sx={{ fontSize: 20 }} />, color: DESIGN_TOKENS.colors.statusNeutral, bg: '#F0F3F5' };
 }
 
 export function ApplicationsListPage() {

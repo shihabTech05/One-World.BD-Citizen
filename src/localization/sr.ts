@@ -122,10 +122,13 @@ export const sr: TranslationDictionary = {
     DRAFT: 'Нацрт',
     SUBMITTED_PENDING_PAYMENT: 'Чека плаћање',
     PAID_PENDING_ACTIVATION: 'Чека преузимање грађанина',
+    PAID_PENDING_REVIEW: 'Плаћено · Чека преглед',
     BD_OFFICE_INTAKE: 'Примљено',
     EVIDENCE_REQUESTED: 'Потребна радња',
     REOPENED_FOR_CORRECTION: 'Потребна исправка',
     SERBIA_OFFICE_PROCESSING: 'У обради',
+    READY_FOR_TRANSFER: 'Спремно за пренос',
+    TRANSFERRED: 'Пренето',
     REPORT_RELEASED: 'Извештај спреман',
     CANCELLED: 'Отказано',
     UNPAID: 'Неплаћено',
@@ -362,6 +365,9 @@ export const sr: TranslationDictionary = {
     activateStep1Meta: 'Корак 1 од 2 · Потврда кода',
     activateStep2Meta: 'Корак 2 од 2 · Креирање лозинке',
     alreadyHaveAccountPrompt: 'Већ имате лозинку?',
+    productionLoginUnavailableTitle: 'Пријава на портал је тренутно недоступна',
+    productionLoginUnavailableBody:
+      'Руте за проверу мобилног броја и приступног кода које води канцеларија још нису постављене у овом продукционом окружењу. Вратите се на почетну страницу или контактирајте овлашћену One World.BD канцеларију.',
   },
   dashboard: {
     individualTitle: 'Почетна',
