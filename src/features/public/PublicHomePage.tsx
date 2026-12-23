@@ -1045,18 +1045,38 @@ export function PublicHomePage() {
                       component="button"
                       type="button"
                       aria-label={step.title}
+                      aria-pressed={idx === activeStepIndex}
                       onClick={() => setActiveStepIndex(idx)}
                       sx={{
                         flex: 1,
-                        height: 3,
-                        p: 0,
+                        minHeight: 44,
+                        py: 2,
+                        px: 0,
                         border: 'none',
-                        borderRadius: '1px',
+                        backgroundColor: 'transparent',
                         cursor: 'pointer',
-                        backgroundColor: idx === activeStepIndex ? PALETTE.brass : 'rgba(255, 255, 255, 0.18)',
-                        transition: 'background-color 200ms ease',
+                        display: 'flex',
+                        alignItems: 'center',
+                        '&:focus-visible': {
+                          outline: `2px solid ${PALETTE.brass}`,
+                          outlineOffset: 2,
+                          borderRadius: '2px',
+                        },
                       }}
-                    />
+                    >
+                      <Box
+                        component="span"
+                        aria-hidden="true"
+                        sx={{
+                          width: '100%',
+                          height: 3,
+                          borderRadius: '1px',
+                          backgroundColor:
+                            idx === activeStepIndex ? PALETTE.brass : 'rgba(255, 255, 255, 0.22)',
+                          transition: 'background-color 200ms ease',
+                        }}
+                      />
+                    </Box>
                   ))}
                 </Stack>
               </Box>

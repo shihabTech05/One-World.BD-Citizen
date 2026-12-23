@@ -114,17 +114,22 @@ export function NotificationsPage() {
             ] as const).map((tab) => (
               <ButtonBase
                 key={tab.key}
+                aria-pressed={filter === tab.key}
                 onClick={() => setFilter(tab.key)}
                 sx={{
                   px: 2,
                   py: 0.85,
-                  minHeight: 38,
+                  minHeight: 44,
                   borderRadius: '9px',
                   fontSize: '0.875rem',
                   fontWeight: filter === tab.key ? 700 : 500,
                   backgroundColor: filter === tab.key ? '#FFFFFF' : 'transparent',
                   color: filter === tab.key ? DESIGN_TOKENS.colors.inkPrimary : DESIGN_TOKENS.colors.inkSecondary,
                   boxShadow: filter === tab.key ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  '&:focus-visible': {
+                    outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                    outlineOffset: 2,
+                  },
                 }}
               >
                 {tab.label}
@@ -136,8 +141,9 @@ export function NotificationsPage() {
             size="small"
             variant={showDates || Boolean(dateFrom || dateTo) ? 'contained' : 'text'}
             startIcon={<CalendarMonthOutlinedIcon sx={{ fontSize: 18 }} />}
+            aria-expanded={showDates}
             onClick={() => setShowDates((prev) => !prev)}
-            sx={{ borderRadius: '10px', minHeight: 38 }}
+            sx={{ borderRadius: '10px', minHeight: 44 }}
           >
             {dict.common.filter}
           </Button>
@@ -200,7 +206,30 @@ export function NotificationsPage() {
           onRetry={() => notifQuery.refetch()}
         />
       ) : filtered.length === 0 ? (
-        <EmptyState title={dict.notifications.emptyTitle} description={dict.notifications.emptyDesc} />
+        (() => {
+          const isFilteredEmpty = notifications.length > 0 && (filter !== 'ALL' || Boolean(dateFrom || dateTo));
+          return (
+            <EmptyState
+              title={isFilteredEmpty ? dict.notifications.filteredEmptyTitle : dict.notifications.emptyTitle}
+              description={isFilteredEmpty ? dict.notifications.filteredEmptyDesc : dict.notifications.emptyDesc}
+              action={
+                isFilteredEmpty ? (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={() => {
+                      setFilter('ALL');
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                  >
+                    {dict.common.clearFilters}
+                  </Button>
+                ) : undefined
+              }
+            />
+          );
+        })()
       ) : (
         <Stack spacing={2}>
           {filtered.some((item) => item.englishFallback) && (

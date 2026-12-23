@@ -30,7 +30,7 @@ import {
   UploadFileOutlined as UploadFileOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { appConfig } from '../../app/configuration/env';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
@@ -413,15 +413,21 @@ export function ProfilePage() {
             ] as const).map((opt) => (
               <ButtonBase
                 key={opt.code}
+                aria-pressed={language === opt.code}
                 onClick={() => handleLanguageChange(opt.code)}
                 sx={{
                   px: 1.2,
                   py: 0.5,
+                  minHeight: 36,
                   borderRadius: '7px',
                   fontSize: '0.75rem',
                   fontWeight: language === opt.code ? 700 : 500,
                   backgroundColor: language === opt.code ? '#EAF3F4' : 'transparent',
                   color: language === opt.code ? '#184A5E' : INK_SECONDARY,
+                  '&:focus-visible': {
+                    outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                    outlineOffset: 2,
+                  },
                 }}
               >
                 {opt.label}
@@ -458,6 +464,10 @@ export function ProfilePage() {
                     gap: { xs: 1, sm: 1.5 },
                     transition: 'all 160ms ease',
                     '&:hover': { borderColor: card.activeBorder },
+                    '&:focus-visible': {
+                      outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                      outlineOffset: 2,
+                    },
                   }}
                 >
                   <Stack
@@ -570,11 +580,13 @@ export function ProfilePage() {
                 <CitizenTextField
                   id="profile-cases-search"
                   label=""
-                  aria-label={dict.common.search}
                   value={searchQuery}
                   onValueChange={setSearchQuery}
                   placeholder={`${dict.common.search}...`}
                   slotProps={{
+                    htmlInput: {
+                      'aria-label': dict.common.search,
+                    },
                     input: {
                       startAdornment: (
                         <InputAdornment position="start">
@@ -653,6 +665,19 @@ export function ProfilePage() {
                   ? dict.profile.noLinkedCases
                   : dict.common.noMatchesDescription}
               </Typography>
+              {linkedApplications.length > 0 && (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => {
+                    setBucketFilter('ALL');
+                    setSearchQuery('');
+                  }}
+                  sx={{ mt: 2 }}
+                >
+                  {dict.common.clearFilters}
+                </Button>
+              )}
             </Box>
           ) : (
             <Stack divider={<Divider sx={{ borderColor: '#ECF1F2' }} />}>
@@ -674,11 +699,9 @@ export function ProfilePage() {
                   <Box
                     key={app.applicationId}
                     data-testid={`profile-case-${app.applicationCode}`}
-                    onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
                     sx={{
                       px: { xs: 2, sm: 2.5 },
                       py: { xs: 1.85, md: 1.65 },
-                      cursor: 'pointer',
                       transition: 'background-color 140ms ease',
                       '&:hover': { backgroundColor: '#F8FBFC' },
                     }}
@@ -692,8 +715,29 @@ export function ProfilePage() {
                         alignItems: { xs: 'stretch', md: 'center' },
                       }}
                     >
-                      {/* Col 1: Reference & Status Icon */}
-                      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+                      {/* Col 1: Semantic Case Link (Keyboard & Screen-Reader Accessible) */}
+                      <ButtonBase
+                        component={RouterLink}
+                        to={`/portal/applications/${app.applicationId}`}
+                        aria-label={`${app.applicationCode} — ${dict.common.open}`}
+                        sx={{
+                          width: '100%',
+                          minHeight: 44,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 1.25,
+                          minWidth: 0,
+                          textAlign: 'left',
+                          borderRadius: '10px',
+                          px: 0.5,
+                          py: 0.25,
+                          mx: -0.5,
+                          '&:focus-visible': {
+                            outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                            outlineOffset: 2,
+                          },
+                        }}
+                      >
                         <Box
                           sx={{
                             width: 36,
@@ -731,7 +775,7 @@ export function ProfilePage() {
                           </Typography>
                         </Box>
                         <ChevronRightIcon sx={{ display: { xs: 'block', md: 'none' }, color: '#94A3AD', flexShrink: 0 }} />
-                      </Stack>
+                      </ButtonBase>
 
                       {/* Col 2: Employer (Desktop) */}
                       <Box sx={{ display: { xs: 'none', md: 'block' }, minWidth: 0 }}>
@@ -763,14 +807,11 @@ export function ProfilePage() {
                             variant="contained"
                             color="error"
                             size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(`/portal/applications/${app.applicationId}/evidence`);
-                            }}
+                            onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
                             sx={{
                               display: { xs: 'inline-flex', md: 'none' },
                               borderRadius: '9px',
-                              minHeight: 34,
+                              minHeight: 44,
                               px: 1.5,
                               fontSize: '0.8rem',
                               whiteSpace: 'nowrap',
@@ -785,7 +826,6 @@ export function ProfilePage() {
                       <Stack
                         direction="row"
                         spacing={0.5}
-                        onClick={(e) => e.stopPropagation()}
                         sx={{
                           display: { xs: 'none', md: 'flex' },
                           justifyContent: 'flex-end',
@@ -802,8 +842,8 @@ export function ProfilePage() {
                                 setSelectedReceiptApp(app);
                               }}
                               sx={{
-                                width: 34,
-                                height: 34,
+                                width: 44,
+                                height: 44,
                                 borderRadius: '9px',
                                 color: INK_SECONDARY,
                                 '&:hover': { backgroundColor: '#EDF3F6', color: INK_PRIMARY },

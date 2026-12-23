@@ -46,6 +46,7 @@ export const sr: TranslationDictionary = {
     openMenuLabel: 'Отвори мени навигације',
     portalNavLabel: 'Навигација портала за грађане',
     openPortalNavLabel: 'Отвори навигацију портала',
+    breadcrumbLabel: 'Путања',
   },
   errors: {
     boundaryTitle: 'Потребан је опоравак апликације',
@@ -117,6 +118,10 @@ export const sr: TranslationDictionary = {
     serbiaRs: 'Србија (RS)',
     submittingCompany: 'Компанија подносилац',
     details: 'Детаљи',
+    rowsPerPage: 'Редова по страници:',
+    paginationOf: 'од',
+    nextPageLabel: 'Следећа страница',
+    prevPageLabel: 'Претходна страница',
   },
   status: {
     DRAFT: 'Нацрт',
@@ -729,6 +734,8 @@ export const sr: TranslationDictionary = {
     unavailableTargetNotice: 'Линк није доступан.',
     emptyTitle: 'Нема новости',
     emptyDesc: 'Нова ажурирања биће овде.',
+    filteredEmptyTitle: 'Нема одговарајућих новости',
+    filteredEmptyDesc: 'Ниједна вест не одговара тренутним филтерима или опсегу датума. Очистите филтере да бисте видели сва ажурирања.',
   },
   profile: {
     title: 'Профил',

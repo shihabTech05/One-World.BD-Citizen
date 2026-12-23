@@ -251,6 +251,10 @@ export function IndividualDashboardPage() {
                           borderColor: card.activeBorder,
                           transform: 'translateY(-1px)',
                         },
+                        '&:focus-visible': {
+                          outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                          outlineOffset: 2,
+                        },
                       }}
                     >
                       <Stack
@@ -411,8 +415,23 @@ export function IndividualDashboardPage() {
                 {filteredApplications.length === 0 ? (
                   <Box sx={{ p: 2 }}>
                     <EmptyState
-                      title={dict.dashboard.emptyAppsTitle}
-                      description={dict.dashboard.emptyAppsDesc}
+                      title={
+                        applications.length > 0 && filter !== 'ALL'
+                          ? dict.common.noMatchesTitle
+                          : dict.dashboard.emptyAppsTitle
+                      }
+                      description={
+                        applications.length > 0 && filter !== 'ALL'
+                          ? dict.common.noMatchesDescription
+                          : dict.dashboard.emptyAppsDesc
+                      }
+                      action={
+                        applications.length > 0 && filter !== 'ALL' ? (
+                          <Button variant="outlined" size="small" onClick={() => setFilter('ALL')}>
+                            {dict.common.clearFilters}
+                          </Button>
+                        ) : undefined
+                      }
                     />
                   </Box>
                 ) : (
@@ -437,6 +456,10 @@ export function IndividualDashboardPage() {
                             gap: 1.5,
                             transition: 'background-color 140ms ease',
                             '&:hover': { backgroundColor: '#FAFDFD' },
+                            '&:focus-visible': {
+                              outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                              outlineOffset: -2,
+                            },
                           }}
                         >
                           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>

@@ -47,6 +47,7 @@ import { BrandIdentity } from '../../design-system/components/BrandIdentity';
 import { LanguageSelector } from '../../design-system/components/LanguageSelector';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { useLocalization } from '../../localization/i18n';
+import { toLocaleDigits } from '../../utilities/format';
 import { selectDisplayName } from '../../utilities/localizeRecord';
 import { buildQueryScope, citizenQueryKeys } from '../configuration/queryKeys';
 import {
@@ -296,6 +297,10 @@ export function PortalLayout() {
                 gap: 1.25,
                 color: DESIGN_TOKENS.colors.inkPrimary,
                 '&:hover': { backgroundColor: '#F4F8F9' },
+                '&:focus-visible': {
+                  outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                  outlineOffset: 2,
+                },
               }}
             >
               <VolunteerActivismOutlinedIcon sx={{ fontSize: 18, color: '#2A7A68' }} />
@@ -316,6 +321,10 @@ export function PortalLayout() {
                 gap: 1.25,
                 color: DESIGN_TOKENS.colors.statusError,
                 '&:hover': { backgroundColor: DESIGN_TOKENS.colors.statusErrorBg },
+                '&:focus-visible': {
+                  outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                  outlineOffset: 2,
+                },
               }}
             >
               <LogoutOutlinedIcon sx={{ fontSize: 18 }} />
@@ -478,7 +487,7 @@ export function PortalLayout() {
                   >
                     {item.badge && sidebarCollapsed ? (
                       <Badge
-                        badgeContent={item.badge}
+                        badgeContent={toLocaleDigits(item.badge, language)}
                         color="error"
                         sx={{
                           '& .MuiBadge-badge': {
@@ -532,7 +541,7 @@ export function PortalLayout() {
                             ml: 1,
                           }}
                         >
-                          {item.badge}
+                          {toLocaleDigits(item.badge, language)}
                         </Box>
                       ) : null}
                     </>
@@ -609,6 +618,10 @@ export function PortalLayout() {
                   borderRadius: '11px',
                   textAlign: 'left',
                   '&:hover': { backgroundColor: '#F4F8F9' },
+                  '&:focus-visible': {
+                    outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                    outlineOffset: 2,
+                  },
                 }}
               >
                 <Avatar
@@ -667,6 +680,10 @@ export function PortalLayout() {
                   justifyContent: sidebarCollapsed ? 'center' : 'space-between',
                   color: '#526470',
                   '&:hover': { backgroundColor: '#F4F8F9' },
+                  '&:focus-visible': {
+                    outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                    outlineOffset: 2,
+                  },
                 }}
               >
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -713,6 +730,10 @@ export function PortalLayout() {
                   '&:hover': {
                     backgroundColor: DESIGN_TOKENS.colors.statusErrorBg,
                     color: DESIGN_TOKENS.colors.statusError,
+                  },
+                  '&:focus-visible': {
+                    outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                    outlineOffset: 2,
                   },
                 }}
               >
@@ -873,6 +894,10 @@ export function PortalLayout() {
                 color: selected ? '#1E5B75' : '#526470',
                 transition: 'color 150ms ease, transform 120ms ease',
                 '&:active': { transform: 'scale(0.95)' },
+                '&:focus-visible': {
+                  outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                  outlineOffset: -2,
+                },
               }}
             >
               <Box
@@ -888,7 +913,7 @@ export function PortalLayout() {
               >
                 {item.badge ? (
                   <Badge
-                    badgeContent={item.badge}
+                    badgeContent={toLocaleDigits(item.badge, language)}
                     color="error"
                     sx={{
                       '& .MuiBadge-badge': {

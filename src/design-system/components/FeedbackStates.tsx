@@ -38,11 +38,12 @@ export function PageHeader({
   actions?: React.ReactNode;
   compact?: boolean;
 }) {
+  const { dict } = useLocalization();
   return (
     <Box sx={{ mb: compact ? { xs: 1.75, md: 2.75 } : 3.5 }}>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <Breadcrumbs
-          aria-label="breadcrumb"
+          aria-label={dict.nav.breadcrumbLabel}
           sx={{
             mb: compact ? { xs: 0.75, md: 1 } : 1.25,
             fontSize: '0.875rem',
@@ -62,7 +63,12 @@ export function PageHeader({
                 {crumb.label}
               </MuiLink>
             ) : (
-              <Typography key={crumb.label} color="text.primary" sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
+              <Typography
+                key={crumb.label}
+                aria-current="page"
+                color="text.primary"
+                sx={{ fontSize: '0.875rem', fontWeight: 600 }}
+              >
                 {crumb.label}
               </Typography>
             )

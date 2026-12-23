@@ -24,7 +24,7 @@ import type { RequestResponseUploadAttachment } from '../../api/contracts/types'
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
-import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
+import { createIdempotencyKey, formatDateTime, toLocaleDigits } from '../../utilities/format';
 import {
   isSerbianMissingBackendTranslation,
   selectLocalizedText,
@@ -449,8 +449,8 @@ export function EvidenceResponsePage() {
           startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 17 }} />}
           onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
           sx={{
-            px: 1.5,
-            minHeight: 36,
+            px: 1.75,
+            minHeight: 44,
             borderRadius: '10px',
             backgroundColor: '#FFFFFF',
             borderColor: '#D6E0E2',
@@ -588,7 +588,7 @@ export function EvidenceResponsePage() {
                   helperText={
                     requiresDocument
                       ? dict.evidence.documentOnlyHint
-                      : `${dict.evidence.characterCount}: ${noteCharCount} / ${MAX_RESPONSE_NOTE_CHARS}`
+                      : `${dict.evidence.characterCount}: ${toLocaleDigits(noteCharCount, language)} / ${toLocaleDigits(MAX_RESPONSE_NOTE_CHARS, language)}`
                   }
                   multiline
                   minRows={3}
@@ -606,7 +606,7 @@ export function EvidenceResponsePage() {
                     color={noteCharCount > MAX_RESPONSE_NOTE_CHARS ? 'error.main' : 'text.secondary'}
                     sx={{ display: 'block', mt: 0.75 }}
                   >
-                    {dict.evidence.characterCount}: {noteCharCount} / {MAX_RESPONSE_NOTE_CHARS}
+                    {dict.evidence.characterCount}: {toLocaleDigits(noteCharCount, language)} / {toLocaleDigits(MAX_RESPONSE_NOTE_CHARS, language)}
                   </Typography>
                 )}
               </Box>

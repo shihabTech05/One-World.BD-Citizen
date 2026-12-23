@@ -1365,7 +1365,10 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       hostedVerified: 'PARTIAL',
       productionVerified: 'BLOCKED',
       currentStage: 'CONTRACT_RECONCILED',
-      outstandingBlockers: ['Production owbd-api returns 404', 'GitHub Pages still serves legacy uncompiled branch source'],
+      outstandingBlockers: [
+        'Production owbd-api /cases and /account/simulation/* return 404; /session/access returns 401; /help?locale=SR returns 422',
+        'Live GitHub Pages deploys preview channel only (certifiedRelease: false)',
+      ],
     },
   },
   {
@@ -1401,7 +1404,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     ],
     acceptanceCriteria: [
       'verify:release-gate blocks certified promotion when hosted checks return BLOCKED/SKIPPED/FAIL.',
-      'PR #4 workflow passes CI & enforces PR #4 merge + Settings>Pages>Actions prerequisite.',
+      'PR #2 (fix/b01-validator-isolation-20261214) reconciliation and certified production checks pass before certified release promotion.',
     ],
     originalRequirementIds: ['CIT-06', 'P01-20', 'UI-17', 'CIT-D16', 'CIT-D17'],
     uiRoutesAndComponents: [
@@ -1412,7 +1415,7 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
     sqlAndStorageDependencies: ['GitHub Actions Pages workflow + release.json verification'],
     localImplementationEvidence: 'verify:release-gate CLI & v46 Batch A / Honest Contract Accounting tests PASS.',
     hostedAcceptanceEvidence:
-      'Production owbd-api 404; live GitHub Pages serves raw /src/main.tsx + 404 /release.json; Figma API 403.',
+      'Production owbd-api: /help?locale=EN 200, /help?locale=SR 422, /session/access 401, /cases & /account/simulation/* 404; GitHub Pages serves compiled preview release.json (certifiedRelease: false); Figma API 403.',
     productionVerificationStatus: {
       sourceImplemented: true,
       localVerified: true,
@@ -1421,9 +1424,9 @@ export const CANONICAL_CITIZEN_USER_STORIES: readonly CanonicalUserStory[] = [
       productionVerified: 'BLOCKED',
       currentStage: 'OUTSTANDING',
       outstandingBlockers: [
-        'PR #4 (2d8a614b) unmerged into Main (afc30791 still has tracked bun.lock)',
-        'GitHub Repository Settings -> Pages -> Source not switched to GitHub Actions',
-        'Certified production variables/secrets & deployed owbd-api not yet provisioned',
+        'PR #2 (fix/b01-validator-isolation-20261214) remains open against main (204a8ff)',
+        'Live GitHub Pages serves compiled preview channel only (certifiedRelease: false)',
+        'Production owbd-api /cases and /account/simulation/* return 404 and certified production secrets/routes are not yet verified',
         'UI-17 Figma frames unavailable (HTTP 403)',
       ],
     },

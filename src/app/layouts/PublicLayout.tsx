@@ -333,11 +333,19 @@ export function PublicLayout() {
                 to="/"
                 underline="none"
                 sx={{
+                  minHeight: { xs: 44, sm: 'auto' },
+                  display: 'inline-flex',
+                  alignItems: 'center',
                   fontSize: '0.875rem',
                   fontWeight: 500,
                   color: 'rgba(226, 232, 240, 0.78)',
                   transition: 'color 150ms ease',
                   '&:hover': { color: '#E5AE61' },
+                  '&:focus-visible': {
+                    outline: '2px solid #E5AE61',
+                    outlineOffset: 3,
+                    borderRadius: '4px',
+                  },
                 }}
               >
                 {dict.nav.home}
@@ -347,11 +355,19 @@ export function PublicLayout() {
                 to="/wellbeing"
                 underline="none"
                 sx={{
+                  minHeight: { xs: 44, sm: 'auto' },
+                  display: 'inline-flex',
+                  alignItems: 'center',
                   fontSize: '0.875rem',
                   fontWeight: 500,
                   color: 'rgba(226, 232, 240, 0.78)',
                   transition: 'color 150ms ease',
                   '&:hover': { color: '#E5AE61' },
+                  '&:focus-visible': {
+                    outline: '2px solid #E5AE61',
+                    outlineOffset: 3,
+                    borderRadius: '4px',
+                  },
                 }}
               >
                 {dict.nav.wellbeing}
@@ -362,11 +378,19 @@ export function PublicLayout() {
                   to={portalDestination}
                   underline="none"
                   sx={{
+                    minHeight: { xs: 44, sm: 'auto' },
+                    display: 'inline-flex',
+                    alignItems: 'center',
                     fontSize: '0.875rem',
                     fontWeight: 600,
                     color: '#E5AE61',
                     transition: 'color 150ms ease',
                     '&:hover': { color: '#F5CB8B' },
+                    '&:focus-visible': {
+                      outline: '2px solid #E5AE61',
+                      outlineOffset: 3,
+                      borderRadius: '4px',
+                    },
                   }}
                 >
                   {dict.nav.portal}
@@ -382,11 +406,19 @@ export function PublicLayout() {
                     }}
                     underline="none"
                     sx={{
+                      minHeight: { xs: 44, sm: 'auto' },
+                      display: 'inline-flex',
+                      alignItems: 'center',
                       fontSize: '0.875rem',
                       fontWeight: 500,
                       color: 'rgba(226, 232, 240, 0.78)',
                       transition: 'color 150ms ease',
                       '&:hover': { color: '#E5AE61' },
+                      '&:focus-visible': {
+                        outline: '2px solid #E5AE61',
+                        outlineOffset: 3,
+                        borderRadius: '4px',
+                      },
                     }}
                   >
                     {dict.nav.signIn}
@@ -400,11 +432,19 @@ export function PublicLayout() {
                     }}
                     underline="none"
                     sx={{
+                      minHeight: { xs: 44, sm: 'auto' },
+                      display: 'inline-flex',
+                      alignItems: 'center',
                       fontSize: '0.875rem',
                       fontWeight: 500,
                       color: 'rgba(226, 232, 240, 0.78)',
                       transition: 'color 150ms ease',
                       '&:hover': { color: '#E5AE61' },
+                      '&:focus-visible': {
+                        outline: '2px solid #E5AE61',
+                        outlineOffset: 3,
+                        borderRadius: '4px',
+                      },
                     }}
                   >
                     {dict.nav.activateClaim}

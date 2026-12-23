@@ -42,6 +42,7 @@ export const bn: TranslationDictionary = {
     openMenuLabel: 'নেভিগেশন মেনু খুলুন',
     portalNavLabel: 'সিটিজেন পোর্টাল নেভিগেশন',
     openPortalNavLabel: 'পোর্টাল নেভিগেশন খুলুন',
+    breadcrumbLabel: 'ব্রেডক্রাম্ব',
   },
   errors: {
     boundaryTitle: 'অ্যাপ্লিকেশন পুনরুদ্ধার প্রয়োজন',
@@ -113,6 +114,10 @@ export const bn: TranslationDictionary = {
     serbiaRs: 'সার্বিয়া (RS)',
     submittingCompany: 'জমাদানকারী কোম্পানি',
     details: 'বিস্তারিত',
+    rowsPerPage: 'প্রতি পৃষ্ঠায় সারি:',
+    paginationOf: 'এর মধ্যে',
+    nextPageLabel: 'পরবর্তী পৃষ্ঠা',
+    prevPageLabel: 'পূর্ববর্তী পৃষ্ঠা',
   },
   status: {
     DRAFT: 'খসড়া',
@@ -723,6 +728,8 @@ export const bn: TranslationDictionary = {
     unavailableTargetNotice: 'এই লিংকটি পাওয়া যায়নি।',
     emptyTitle: 'এখনো কোনো আপডেট নেই',
     emptyDesc: 'নতুন খবর এখানে দেখা যাবে।',
+    filteredEmptyTitle: 'কোনো মিলযুক্ত আপডেট পাওয়া যায়নি',
+    filteredEmptyDesc: 'বর্তমান ফিল্টার বা তারিখের সীমায় কোনো আপডেট মেলেনি। সব আপডেট দেখতে ফিল্টার মুছুন।',
   },
   profile: {
     title: 'প্রোফাইল',

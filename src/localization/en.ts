@@ -40,6 +40,7 @@ export const en = {
     openMenuLabel: 'Open navigation menu',
     portalNavLabel: 'Citizen portal navigation',
     openPortalNavLabel: 'Open portal navigation',
+    breadcrumbLabel: 'Breadcrumb',
   },
   errors: {
     boundaryTitle: 'Application Recovery Required',
@@ -111,6 +112,10 @@ export const en = {
     serbiaRs: 'Serbia (RS)',
     submittingCompany: 'Submitting Company',
     details: 'Details',
+    rowsPerPage: 'Rows per page:',
+    paginationOf: 'of',
+    nextPageLabel: 'Next page',
+    prevPageLabel: 'Previous page',
   },
   status: {
     DRAFT: 'Draft',
@@ -723,6 +728,8 @@ export const en = {
     unavailableTargetNotice: 'This link is not available.',
     emptyTitle: 'No updates yet',
     emptyDesc: 'New case updates will show here.',
+    filteredEmptyTitle: 'No matching updates',
+    filteredEmptyDesc: 'No updates match your current filter or date range. Clear filters to view all updates.',
   },
   profile: {
     title: 'Profile',

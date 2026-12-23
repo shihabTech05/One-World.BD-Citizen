@@ -47,7 +47,7 @@ import {
   canDownloadSimulatedReceipt,
   downloadAuthorizedSimulatedReceipt,
 } from '../../design-system/components/PaymentReceiptComponents';
-import { formatCurrencyAmount, formatCurrencyEur, formatDateTime } from '../../utilities/format';
+import { formatCurrencyAmount, formatCurrencyEur, formatDateTime, toLocaleDigits } from '../../utilities/format';
 import type { ApplicationStatus, LanguageCode, PaymentReceipt } from '../../api/contracts/types';
 
 const CARD_SX = {
@@ -59,9 +59,11 @@ const CARD_SX = {
 
 function CaseProgressStrip({
   status,
+  language,
   labels,
 }: {
   status: ApplicationStatus;
+  language: LanguageCode;
   labels: {
     received: string;
     review: string;
@@ -197,7 +199,7 @@ function CaseProgressStrip({
                   ) : isActive ? (
                     <HourglassEmptyOutlinedIcon sx={{ fontSize: 16 }} />
                   ) : (
-                    idx + 1
+                    toLocaleDigits(idx + 1, language)
                   )}
                 </Box>
                 <Typography
@@ -391,8 +393,8 @@ export function ApplicationDetailPage() {
           startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 17 }} />}
           onClick={handleBack}
           sx={{
-            px: 1.5,
-            minHeight: 36,
+            px: 1.75,
+            minHeight: 44,
             borderRadius: '10px',
             backgroundColor: '#FFFFFF',
             borderColor: '#D6E0E2',
@@ -456,6 +458,7 @@ export function ApplicationDetailPage() {
 
       <CaseProgressStrip
         status={app.status}
+        language={language}
         labels={{
           received: dict.status.BD_OFFICE_INTAKE,
           review: dict.status.SERBIA_OFFICE_PROCESSING,
@@ -703,7 +706,7 @@ export function ApplicationDetailPage() {
                               {doc.reference}
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
-                              {doc.fieldId} · v{doc.version}
+                              {doc.fieldId} · v{toLocaleDigits(doc.version, language)}
                             </Typography>
                           </Box>
                           <Typography
