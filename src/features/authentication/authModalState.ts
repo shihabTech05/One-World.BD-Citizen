@@ -157,3 +157,42 @@ export function formatRecoveryCountdown(seconds: number): string {
   }
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+export type SimulationAuthStep =
+  | 'login'
+  | 'activateFirstTime'
+  | 'setPassword'
+  | 'recoveryUnavailable';
+
+export function resolveInitialSimulationStep(): SimulationAuthStep {
+  return 'login';
+}
+
+export function resolveSimulationBackStep(current: SimulationAuthStep): SimulationAuthStep | null {
+  switch (current) {
+    case 'setPassword':
+      return 'activateFirstTime';
+    case 'activateFirstTime':
+    case 'recoveryUnavailable':
+      return 'login';
+    case 'login':
+    default:
+      return null;
+  }
+}
+
+export function resolveFirstTimeNextStep(next: 'CREATE_PASSWORD' | 'LOGIN'): SimulationAuthStep {
+  return next === 'CREATE_PASSWORD' ? 'setPassword' : 'login';
+}
+
+export function isProductionLoginRouteUnavailable(config: {
+  readonly useDevSandbox: boolean;
+  readonly simulationIntegrationMode: boolean;
+  readonly configurationStatus: string;
+}): boolean {
+  return (
+    !config.useDevSandbox &&
+    !config.simulationIntegrationMode &&
+    config.configurationStatus === 'CONFIGURED_REMOTE'
+  );
+}

@@ -13,11 +13,8 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  AssignmentTurnedInOutlined as AssignmentTurnedInOutlinedIcon,
   CheckCircleOutlined as CheckCircleOutlineIcon,
   ExpandMore as ExpandMoreIcon,
-  GavelOutlined as GavelOutlinedIcon,
-  VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
@@ -34,11 +31,6 @@ import {
 } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 
-const GUIDE_ICONS = [
-  <VerifiedUserOutlinedIcon key="shield" sx={{ fontSize: 20, color: DESIGN_TOKENS.colors.brandPrimary }} aria-hidden="true" />,
-  <AssignmentTurnedInOutlinedIcon key="assign" sx={{ fontSize: 20, color: DESIGN_TOKENS.colors.brandPrimary }} aria-hidden="true" />,
-  <GavelOutlinedIcon key="gavel" sx={{ fontSize: 20, color: DESIGN_TOKENS.colors.brandPrimary }} aria-hidden="true" />,
-];
 
 export function WellbeingPage() {
   const { dict, language } = useLocalization();
@@ -59,31 +51,41 @@ export function WellbeingPage() {
     { q: dict.wellbeing.faq4Q, a: dict.wellbeing.faq4A },
   ];
 
-  const mdCols = articles.length === 2 ? 6 : 4;
+  const mdCols = articles.length === 2 || articles.length === 4 ? 6 : 4;
 
   return (
-    <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
+    <Container maxWidth="lg" sx={{ py: { xs: 3.5, md: 5 } }}>
       <PageHeader
+        compact
         title={dict.wellbeing.title}
         subtitle={dict.wellbeing.subtitle}
         breadcrumbs={[{ label: dict.nav.home, to: '/' }, { label: dict.nav.wellbeing }]}
       />
 
-      <Alert severity="info" sx={{ mb: 4, borderRadius: '10px' }}>
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        sx={{
+          mb: 3,
+          px: 2,
+          py: 1.25,
+          borderRadius: '10px',
+          backgroundColor: '#F4F7FA',
+          border: '1px solid #E4E9ED',
+          fontSize: '0.85rem',
+        }}
+      >
         {dict.wellbeing.disclaimer}
-      </Alert>
+      </Typography>
 
       <Box
         sx={{
-          mb: 5,
+          mb: 4,
           borderRadius: '14px',
           overflow: 'hidden',
-          border: '1px solid',
-          borderColor: 'divider',
-          boxShadow: '0 16px 36px -22px rgba(23, 43, 54, 0.22)',
-          maxHeight: 340,
+          border: '1px solid rgba(15, 23, 42, 0.08)',
+          maxHeight: 260,
           backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
-          '&:hover img': { transform: 'scale(1.02)' },
         }}
       >
         <Box
@@ -93,10 +95,9 @@ export function WellbeingPage() {
           referrerPolicy="no-referrer"
           sx={{
             width: '100%',
-            height: { xs: 200, md: 320 },
+            height: { xs: 180, md: 240 },
             objectFit: 'cover',
             display: 'block',
-            transition: 'transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         />
       </Box>
@@ -106,30 +107,27 @@ export function WellbeingPage() {
       ) : error ? (
         <ErrorState message={formatUserFacingApiError(error, dict)} onRetry={() => refetch()} />
       ) : (
-        <Box sx={{ mb: 6 }}>
+        <Box sx={{ mb: 5 }}>
           {showBackendEnglishNotice && (
             <Alert severity="info" sx={{ mb: 2.5 }}>
               {dict.common.backendContentEnglishNotice}
             </Alert>
           )}
-          <Grid container spacing={2.5} sx={{ alignItems: 'stretch' }}>
-            {articles.map((article, idx) => (
+          <Grid container spacing={2} sx={{ alignItems: 'stretch' }}>
+            {articles.map((article) => (
               <Grid key={article.articleId} size={{ xs: 12, md: mdCols }}>
                 <Card
                   variant="outlined"
                   sx={{
                     height: '100%',
-                    borderRadius: '12px',
-                    '&:hover': {
-                      transform: 'translateY(-3px)',
-                      borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                      boxShadow: '0 14px 32px -16px rgba(53, 107, 138, 0.18)',
-                    },
+                    borderRadius: '14px',
+                    borderColor: '#E4E9ED',
+                    boxShadow: 'none',
                   }}
                 >
                   <CardContent
                     sx={{
-                      p: 3,
+                      p: { xs: 2.25, sm: 2.75 },
                       height: '100%',
                       display: 'flex',
                       flexDirection: 'column',
@@ -137,52 +135,41 @@ export function WellbeingPage() {
                   >
                     <Stack
                       direction="row"
-                      sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2 }}
+                      spacing={1}
+                      sx={{ alignItems: 'baseline', justifyContent: 'space-between', mb: 0.75 }}
                     >
-                      <Box
-                        aria-hidden="true"
-                        sx={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: '10px',
-                          backgroundColor: DESIGN_TOKENS.colors.brandPrimaryLight,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        {GUIDE_ICONS[idx % GUIDE_ICONS.length]}
-                      </Box>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.8125rem' }}>
+                      <Typography variant="h6" sx={{ fontWeight: 700, fontSize: '1rem', lineHeight: 1.3 }}>
+                        {selectLocalizedText(language, {
+                          en: article.titleEn,
+                          bn: article.titleBn,
+                          sr: article.titleSr,
+                        })}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.75rem', whiteSpace: 'nowrap', flexShrink: 0 }}>
                         {formatDateTime(article.updatedAt, language)}
                       </Typography>
                     </Stack>
-                    <Typography variant="h6" sx={{ mb: 1, fontWeight: 700, fontSize: '1.0625rem' }}>
-                      {selectLocalizedText(language, {
-                        en: article.titleEn,
-                        bn: article.titleBn,
-                        sr: article.titleSr,
-                      })}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2, lineHeight: 1.65 }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2, lineHeight: 1.55, fontSize: '0.875rem' }}>
                       {selectLocalizedText(language, {
                         en: article.summaryEn,
                         bn: article.summaryBn,
                         sr: article.summarySr,
                       })}
                     </Typography>
-                    <Stack spacing={1.25} sx={{ mt: 'auto' }}>
+                    <Stack spacing={0.85} sx={{ mt: 'auto', pt: 1.75, borderTop: '1px solid #F0F3F6' }}>
                       {selectLocalizedStringList(language, {
                         en: article.pointsEn,
                         bn: article.pointsBn,
                         sr: article.pointsSr,
                       }).map((pt) => (
-                        <Stack key={pt} direction="row" spacing={1.25} sx={{ alignItems: 'flex-start' }}>
+                        <Stack key={pt} direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
                           <CheckCircleOutlineIcon
-                            sx={{ fontSize: 18, color: DESIGN_TOKENS.colors.brandPrimary, mt: 0.3, flexShrink: 0 }}
+                            sx={{ fontSize: 16, color: DESIGN_TOKENS.colors.brandPrimary, mt: 0.25, flexShrink: 0 }}
                             aria-hidden="true"
                           />
-                          <Typography variant="body2">{pt}</Typography>
+                          <Typography variant="body2" sx={{ fontSize: '0.85rem', lineHeight: 1.45 }}>
+                            {pt}
+                          </Typography>
                         </Stack>
                       ))}
                     </Stack>
@@ -194,48 +181,48 @@ export function WellbeingPage() {
         </Box>
       )}
 
-      <Box sx={{ maxWidth: 880 }}>
+      <Box sx={{ maxWidth: 820 }}>
         <Typography
           variant="h2"
-          sx={{ fontSize: { xs: '1.5rem', md: '1.85rem' }, fontWeight: 700, mb: 2.5 }}
+          sx={{ fontSize: { xs: '1.35rem', md: '1.625rem' }, fontWeight: 700, letterSpacing: '-0.02em', mb: 2 }}
         >
           {dict.wellbeing.faqTitle}
         </Typography>
-        <Stack spacing={1.5}>
-          {faqs.map((faq) => (
+        <Box
+          sx={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: '14px',
+            border: '1px solid #E4E9ED',
+            overflow: 'hidden',
+          }}
+        >
+          {faqs.map((faq, idx) => (
             <Accordion
               key={faq.q}
-              variant="outlined"
+              elevation={0}
               disableGutters
               sx={{
-                borderRadius: '10px !important',
-                borderColor: DESIGN_TOKENS.colors.border,
-                overflow: 'hidden',
+                backgroundColor: 'transparent',
+                borderBottom: idx < faqs.length - 1 ? '1px solid #EEF2F5' : 'none',
                 '&::before': { display: 'none' },
-                transition: 'border-color 180ms ease, box-shadow 180ms ease',
-                '&:hover': { borderColor: DESIGN_TOKENS.colors.borderStrong },
-                '&.Mui-expanded': {
-                  borderColor: DESIGN_TOKENS.colors.brandPrimary,
-                  boxShadow: '0 8px 24px -14px rgba(53, 107, 138, 0.16)',
-                },
               }}
             >
               <AccordionSummary
-                expandIcon={<ExpandMoreIcon sx={{ color: DESIGN_TOKENS.colors.brandPrimary }} />}
-                sx={{ minHeight: 56, px: 2.5 }}
+                expandIcon={<ExpandMoreIcon sx={{ color: DESIGN_TOKENS.colors.inkSecondary, fontSize: 20 }} />}
+                sx={{ minHeight: 52, px: 2.5 }}
               >
-                <Typography variant="subtitle1" sx={{ fontSize: '1rem', fontWeight: 600 }}>
+                <Typography variant="subtitle1" sx={{ fontSize: '0.9375rem', fontWeight: 600 }}>
                   {faq.q}
                 </Typography>
               </AccordionSummary>
-              <AccordionDetails sx={{ px: 2.5, pb: 2.5 }}>
-                <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.65 }}>
+              <AccordionDetails sx={{ px: 2.5, pb: 2.25, pt: 0 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
                   {faq.a}
                 </Typography>
               </AccordionDetails>
             </Accordion>
           ))}
-        </Stack>
+        </Box>
       </Box>
     </Container>
   );

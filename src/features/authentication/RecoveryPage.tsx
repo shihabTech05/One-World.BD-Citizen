@@ -15,12 +15,14 @@ import {
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { ApiClientError } from '../../api/client/httpClient';
 import {
+  extractApiRequestId,
   formatUserFacingApiError,
   reportClientDiagnostic,
 } from '../../api/contracts/runtimeValidators';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { appConfig } from '../../app/configuration/env';
 import { isValidLoginIdentifier } from '../../app/configuration/sessionRules';
+import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { AuthLayoutFrame } from '../../design-system/components/AuthLayoutFrame';
 import { SuccessState } from '../../design-system/components/FeedbackStates';
 import {
@@ -72,6 +74,22 @@ export function RecoveryPage({
 
   const apiMisconfigured =
     !appConfig.useDevSandbox && appConfig.configurationStatus !== 'CONFIGURED_REMOTE';
+  const isSimulationFlow = appConfig.useDevSandbox || appConfig.simulationIntegrationMode;
+  const [simRecoveryRequestId, setSimRecoveryRequestId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isSimulationFlow || apiMisconfigured) return;
+    let active = true;
+    void citizenApi
+      .simulationForgotPassword()
+      .catch((err) => {
+        if (!active) return;
+        setSimRecoveryRequestId(extractApiRequestId(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSimulationFlow, apiMisconfigured]);
 
   const lastAppliedSearchRef = useRef<string>(location.search);
   const [confirmNeedsIdentifier, setConfirmNeedsIdentifier] = useState<boolean>(
@@ -289,7 +307,34 @@ export function RecoveryPage({
   const confirmFormId = 'owbd-recovery-confirm-form';
   const labelPlacement = embeddedInModal ? 'top' : 'floating';
 
-  const content = (
+  const content = isSimulationFlow ? (
+    <Stack spacing={2.5}>
+      <Alert severity="info">
+        <Typography variant="subtitle2" sx={{ mb: 0.4 }}>
+          {dict.auth.recoveryUnavailableTitle}
+        </Typography>
+        <Typography variant="body2">{dict.auth.recoveryUnavailableBody}</Typography>
+        {simRecoveryRequestId && (
+          <Typography
+            variant="caption"
+            sx={{
+              display: 'block',
+              mt: 0.75,
+              fontFamily: DESIGN_TOKENS.typography.monoFont,
+              opacity: 0.85,
+            }}
+          >
+            {dict.auth.supportReferenceLabel}: {simRecoveryRequestId}
+          </Typography>
+        )}
+      </Alert>
+      {!embeddedInModal && (
+        <Button component={RouterLink} to="/auth/login" variant="contained" size="large" fullWidth>
+          {dict.auth.backToLoginAction}
+        </Button>
+      )}
+    </Stack>
+  ) : (
     <>
       {apiMisconfigured && (
         <Alert severity="error" sx={{ mb: 2.5 }}>
@@ -458,10 +503,14 @@ export function RecoveryPage({
           <Stack spacing={2.25}>
             <Alert severity="info">
               <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
-                {dict.auth.simulationRecoveryTitle}
+                {appConfig.useDevSandbox
+                  ? dict.auth.simulationRecoveryTitle
+                  : dict.auth.recoveryOfficeGuidanceTitle}
               </Typography>
               <Typography variant="body2">
-                {dict.auth.simulationRecoveryGuidance}
+                {appConfig.useDevSandbox
+                  ? dict.auth.simulationRecoveryGuidance
+                  : dict.auth.recoveryOfficeGuidanceBody}
               </Typography>
             </Alert>
             {embeddedInModal && (
@@ -532,6 +581,22 @@ export function RecoveryPage({
   );
 
   if (embeddedInModal) {
+    if (isSimulationFlow) {
+      return (
+        <AuthModalShell
+          title={dict.auth.recoveryUnavailableTitle}
+          titleId="owbd-auth-modal-title"
+          submitLabel={dict.auth.backToLoginAction}
+          submitReady
+          onSubmitClick={() => onSwitchMode?.('login')}
+          onBack={() => (onSwitchMode ? onSwitchMode('login') : onBack?.())}
+          onClose={onClose}
+        >
+          {content}
+        </AuthModalShell>
+      );
+    }
+
     const modalFormId =
       step === 'REQUEST' ? requestFormId : step === 'CONFIRM' ? confirmFormId : undefined;
     const modalSubmitLabel =
@@ -596,7 +661,14 @@ export function RecoveryPage({
   }
 
   return (
-    <AuthLayoutFrame title={dict.auth.recoveryTitle} subtitle={dict.auth.recoveryIdentifierSubtitle}>
+    <AuthLayoutFrame
+      title={isSimulationFlow ? dict.auth.recoveryUnavailableTitle : dict.auth.recoveryTitle}
+      subtitle={
+        isSimulationFlow
+          ? dict.auth.recoveryUnavailableBody
+          : dict.auth.recoveryIdentifierSubtitle
+      }
+    >
       {content}
     </AuthLayoutFrame>
   );

@@ -21,8 +21,10 @@ import {
 } from '@mui/material';
 import { Search as SearchIcon } from '@mui/icons-material';
 import { useLocalization } from '../../localization/i18n';
+import { toLocaleDigits } from '../../utilities/format';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { EmptyState } from './FeedbackStates';
+import { clampPage, formatPaginationRange, slicePageRows } from './pagination';
 
 export interface DataTableColumn<T> {
   readonly id: string;
@@ -97,7 +99,7 @@ export function DataTable<T>({
   noMatchesDescription?: string;
   renderMobileCard?: (row: T) => React.ReactNode;
 }) {
-  const { dict } = useLocalization();
+  const { dict, language } = useLocalization();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
@@ -165,13 +167,20 @@ export function DataTable<T>({
     });
   }, [rows, isSearchControlled, searchValue, effectiveSearch, activeFilter, filterAccessor, searchAccessor, searchMode]);
 
-  const safePage =
-    filteredRows.length === 0
-      ? 0
-      : Math.min(activePage, Math.max(0, Math.ceil(filteredRows.length / activeRowsPerPage) - 1));
+  const safePage = clampPage(activePage, filteredRows.length, activeRowsPerPage);
+
+  useEffect(() => {
+    if (isPageControlled) {
+      if (activePage !== safePage) {
+        onPageChange(safePage);
+      }
+    } else if (internalPage !== safePage) {
+      setInternalPage(safePage);
+    }
+  }, [isPageControlled, activePage, internalPage, safePage, onPageChange]);
 
   const pagedRows = useMemo(
-    () => filteredRows.slice(safePage * activeRowsPerPage, safePage * activeRowsPerPage + activeRowsPerPage),
+    () => slicePageRows(filteredRows, safePage, activeRowsPerPage),
     [filteredRows, safePage, activeRowsPerPage]
   );
 
@@ -187,9 +196,18 @@ export function DataTable<T>({
   }
 
   return (
-    <Card variant="outlined" sx={{ overflow: 'hidden', minWidth: 0, borderRadius: `${DESIGN_TOKENS.radius.lg}px` }}>
+    <Card
+      variant="outlined"
+      sx={{
+        overflow: 'hidden',
+        minWidth: 0,
+        borderRadius: '18px',
+        borderColor: '#E4E9ED',
+        backgroundColor: '#FFFFFF',
+      }}
+    >
       {hasToolbar && (
-        <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Box sx={{ p: { xs: 2, sm: 2.5 }, borderBottom: '1px solid #EEF2F5' }}>
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             spacing={1.5}
@@ -215,9 +233,11 @@ export function DataTable<T>({
                   }
                 }}
                 placeholder={searchPlaceholder ?? dict.common.search}
-                aria-label={searchPlaceholder ?? dict.common.search}
                 sx={{ minWidth: { md: 240 }, maxWidth: { md: 320 }, flex: { md: '1 1 240px' } }}
                 slotProps={{
+                  htmlInput: {
+                    'aria-label': searchPlaceholder ?? dict.common.search,
+                  },
                   input: {
                     startAdornment: (
                       <InputAdornment position="start">
@@ -344,13 +364,29 @@ export function DataTable<T>({
           component="div"
           count={filteredRows.length}
           page={safePage}
-          onPageChange={(_, nextPage) => setPage(nextPage)}
+          onPageChange={(_, nextPage) => setPage(clampPage(nextPage, filteredRows.length, activeRowsPerPage))}
           rowsPerPage={activeRowsPerPage}
           onRowsPerPageChange={(e) => {
             setRowsPerPage(parseInt(e.target.value, 10));
             setPage(0);
           }}
-          rowsPerPageOptions={rowsPerPageOptions}
+          rowsPerPageOptions={rowsPerPageOptions.map((opt) => ({
+            value: opt,
+            label: toLocaleDigits(opt, language),
+          }))}
+          labelRowsPerPage={dict.common.rowsPerPage}
+          labelDisplayedRows={({ from, to, count }) =>
+            formatPaginationRange({
+              from,
+              to,
+              count,
+              language,
+              ofWord: dict.common.paginationOf,
+            })
+          }
+          getItemAriaLabel={(type) =>
+            type === 'next' ? dict.common.nextPageLabel : dict.common.prevPageLabel
+          }
         />
       )}
     </Card>

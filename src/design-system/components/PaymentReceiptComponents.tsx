@@ -22,7 +22,7 @@ import {
 } from '../../app/configuration/simulatedReceipt';
 import type { CitizenApplication, PaymentOrder, PaymentReceipt } from '../../api/contracts/types';
 import { useLocalization } from '../../localization/i18n';
-import { formatCurrencyBdt, formatDateTime } from '../../utilities/format';
+import { formatCurrencyAmount, formatCurrencyBdt, formatDateTime } from '../../utilities/format';
 import { selectDisplayName } from '../../utilities/localizeRecord';
 import { DESIGN_TOKENS } from '../tokens/tokens';
 import { BrandIdentity } from './BrandIdentity';
@@ -43,9 +43,13 @@ export function PaymentSummaryCard({
   order?: PaymentOrder;
 }) {
   const { dict, language } = useLocalization();
-  const serviceFee = order?.serviceFeeBdt ?? 1000;
-  const verificationFee = order?.taxBdt ?? order?.verificationFeeBdt ?? 100;
-  const totalAmount = order?.amountBdt ?? serviceFee + verificationFee;
+  const serviceFee = order?.serviceFeeBdt;
+  const verificationFee = order?.taxBdt ?? order?.verificationFeeBdt;
+  const totalAmount =
+    order?.amountBdt ??
+    (typeof serviceFee === 'number' && typeof verificationFee === 'number'
+      ? serviceFee + verificationFee
+      : undefined);
 
   return (
     <Card variant="outlined">
@@ -88,7 +92,7 @@ export function PaymentSummaryCard({
               {dict.payment.serviceFee}
             </Typography>
             <Typography variant="body2" className="tabular-nums" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
-              {formatCurrencyBdt(serviceFee, language)}
+              {typeof serviceFee === 'number' ? formatCurrencyBdt(serviceFee, language) : '—'}
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -96,7 +100,7 @@ export function PaymentSummaryCard({
               {dict.payment.verificationFee}
             </Typography>
             <Typography variant="body2" className="tabular-nums" sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont }}>
-              {formatCurrencyBdt(verificationFee, language)}
+              {typeof verificationFee === 'number' ? formatCurrencyBdt(verificationFee, language) : '—'}
             </Typography>
           </Stack>
 
@@ -113,7 +117,7 @@ export function PaymentSummaryCard({
                 color: DESIGN_TOKENS.colors.brandPrimary,
               }}
             >
-              {formatCurrencyBdt(totalAmount, language)}
+              {typeof totalAmount === 'number' ? formatCurrencyBdt(totalAmount, language) : '—'}
             </Typography>
           </Stack>
 
@@ -251,7 +255,11 @@ export function ReceiptViewer({
             <Typography variant="body2" color="text.secondary">
               {dict.receipt.receiptStatusLabel}
             </Typography>
-            <StatusChip status="PAID" />
+            {(payment.status ?? application.paymentStatus) ? (
+              <StatusChip status={(payment.status ?? application.paymentStatus)!} />
+            ) : (
+              <Typography variant="body2" color="text.secondary">—</Typography>
+            )}
           </Stack>
           <Divider />
           <Stack direction="row" spacing={1} useFlexGap sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -261,7 +269,7 @@ export function ReceiptViewer({
               className="tabular-nums"
               sx={{ fontFamily: DESIGN_TOKENS.typography.monoFont, color: DESIGN_TOKENS.colors.statusSuccess }}
             >
-              {formatCurrencyBdt(payment.total, language)}
+              {formatCurrencyAmount(payment.total, payment.currency, language)}
             </Typography>
           </Stack>
         </Stack>

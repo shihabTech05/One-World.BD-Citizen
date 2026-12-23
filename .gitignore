@@ -9,7 +9,9 @@ coverage/
 # Enforce single authorized npm lockfile (package-lock.json)
 bun.lock
 bun.lockb
-# Block internal/generated AI Studio and browser verification artifacts
+# Block internal/generated AI Studio, archive, and browser verification artifacts
 .aistudio/
 .playwright-cli/
 public/assets/aistudio/
+*.zip
+

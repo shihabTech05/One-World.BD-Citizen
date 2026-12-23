@@ -10,6 +10,10 @@ import {
 import {
   isValidClaimOrClientReference,
   isValidSimulationLoginCode,
+  normalizeBangladeshPhone,
+  normalizeSimulationLoginCode,
+  sanitizeCitizenDisplayEmail,
+  validateSimulationPasswordPolicy,
 } from '../../app/configuration/sessionRules';
 import {
   createEmptyApplicationForm,
@@ -45,6 +49,10 @@ import type {
   ReferenceOption,
   ReferenceSetKind,
   ReferenceSetResponse,
+  SimulationCaseProfileProjection,
+  SimulationFirstTimeResponse,
+  SimulationLoginResponse,
+  SimulationSetPasswordResponse,
   UploadBytesReceipt,
   UploadStageDescriptor,
   VerificationReport,
@@ -138,6 +146,18 @@ interface ActiveFileGrantRecord {
   revoked: boolean;
 }
 
+interface SimulationSetupTokenRecord {
+  readonly setupToken: string;
+  readonly userId: string;
+  readonly phone: string;
+  readonly caseId: string;
+  expiresAtMs: number;
+  used: boolean;
+  busyUntilMs?: number;
+  retryAfterSeconds?: number;
+  interrupted?: boolean;
+}
+
 /**
  * In-memory development sandbox adapter simulating authoritative Citizen API contracts.
  * - Never persists business records to localStorage.
@@ -150,6 +170,9 @@ class DevelopmentSandboxServer {
   private sessions: Map<string, AuthSession>;
   private revokedTokens: Set<string>;
   private recoveryChallenges: Map<string, RecoveryChallengeRecord>;
+  private simulationPasswordConfigured: Set<string>;
+  private simulationSetupTokens: Map<string, SimulationSetupTokenRecord>;
+  private ambiguousSimulationPhones: Set<string>;
   private roster: CompanyRosterCitizen[];
   private applications: CitizenApplication[];
   private notifications: NotificationItem[];
@@ -167,6 +190,10 @@ class DevelopmentSandboxServer {
     this.sessions = new Map();
     this.revokedTokens = new Set();
     this.recoveryChallenges = new Map();
+    // usr-ind-001 starts as an already-configured returning applicant; usr-ind-222 & usr-ind-333 start as first-time applicants
+    this.simulationPasswordConfigured = new Set(['usr-ind-001']);
+    this.simulationSetupTokens = new Map();
+    this.ambiguousSimulationPhones = new Set();
     this.roster = createInitialSandboxRoster();
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
@@ -205,6 +232,9 @@ class DevelopmentSandboxServer {
     this.sessions = new Map();
     this.revokedTokens = new Set();
     this.recoveryChallenges = new Map();
+    this.simulationPasswordConfigured = new Set(['usr-ind-001']);
+    this.simulationSetupTokens = new Map();
+    this.ambiguousSimulationPhones = new Set();
     this.roster = createInitialSandboxRoster();
     this.applications = createInitialSandboxApplications();
     this.notifications = createInitialSandboxNotifications();
@@ -234,17 +264,29 @@ class DevelopmentSandboxServer {
   private createSessionForUser(
     user: AuthUserProfile,
     ttlMs = 8 * 60 * 60 * 1000,
-    authMode: 'MANAGED_PASSWORD' | 'SIMULATION_CODE' = 'MANAGED_PASSWORD'
+    authMode: 'MANAGED_PASSWORD' | 'SIMULATION_CODE' | 'SIMULATION_PASSWORD' = 'MANAGED_PASSWORD',
+    activeCaseId?: string
   ): AuthSession {
     const token = `dev-token-${user.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const refreshToken = `dev-refresh-${user.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const sanitizedUser: AuthUserProfile =
+      authMode === 'SIMULATION_PASSWORD'
+        ? {
+            ...user,
+            email: sanitizeCitizenDisplayEmail(user.email, true),
+            emailVerified: false,
+          }
+        : user;
     const session: AuthSession = {
       sessionId: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       accessToken: token,
+      refreshToken,
       expiresAt: new Date(Date.now() + ttlMs).toISOString(),
       authTransport: 'DEV_SANDBOX',
       authMode,
-      accountContext: user.accountType,
-      user,
+      ...(activeCaseId ? { activeCaseId } : {}),
+      accountContext: sanitizedUser.accountType,
+      user: sanitizedUser,
     };
     this.sessions.set(token, session);
     return session;
@@ -475,6 +517,422 @@ class DevelopmentSandboxServer {
     }
 
     return this.createSessionForUser(user, 8 * 60 * 60 * 1000, 'SIMULATION_CODE');
+  }
+
+  public simulateSetupBusyForTesting(setupToken: string, retryAfterSeconds = 5): void {
+    const record = this.simulationSetupTokens.get(setupToken);
+    if (record) {
+      record.busyUntilMs = Date.now() + retryAfterSeconds * 1000;
+      record.retryAfterSeconds = retryAfterSeconds;
+    }
+  }
+
+  public clearSetupBusyForTesting(setupToken: string): void {
+    const record = this.simulationSetupTokens.get(setupToken);
+    if (record) {
+      record.busyUntilMs = undefined;
+      record.retryAfterSeconds = undefined;
+    }
+  }
+
+  public simulateInterruptedSetupForTesting(setupToken: string): void {
+    const record = this.simulationSetupTokens.get(setupToken);
+    if (record) {
+      record.interrupted = true;
+    }
+  }
+
+  public expireSimulationSetupTokenForTesting(setupToken: string): void {
+    const record = this.simulationSetupTokens.get(setupToken);
+    if (record) {
+      record.expiresAtMs = Date.now() - 1_000;
+    }
+  }
+
+  public registerSharedPhoneAmbiguityForTesting(phone: string): void {
+    const normalized = normalizeBangladeshPhone(phone);
+    if (normalized) {
+      this.ambiguousSimulationPhones.add(normalized);
+    }
+  }
+
+  public simulationFirstTime(phone: string, code: string): SimulationFirstTimeResponse {
+    const operationId = 'OW_CIT_SIM_002';
+    const normalizedPhone = normalizeBangladeshPhone(phone);
+    const normalizedCode = normalizeSimulationLoginCode(code);
+    if (!normalizedPhone) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid Bangladesh mobile number.',
+        operationId,
+        statusCode: 422,
+        fieldErrors: { phone: 'validation.phoneFormat' },
+      });
+    }
+    if (!isValidSimulationLoginCode(normalizedCode)) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid 6-digit login code.',
+        operationId,
+        statusCode: 422,
+        fieldErrors: { code: 'validation.simulationCodeFormat' },
+      });
+    }
+
+    const denyNeutral = (): never => {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Phone number and login code could not be verified for portal access.',
+        operationId,
+        statusCode: 401,
+        requestId: `req-sim-ft-${Date.now()}`,
+      });
+    };
+
+    if (this.ambiguousSimulationPhones.has(normalizedPhone)) {
+      return denyNeutral();
+    }
+
+    const mappedUserId = Object.hasOwn(SYNTHETIC_SIMULATION_LOGIN_CODES, normalizedCode)
+      ? SYNTHETIC_SIMULATION_LOGIN_CODES[normalizedCode]
+      : undefined;
+    if (!mappedUserId) {
+      return denyNeutral();
+    }
+
+    const user = this.users.get(mappedUserId);
+    if (
+      !user ||
+      user.accountType !== 'INDIVIDUAL' ||
+      !user.accountActivated ||
+      !user.permissions?.includes('CITIZEN_PORTAL_ACCESS')
+    ) {
+      return denyNeutral();
+    }
+
+    const userNormalizedPhone = normalizeBangladeshPhone(user.phone);
+    if (!userNormalizedPhone || userNormalizedPhone !== normalizedPhone) {
+      return denyNeutral();
+    }
+
+    // Fail closed if multiple eligible individual accounts share the exact same normalized phone
+    const matchingPhoneUsers = Array.from(this.users.values()).filter(
+      (candidate) =>
+        candidate.accountType === 'INDIVIDUAL' &&
+        candidate.accountActivated &&
+        normalizeBangladeshPhone(candidate.phone) === normalizedPhone
+    );
+    if (matchingPhoneUsers.length !== 1) {
+      return denyNeutral();
+    }
+
+    const eligiblePaidApps = this.applications.filter(
+      (app) =>
+        canAccountAccessApplication(user, app) &&
+        app.paymentStatus === 'PAID' &&
+        app.status !== 'CANCELLED'
+    );
+    if (eligiblePaidApps.length === 0) {
+      return denyNeutral();
+    }
+
+    if (this.simulationPasswordConfigured.has(user.userId)) {
+      return { next: 'LOGIN' };
+    }
+
+    const setupToken = `sim-setup-${user.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const expiresInSeconds = 600;
+    const expiresAtMs = Date.now() + expiresInSeconds * 1000;
+    const primaryCaseId = eligiblePaidApps[0].applicationId;
+    this.simulationSetupTokens.set(setupToken, {
+      setupToken,
+      userId: user.userId,
+      phone: normalizedPhone,
+      caseId: primaryCaseId,
+      expiresAtMs,
+      used: false,
+    });
+
+    return {
+      next: 'CREATE_PASSWORD',
+      setupToken,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      expiresInSeconds,
+      caseId: primaryCaseId,
+    };
+  }
+
+  public simulationSetPassword(payload: {
+    setupToken: string;
+    password: string;
+    confirmPassword: string;
+  }): { response: SimulationSetPasswordResponse; session: AuthSession } {
+    const operationId = 'OW_CIT_SIM_003';
+    const token = payload.setupToken.trim();
+    if (!token) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Password setup session has expired. Verify your phone number and login code again.',
+        operationId,
+        statusCode: 401,
+        requestId: `req-sim-sp-${Date.now()}`,
+      });
+    }
+
+    const policy = validateSimulationPasswordPolicy(payload.password, payload.confirmPassword);
+    if (!policy.valid) {
+      throw new ApiClientError({
+        code: policy.code ?? 'PASSWORD_POLICY',
+        message:
+          policy.code === 'PASSWORD_MISMATCH'
+            ? 'Passwords do not match.'
+            : 'Password must be 8 characters to 72 UTF-8 bytes with no control characters.',
+        operationId,
+        statusCode: 422,
+        fieldErrors:
+          policy.code === 'PASSWORD_MISMATCH'
+            ? { confirmPassword: 'validation.passwordMismatch' }
+            : { password: 'validation.simulationPasswordPolicy' },
+      });
+    }
+
+    const record = this.simulationSetupTokens.get(token);
+    if (!record || record.used || record.expiresAtMs <= Date.now()) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Password setup session has expired or is no longer valid.',
+        operationId,
+        statusCode: 401,
+        requestId: `req-sim-sp-${Date.now()}`,
+      });
+    }
+
+    if (record.busyUntilMs && record.busyUntilMs > Date.now()) {
+      const remainingSeconds = Math.max(1, Math.ceil((record.busyUntilMs - Date.now()) / 1000));
+      // Clear single-shot lease after surfacing once if tests call retry after delay
+      throw new ApiClientError({
+        code: 'SETUP_BUSY',
+        message: 'Password setup is currently completing. Wait a few seconds and try again.',
+        operationId,
+        statusCode: 409,
+        retryable: true,
+        retryAfterSeconds: record.retryAfterSeconds ?? remainingSeconds,
+        requestId: `req-sim-busy-${Date.now()}`,
+      });
+    }
+
+    if (record.interrupted) {
+      record.interrupted = false;
+      throw new ApiClientError({
+        code: 'TEMPORARILY_UNAVAILABLE',
+        message: 'Password setup was interrupted before completion. You may retry with the same or a new password.',
+        operationId,
+        statusCode: 503,
+        retryable: true,
+        requestId: `req-sim-int-${Date.now()}`,
+      });
+    }
+
+    const user = this.users.get(record.userId);
+    if (!user) {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Account is unavailable for password setup.',
+        operationId,
+        statusCode: 401,
+      });
+    }
+
+    record.used = true;
+    this.userSecrets.set(user.userId, payload.password);
+    this.simulationPasswordConfigured.add(user.userId);
+
+    const session = this.createSessionForUser(
+      user,
+      8 * 60 * 60 * 1000,
+      'SIMULATION_PASSWORD',
+      record.caseId
+    );
+    const response: SimulationSetPasswordResponse = {
+      next: 'PROFILE',
+      caseId: record.caseId,
+      session: {
+        access_token: session.accessToken,
+        refresh_token: session.refreshToken ?? `dev-refresh-${user.userId}`,
+        token_type: 'bearer',
+        expires_in: 8 * 60 * 60,
+        expires_at: Math.floor(Date.parse(session.expiresAt) / 1000),
+        session_id: session.sessionId,
+      },
+    };
+    return { response, session };
+  }
+
+  public simulationLogin(payload: {
+    phone: string;
+    password: string;
+  }): { response: SimulationLoginResponse; session: AuthSession } {
+    const operationId = 'OW_CIT_SIM_004';
+    const normalizedPhone = normalizeBangladeshPhone(payload.phone);
+    if (!normalizedPhone) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter a valid Bangladesh mobile number.',
+        operationId,
+        statusCode: 422,
+        fieldErrors: { phone: 'validation.phoneFormat' },
+      });
+    }
+    if (!payload.password || !payload.password.trim()) {
+      throw new ApiClientError({
+        code: 'VALIDATION_ERROR',
+        message: 'Enter your password.',
+        operationId,
+        statusCode: 422,
+        fieldErrors: { password: 'validation.required' },
+      });
+    }
+
+    const denyNeutral = (): never => {
+      throw new ApiClientError({
+        code: 'UNAVAILABLE',
+        message: 'Phone number or password could not be verified.',
+        operationId,
+        statusCode: 401,
+        requestId: `req-sim-login-${Date.now()}`,
+      });
+    };
+
+    if (this.ambiguousSimulationPhones.has(normalizedPhone)) {
+      return denyNeutral();
+    }
+
+    const matchingUsers = Array.from(this.users.values()).filter(
+      (candidate) =>
+        candidate.accountType === 'INDIVIDUAL' &&
+        candidate.accountActivated &&
+        normalizeBangladeshPhone(candidate.phone) === normalizedPhone
+    );
+    if (matchingUsers.length !== 1) {
+      return denyNeutral();
+    }
+
+    const user = matchingUsers[0];
+    if (!this.simulationPasswordConfigured.has(user.userId)) {
+      return denyNeutral();
+    }
+
+    const storedSecret = this.userSecrets.get(user.userId);
+    const passwordMatches =
+      storedSecret === payload.password ||
+      (storedSecret === 'dev-synthetic-pass' && payload.password === 'CitizenDemo1!');
+    if (!passwordMatches) {
+      return denyNeutral();
+    }
+
+    const eligiblePaidApps = this.applications.filter(
+      (app) =>
+        canAccountAccessApplication(user, app) &&
+        app.paymentStatus === 'PAID' &&
+        app.status !== 'CANCELLED'
+    );
+    if (eligiblePaidApps.length === 0) {
+      return denyNeutral();
+    }
+
+    const primaryCaseId = eligiblePaidApps[0].applicationId;
+    const session = this.createSessionForUser(
+      user,
+      8 * 60 * 60 * 1000,
+      'SIMULATION_PASSWORD',
+      primaryCaseId
+    );
+    const response: SimulationLoginResponse = {
+      next: 'PROFILE',
+      caseId: primaryCaseId,
+      session: {
+        access_token: session.accessToken,
+        refresh_token: session.refreshToken ?? `dev-refresh-${user.userId}`,
+        token_type: 'bearer',
+        expires_in: 8 * 60 * 60,
+        expires_at: Math.floor(Date.parse(session.expiresAt) / 1000),
+        session_id: session.sessionId,
+      },
+    };
+    return { response, session };
+  }
+
+  public simulationForgotPassword(): never {
+    throw new ApiClientError({
+      code: 'RECOVERY_UNAVAILABLE',
+      message: 'Password recovery is unavailable in this simulation. Contact an authorized One World.BD office for assistance.',
+      operationId: 'OW_CIT_SIM_005',
+      statusCode: 503,
+      requestId: `req-sim-recovery-${Date.now()}`,
+    });
+  }
+
+  public getSimulationCaseProfile(
+    token: string | null | undefined,
+    caseId: string
+  ): SimulationCaseProfileProjection {
+    const operationId = 'OW_CIT_SIM_006';
+    const user = this.requireAuth(token, operationId);
+    const { app } = this.findAuthorizedApp(user, caseId, operationId);
+
+    const officeStageMap: Record<string, string> = {
+      PAID_PENDING_REVIEW: 'PAID_PENDING_REVIEW',
+      BD_OFFICE_INTAKE: 'BD_OFFICE_INTAKE',
+      EVIDENCE_REQUESTED: 'EVIDENCE_REQUESTED',
+      REOPENED_FOR_CORRECTION: 'BD_OFFICE_REVIEW',
+      SERBIA_OFFICE_PROCESSING: 'SERBIA_OFFICE_VERIFICATION',
+      READY_FOR_TRANSFER: 'READY_FOR_TRANSFER',
+      TRANSFERRED: 'SERBIA_OFFICE_TRANSFERRED',
+      REPORT_RELEASED: 'REPORT_RELEASED',
+      CANCELLED: 'CANCELLED',
+    };
+
+    return {
+      clientRef: user.clientReference ?? user.userId,
+      caseId: app.applicationId,
+      applicationVersionId: `${app.applicationId}-v${app.revision}`,
+      reference: app.applicationCode,
+      personal: {
+        fullNameEn: app.formData.fm02.fm02_full_name_en || user.fullNameEn,
+        fullNameBn: app.formData.fm02.fm02_full_name_bn || user.fullNameBn,
+        phone: user.phone || app.formData.fm04.fm04_mobile_number,
+        passportNumber: app.formData.fm03.fm03_passport_number,
+        nationality: app.formData.fm02.fm02_nationality || 'Bangladeshi',
+        dateOfBirth: app.formData.fm02.fm02_date_of_birth,
+      },
+      ...(app.submittedByCompanyName
+        ? {
+            submittingCompany: {
+              name: app.submittedByCompanyName,
+            },
+          }
+        : {}),
+      ...(app.formData.fm05.fm05_serbia_employer_name
+        ? {
+            declaredEmployer: {
+              name: app.formData.fm05.fm05_serbia_employer_name,
+              city: app.formData.fm05.fm05_serbia_employer_city || undefined,
+              roleTitle: app.formData.fm05.fm05_job_title_serbia || undefined,
+            },
+          }
+        : {}),
+      documents: app.documents.map((doc, idx) => ({
+        fileId: doc.documentId,
+        fieldId: doc.slotCode,
+        reference: doc.fileName || `${app.applicationCode}-DOC-${idx + 1}`,
+        result: doc.status === 'VERIFIED' ? 'RECORDED' : doc.status,
+        version: 1,
+        simulatedReference: true,
+      })),
+      status: app.status,
+      officeStage: officeStageMap[app.status] ?? app.status,
+      allowedActions: [...app.allowedActions],
+    };
   }
 
   public register(payload: {

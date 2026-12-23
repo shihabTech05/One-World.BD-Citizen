@@ -92,13 +92,35 @@ export function AuthModalShell({
         backgroundColor: DESIGN_TOKENS.colors.surface,
       }}
     >
+      {/* Mobile bottom-sheet grab affordance */}
+      <Box
+        aria-hidden="true"
+        sx={{
+          display: { xs: 'flex', sm: 'none' },
+          justifyContent: 'center',
+          pt: 1.25,
+          pb: 0.25,
+          flexShrink: 0,
+        }}
+      >
+        <Box
+          sx={{
+            width: 38,
+            height: 4,
+            borderRadius: 99,
+            backgroundColor: DESIGN_TOKENS.colors.borderStrong,
+          }}
+        />
+      </Box>
+
       {/* Header Bar */}
       <Stack
         direction="row"
         spacing={1.5}
         sx={{
-          px: { xs: 2, sm: 3.25 },
-          py: { xs: 1.75, sm: 2.25 },
+          px: { xs: 2.25, sm: 3.25 },
+          pt: { xs: 1.25, sm: 2.25 },
+          pb: { xs: 1.5, sm: 2 },
           alignItems: 'center',
           justifyContent: 'space-between',
           borderBottom: '1px solid',
@@ -106,7 +128,7 @@ export function AuthModalShell({
           flexShrink: 0,
         }}
       >
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>
+        <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}>
           {onBack ? (
             <IconButton
               type="button"
@@ -122,7 +144,7 @@ export function AuthModalShell({
             variant="h6"
             component="h2"
             sx={{
-              fontSize: { xs: '1.05rem', sm: '1.1875rem' },
+              fontSize: { xs: '1.0625rem', sm: '1.1875rem' },
               fontWeight: 700,
               color: DESIGN_TOKENS.colors.inkPrimary,
               letterSpacing: '-0.015em',
@@ -148,8 +170,8 @@ export function AuthModalShell({
       {/* Scrollable Body */}
       <Box
         sx={{
-          px: { xs: 2, sm: 3.25 },
-          py: { xs: 2.25, sm: 3 },
+          px: { xs: 2.25, sm: 3.25 },
+          py: { xs: 2.25, sm: 2.75 },
           overflowY: 'auto',
           flex: '1 1 auto',
           minHeight: 0,
@@ -162,9 +184,9 @@ export function AuthModalShell({
       {submitLabel ? (
         <Box
           sx={{
-            px: { xs: 2, sm: 3.25 },
-            pt: { xs: 1.75, sm: 2.25 },
-            pb: { xs: 'max(16px, env(safe-area-inset-bottom))', sm: 2.25 },
+            px: { xs: 2.25, sm: 3.25 },
+            pt: { xs: 1.5, sm: 2 },
+            pb: { xs: 'max(18px, env(safe-area-inset-bottom))', sm: 2.25 },
             borderTop: '1px solid',
             borderColor: DESIGN_TOKENS.colors.border,
             backgroundColor: DESIGN_TOKENS.colors.surface,
@@ -179,41 +201,38 @@ export function AuthModalShell({
             disabled={submitDisabled}
             endIcon={<ArrowForwardIcon sx={{ fontSize: 19, flexShrink: 0 }} />}
             sx={{
-              minHeight: 50,
+              minHeight: 48,
               py: 1.15,
               px: 2.5,
               borderRadius: `${DESIGN_TOKENS.radius.lg}px`,
-              fontSize: '0.975rem',
+              fontSize: '0.9625rem',
               fontWeight: 600,
               lineHeight: 1.3,
               whiteSpace: 'normal',
               textAlign: 'center',
               textTransform: 'none',
-              boxShadow: 'none',
-              border: '1.5px solid',
+              boxShadow: submitDisabled
+                ? 'none'
+                : submitReady
+                  ? '0 4px 14px rgba(47, 108, 143, 0.22)'
+                  : 'none',
+              border: '1px solid',
               borderColor: submitDisabled
                 ? DESIGN_TOKENS.colors.borderStrong
                 : DESIGN_TOKENS.colors.brandPrimary,
               backgroundColor: submitDisabled
                 ? DESIGN_TOKENS.colors.surfaceSubtle
-                : submitReady
-                  ? DESIGN_TOKENS.colors.brandPrimary
-                  : DESIGN_TOKENS.colors.brandPrimaryLight,
-              color: submitDisabled
-                ? DESIGN_TOKENS.colors.inkSecondary
-                : submitReady
-                  ? '#FFFFFF'
-                  : DESIGN_TOKENS.colors.brandPrimary,
-              transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease',
+                : DESIGN_TOKENS.colors.brandPrimary,
+              color: submitDisabled ? DESIGN_TOKENS.colors.inkSecondary : '#FFFFFF',
+              transition: 'background-color 150ms ease, box-shadow 150ms ease, transform 120ms ease',
               '&:hover': {
-                boxShadow: 'none',
-                backgroundColor: submitReady
-                  ? DESIGN_TOKENS.colors.brandPrimaryHover
-                  : DESIGN_TOKENS.colors.brandPrimary,
-                borderColor: submitReady
-                  ? DESIGN_TOKENS.colors.brandPrimaryHover
-                  : DESIGN_TOKENS.colors.brandPrimary,
+                boxShadow: '0 6px 18px rgba(47, 108, 143, 0.26)',
+                backgroundColor: DESIGN_TOKENS.colors.brandPrimaryHover,
+                borderColor: DESIGN_TOKENS.colors.brandPrimaryHover,
                 color: '#FFFFFF',
+              },
+              '&:active': {
+                transform: 'scale(0.99)',
               },
               '&.Mui-disabled': {
                 borderColor: DESIGN_TOKENS.colors.borderStrong,

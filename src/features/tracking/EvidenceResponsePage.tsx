@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -8,7 +8,10 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { SendOutlined as SendOutlinedIcon } from '@mui/icons-material';
+import {
+  ArrowBackOutlined as ArrowBackOutlinedIcon,
+  SendOutlined as SendOutlinedIcon,
+} from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiClientError } from '../../api/client/httpClient';
@@ -21,7 +24,7 @@ import type { RequestResponseUploadAttachment } from '../../api/contracts/types'
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
-import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
+import { createIdempotencyKey, formatDateTime, toLocaleDigits } from '../../utilities/format';
 import {
   isSerbianMissingBackendTranslation,
   selectLocalizedText,
@@ -30,6 +33,12 @@ import { ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/com
 import { CitizenTextField } from '../../design-system/components/FormControls';
 import { ConfirmDialog } from '../../design-system/components/ConfirmDialog';
 import { StatusChip } from '../../design-system/components/StatusChip';
+import {
+  buildEvidenceRetrySignature,
+  resolvePinnedOpenRequest,
+  resolveStableEvidenceIdempotencyKey,
+  type EvidenceRetryState,
+} from './evidenceSubmissionState';
 
 const MAX_RESPONSE_NOTE_CHARS = 2000;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MiB
@@ -61,6 +70,27 @@ export function EvidenceResponsePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isConflictError, setIsConflictError] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pinnedRequestId, setPinnedRequestId] = useState<string | null>(null);
+  const [pinnedRequestVersion, setPinnedRequestVersion] = useState<number | null>(null);
+
+  const retryStateRef = useRef<EvidenceRetryState | null>(null);
+  const scopeKey = `${queryScope.actorId}:${queryScope.sessionGeneration}:${queryScope.accountType}:${applicationId ?? ''}`;
+  const prevScopeKeyRef = useRef(scopeKey);
+
+  useEffect(() => {
+    if (prevScopeKeyRef.current !== scopeKey) {
+      prevScopeKeyRef.current = scopeKey;
+      setResponseNote('');
+      setNoteError(undefined);
+      setResponseAttachment(null);
+      setErrorMsg(null);
+      setIsConflictError(false);
+      setConfirmOpen(false);
+      setPinnedRequestId(null);
+      setPinnedRequestVersion(null);
+      retryStateRef.current = null;
+    }
+  }, [scopeKey]);
 
   const appQuery = useQuery({
     queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
@@ -75,8 +105,31 @@ export function EvidenceResponsePage() {
   });
 
   const app = appQuery.data;
-  const resolvedRequests = requestsQuery.data ?? app?.evidenceRequests ?? [];
-  const openRequest = resolvedRequests.find((r) => r.status === 'OPEN');
+  const resolvedRequests =
+    requestsQuery.data !== undefined
+      ? requestsQuery.data
+      : requestsQuery.isError
+        ? []
+        : (app?.evidenceRequests ?? []);
+  const pinnedResolution = resolvePinnedOpenRequest(
+    resolvedRequests,
+    pinnedRequestId,
+    pinnedRequestVersion
+  );
+  const openRequest =
+    pinnedResolution.status === 'MATCHED' ? pinnedResolution.request : undefined;
+
+  // Pin the active open request once loaded so subsequent background refetches
+  // never silently retarget the user's draft note or attachment to a different request.
+  useEffect(() => {
+    if (!pinnedRequestId && openRequest) {
+      setPinnedRequestId(openRequest.requestId);
+      const initialVer = openRequest.version ?? openRequest.revision;
+      setPinnedRequestVersion(
+        typeof initialVer === 'number' && Number.isSafeInteger(initialVer) ? initialVer : null
+      );
+    }
+  }, [pinnedRequestId, openRequest]);
 
   const respondMutation = useMutation({
     mutationFn: () => {
@@ -88,10 +141,59 @@ export function EvidenceResponsePage() {
           statusCode: 400,
         });
       }
-      const latestRequests = requestsQuery.data ?? app.evidenceRequests;
-      const openReq = latestRequests.find((r) => r.status === 'OPEN');
-      const requestVersion = openReq?.version ?? openReq?.revision;
-      if (!openReq || !Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
+      if (!app.allowedActions.includes('RESPOND_EVIDENCE')) {
+        throw new ApiClientError({
+          code: 'FORBIDDEN',
+          message: dict.evidence.unavailableNotice,
+          operationId: 'A27',
+          statusCode: 403,
+        });
+      }
+      if (requestsQuery.isError || requestsQuery.data === undefined) {
+        throw new ApiClientError({
+          code: 'CONFLICT_REVISION',
+          message: dict.evidence.noOpenRequest,
+          operationId: 'A27',
+          statusCode: 409,
+        });
+      }
+      const latestRequests = requestsQuery.data;
+      const resolved = resolvePinnedOpenRequest(
+        latestRequests,
+        pinnedRequestId,
+        pinnedRequestVersion
+      );
+      if (resolved.status === 'MISSING_OR_CLOSED') {
+        throw new ApiClientError({
+          code: 'CONFLICT_REVISION',
+          message: dict.evidence.noOpenRequest,
+          operationId: 'A27',
+          statusCode: 409,
+        });
+      }
+      const latestVersionForCheck = resolved.request.version ?? resolved.request.revision;
+      if (
+        resolved.status === 'VERSION_CHANGED' &&
+        (!responseAttachment || responseAttachment.parentVersion !== latestVersionForCheck)
+      ) {
+        throw new ApiClientError({
+          code: 'CONFLICT_REVISION',
+          message: dict.evidence.missingRequestVersion,
+          operationId: 'A27',
+          statusCode: 409,
+        });
+      }
+      const openReq = resolved.request;
+      if (isRequestExpired(openReq.dueDate)) {
+        throw new ApiClientError({
+          code: 'VALIDATION_ERROR',
+          message: dict.evidence.expiredNotice,
+          operationId: 'A27',
+          statusCode: 400,
+        });
+      }
+      const requestVersion = openReq.version ?? openReq.revision;
+      if (!Number.isSafeInteger(requestVersion) || (requestVersion as number) < 1) {
         throw new ApiClientError({
           code: 'VALIDATION_ERROR',
           message: dict.evidence.missingRequestVersion,
@@ -116,19 +218,34 @@ export function EvidenceResponsePage() {
         });
       }
       const responseVersion = responseAttachment?.parentVersion ?? (requestVersion as number);
+      const signature = buildEvidenceRetrySignature({
+        applicationId: app.applicationId,
+        requestId: openReq.requestId,
+        expectedVersion: responseVersion,
+        attachmentFileId: responseAttachment?.fileId,
+        responseNote,
+      });
+      const retryEntry = resolveStableEvidenceIdempotencyKey(
+        retryStateRef.current,
+        signature,
+        () => createIdempotencyKey(`evd-${openReq.requestId}`)
+      );
+      retryStateRef.current = retryEntry;
+
       return citizenApi.respondToEvidenceRequest(
         accessToken,
         app.applicationId,
         openReq.requestId,
         responseNote,
         responseVersion,
-        createIdempotencyKey(`evd-${openReq.requestId}`),
+        retryEntry.key,
         {
           ...(responseAttachment ? { responseDocument: responseAttachment } : {}),
         }
       );
     },
     onSuccess: (updated) => {
+      retryStateRef.current = null;
       setConfirmOpen(false);
       setIsConflictError(false);
       queryClient.setQueryData(
@@ -150,6 +267,9 @@ export function EvidenceResponsePage() {
       setConfirmOpen(false);
       reportClientDiagnostic('EvidenceResponsePage.respond', err);
       const conflict = err instanceof ApiClientError && err.shape.statusCode === 409;
+      if (conflict) {
+        retryStateRef.current = null;
+      }
       setIsConflictError(conflict);
       setErrorMsg(formatUserFacingApiError(err, dict));
     },
@@ -199,6 +319,9 @@ export function EvidenceResponsePage() {
         file
       );
       setResponseAttachment(attachment);
+      setPinnedRequestId(latestRequest.requestId);
+      setPinnedRequestVersion(attachment.parentVersion);
+      retryStateRef.current = null;
       await requestsQuery.refetch();
     } catch (err) {
       reportClientDiagnostic('EvidenceResponsePage.uploadRequestScopedEvidence', err);
@@ -233,13 +356,16 @@ export function EvidenceResponsePage() {
   const permittedByServer = app.allowedActions.includes('RESPOND_EVIDENCE');
 
   if (!openRequest || !permittedByServer || !hasValidVersion || expired) {
-    const message = !openRequest
-      ? dict.evidence.noOpenRequest
-      : expired
-        ? dict.evidence.expiredNotice
-        : !hasValidVersion
-          ? dict.evidence.missingRequestVersion
-          : dict.evidence.unavailableNotice;
+    const message =
+      pinnedResolution.status === 'VERSION_CHANGED'
+        ? dict.evidence.missingRequestVersion
+        : !openRequest
+          ? dict.evidence.noOpenRequest
+          : expired
+            ? dict.evidence.expiredNotice
+            : !hasValidVersion
+              ? dict.evidence.missingRequestVersion
+              : dict.evidence.unavailableNotice;
 
     return (
       <Box>
@@ -254,12 +380,29 @@ export function EvidenceResponsePage() {
         <Alert severity="info" sx={{ mb: 2.5 }}>
           {message}
         </Alert>
-        <Button
-          variant="outlined"
-          onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
-        >
-          {dict.common.back}
-        </Button>
+        <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          <Button
+            variant="outlined"
+            onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+          >
+            {dict.common.back}
+          </Button>
+          {pinnedResolution.status === 'VERSION_CHANGED' && (
+            <Button
+              variant="contained"
+              onClick={() => {
+                setPinnedRequestVersion(null);
+                retryStateRef.current = null;
+                setErrorMsg(null);
+                setIsConflictError(false);
+                void appQuery.refetch();
+                void requestsQuery.refetch();
+              }}
+            >
+              {dict.common.refresh}
+            </Button>
+          )}
+        </Stack>
       </Box>
     );
   }
@@ -299,14 +442,30 @@ export function EvidenceResponsePage() {
 
   return (
     <Box>
+      <Box sx={{ mb: 1.75 }}>
+        <Button
+          size="small"
+          variant="outlined"
+          startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 17 }} />}
+          onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+          sx={{
+            px: 1.75,
+            minHeight: 44,
+            borderRadius: '10px',
+            backgroundColor: '#FFFFFF',
+            borderColor: '#D6E0E2',
+            color: '#14222B',
+            fontWeight: 600,
+            '&:hover': { backgroundColor: '#F4F8FA', borderColor: '#B5C8CF' },
+          }}
+        >
+          {dict.common.back}
+        </Button>
+      </Box>
       <PageHeader
+        compact
         title={dict.evidence.title}
-        subtitle={dict.evidence.subtitle}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: '/portal/individual' },
-          { label: app.applicationCode, to: `/portal/applications/${app.applicationId}` },
-          { label: dict.tracking.respondEvidence },
-        ]}
+        subtitle={app.applicationCode}
         actions={<StatusChip status={openRequest.status} />}
       />
 
@@ -340,8 +499,10 @@ export function EvidenceResponsePage() {
                 onClick={() => {
                   setIsConflictError(false);
                   setErrorMsg(null);
-                  appQuery.refetch();
-                  requestsQuery.refetch();
+                  setPinnedRequestVersion(null);
+                  retryStateRef.current = null;
+                  void appQuery.refetch();
+                  void requestsQuery.refetch();
                 }}
               >
                 {dict.common.refresh}
@@ -427,7 +588,7 @@ export function EvidenceResponsePage() {
                   helperText={
                     requiresDocument
                       ? dict.evidence.documentOnlyHint
-                      : `${dict.evidence.characterCount}: ${noteCharCount} / ${MAX_RESPONSE_NOTE_CHARS}`
+                      : `${dict.evidence.characterCount}: ${toLocaleDigits(noteCharCount, language)} / ${toLocaleDigits(MAX_RESPONSE_NOTE_CHARS, language)}`
                   }
                   multiline
                   minRows={3}
@@ -445,7 +606,7 @@ export function EvidenceResponsePage() {
                     color={noteCharCount > MAX_RESPONSE_NOTE_CHARS ? 'error.main' : 'text.secondary'}
                     sx={{ display: 'block', mt: 0.75 }}
                   >
-                    {dict.evidence.characterCount}: {noteCharCount} / {MAX_RESPONSE_NOTE_CHARS}
+                    {dict.evidence.characterCount}: {toLocaleDigits(noteCharCount, language)} / {toLocaleDigits(MAX_RESPONSE_NOTE_CHARS, language)}
                   </Typography>
                 )}
               </Box>

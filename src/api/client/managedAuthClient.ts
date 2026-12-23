@@ -1,9 +1,11 @@
 import {
   APPROVED_PRODUCTION_SUPABASE_HOST,
   appConfig,
+  isApprovedCandidateApiUrl,
   isApprovedProductionHost,
 } from '../../app/configuration/env';
 import { normalizeLanguageCode } from '../../localization/i18next';
+import { sanitizeCitizenDisplayEmail } from '../../utilities/validation';
 import { CITIZEN_API_OPERATIONS, type ApiOperationContract } from '../contracts/operations';
 import {
   isPlainObject,
@@ -24,6 +26,7 @@ import type {
   CitizenPermission,
   CompanyAccessRecord,
   SessionAccessProjection,
+  SimulationManagedSessionPayload,
 } from '../contracts/types';
 import {
   ApiClientError,
@@ -54,6 +57,7 @@ export interface SupabaseAuthTokenPayload {
 export interface ManagedApiEndpointConfig {
   readonly apiBaseUrl?: string;
   readonly supabaseAnonKey?: string;
+  readonly allowCandidateSimulation?: boolean;
 }
 
 const STAFF_ROLES = new Set([
@@ -168,7 +172,8 @@ function resolveAuthoritativeSessionIdentity(
  */
 export function assertAllowedProductionApiBaseUrl(
   baseUrl: string | undefined,
-  operationId: string
+  operationId: string,
+  allowCandidateSimulation?: boolean
 ): string {
   const normalized = (baseUrl ?? '').trim().replace(/\/+$/, '');
   if (!normalized) {
@@ -197,6 +202,13 @@ export function assertAllowedProductionApiBaseUrl(
       operationId,
       statusCode: 503,
     });
+  }
+  const canUseApprovedCandidate =
+    !appConfig.isProduction &&
+    (allowCandidateSimulation ?? appConfig.simulationIntegrationMode) &&
+    isApprovedCandidateApiUrl(normalized);
+  if (canUseApprovedCandidate) {
+    return normalized;
   }
   if (/\.supabase\.co$/i.test(parsed.hostname)) {
     if (parsed.hostname.toLowerCase() !== APPROVED_PRODUCTION_SUPABASE_HOST) {
@@ -367,7 +379,11 @@ export async function fetchAuthoritativeSessionAccess(
     });
   }
 
-  const baseUrl = assertAllowedProductionApiBaseUrl(config.apiBaseUrl, operationId);
+  const baseUrl = assertAllowedProductionApiBaseUrl(
+    config.apiBaseUrl,
+    operationId,
+    config.allowCandidateSimulation
+  );
   const url = `${baseUrl}/session/access`;
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -466,6 +482,20 @@ export async function fetchManagedCitizenAccess(
         accessScope: 'PRE_ENROLLMENT',
       };
     }
+    const isSimulationCandidate =
+      !appConfig.isProduction &&
+      (config.allowCandidateSimulation ?? appConfig.simulationIntegrationMode);
+    const hasIndividualCitizenWorkspace =
+      projection.allowedWorkspaces.some((ws) => CITIZEN_WORKSPACES.has(ws)) &&
+      projection.activeRoles.some((r) => INDIVIDUAL_ROLES.has(r));
+    if (isSimulationCandidate && hasIndividualCitizenWorkspace) {
+      return {
+        ...projection,
+        accountStatus: 'ACTIVE',
+        accountActivated: true,
+        accessScope: 'ACTIVATED',
+      };
+    }
     throw new ApiClientError({
       code: 'UNEXPECTED_RESPONSE',
       message: 'A78 did not establish an authorized citizen account state.',
@@ -473,7 +503,11 @@ export async function fetchManagedCitizenAccess(
       statusCode: 502,
     });
   }
-  const baseUrl = assertAllowedProductionApiBaseUrl(config.apiBaseUrl, operationId);
+  const baseUrl = assertAllowedProductionApiBaseUrl(
+    config.apiBaseUrl,
+    operationId,
+    config.allowCandidateSimulation
+  );
   const headers: Record<string, string> = {
     Accept: 'application/json',
     Authorization: `Bearer ${accessToken}`,
@@ -724,6 +758,7 @@ export function resolveAuthoritativeCitizenProfile(
   const authoritativeAccountStatus =
     projection.accountStatus ?? (authoritativeActivated ? 'ACTIVE' : 'PRE_ENROLLMENT');
 
+  const safeDisplayEmail = sanitizeCitizenDisplayEmail(user.email);
   const profile: AuthUserProfile = {
     userId: user.id,
     clientReference: projection.clientReference,
@@ -734,21 +769,23 @@ export function resolveAuthoritativeCitizenProfile(
     fullNameEn:
       typeof meta.fullNameEn === 'string' && meta.fullNameEn.trim()
         ? meta.fullNameEn.trim()
-        : user.email?.split('@')[0] ?? 'Citizen User',
+        : safeDisplayEmail
+          ? safeDisplayEmail.split('@')[0]
+          : 'Citizen User',
     fullNameBn:
       typeof meta.fullNameBn === 'string' && meta.fullNameBn.trim()
         ? meta.fullNameBn.trim()
         : typeof meta.fullNameEn === 'string' && meta.fullNameEn.trim()
           ? meta.fullNameEn.trim()
           : 'সিটিজেন ব্যবহারকারী',
-    email: user.email ?? '',
+    email: safeDisplayEmail,
     phone:
       typeof user.phone === 'string' && user.phone
         ? user.phone
         : typeof meta.phone === 'string'
           ? meta.phone
           : '',
-    emailVerified: Boolean(user.email_confirmed_at),
+    emailVerified: Boolean(safeDisplayEmail && user.email_confirmed_at),
     phoneVerified: Boolean(user.phone_confirmed_at),
     accountActivated: authoritativeActivated,
     preferredLanguage,
@@ -895,6 +932,7 @@ export function mapSupabaseUserToCitizenProfile(
     typeof meta.preferredLanguage === 'string' ? meta.preferredLanguage : 'en'
   );
 
+  const safeDisplayEmail = sanitizeCitizenDisplayEmail(user.email);
   return {
     userId: user.id,
     clientReference: authoritativeClientRef,
@@ -902,21 +940,23 @@ export function mapSupabaseUserToCitizenProfile(
     fullNameEn:
       typeof meta.fullNameEn === 'string' && meta.fullNameEn.trim()
         ? meta.fullNameEn.trim()
-        : user.email?.split('@')[0] ?? 'Citizen User',
+        : safeDisplayEmail
+          ? safeDisplayEmail.split('@')[0]
+          : 'Citizen User',
     fullNameBn:
       typeof meta.fullNameBn === 'string' && meta.fullNameBn.trim()
         ? meta.fullNameBn.trim()
         : typeof meta.fullNameEn === 'string' && meta.fullNameEn.trim()
           ? meta.fullNameEn.trim()
           : 'সিটিজেন ব্যবহারকারী',
-    email: user.email ?? '',
+    email: safeDisplayEmail,
     phone:
       typeof user.phone === 'string' && user.phone
         ? user.phone
         : typeof meta.phone === 'string'
           ? meta.phone
           : '',
-    emailVerified: Boolean(user.email_confirmed_at),
+    emailVerified: Boolean(safeDisplayEmail && user.email_confirmed_at),
     phoneVerified: Boolean(user.phone_confirmed_at),
     accountActivated: Boolean(user.email_confirmed_at || user.phone_confirmed_at),
     preferredLanguage,
@@ -1075,7 +1115,11 @@ export async function revokeManagedSessionGrants(
   fetchImpl: typeof fetch = fetch
 ): Promise<void> {
   const operationId = CITIZEN_API_OPERATIONS.AUTH_LOGOUT.operationId;
-  const baseUrl = assertAllowedProductionApiBaseUrl(config.apiBaseUrl, operationId);
+  const baseUrl = assertAllowedProductionApiBaseUrl(
+    config.apiBaseUrl,
+    operationId,
+    config.allowCandidateSimulation
+  );
   const url = `${baseUrl}/session/revoke-file-grants`;
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -1562,6 +1606,119 @@ export const managedAuthClient = {
     );
   },
 
+  async establishSessionFromSimulationTokens(
+    sessionPayload: SimulationManagedSessionPayload,
+    options?: {
+      caseId?: string;
+      phone?: string;
+      operationId?: string;
+      baseUrlOverride?: string;
+      allowCandidateSimulation?: boolean;
+      signal?: AbortSignal;
+      fetchImpl?: typeof fetch;
+    }
+  ): Promise<AuthSession> {
+    const operationId = options?.operationId ?? CITIZEN_API_OPERATIONS.AUTH_LOGIN.operationId;
+    const accessToken = sessionPayload.access_token.trim();
+    const refreshToken = sessionPayload.refresh_token.trim();
+    const jwtExpiryIso = parseJwtExpiryIso(accessToken);
+    const rawExpiresAt = sessionPayload.expires_at;
+    const expiresAt =
+      typeof rawExpiresAt === 'number' && Number.isFinite(rawExpiresAt) && rawExpiresAt > 0
+        ? new Date(rawExpiresAt > 1e12 ? rawExpiresAt : rawExpiresAt * 1000).toISOString()
+        : typeof rawExpiresAt === 'string' && rawExpiresAt.trim() && !Number.isNaN(Date.parse(rawExpiresAt))
+          ? rawExpiresAt.trim()
+          : jwtExpiryIso ??
+            (typeof sessionPayload.expires_in === 'number' && sessionPayload.expires_in > 0
+              ? new Date(Date.now() + sessionPayload.expires_in * 1000).toISOString()
+              : null);
+
+    if (!expiresAt || Date.parse(expiresAt) <= Date.now()) {
+      throw new ApiClientError({
+        code: 'SESSION_EXPIRED',
+        message: 'Simulation session token does not contain a valid future expiry.',
+        operationId,
+        statusCode: 401,
+      });
+    }
+
+    const jwtSub = parseJwtSubjectId(accessToken);
+    let user: SupabaseUserPayload;
+    if (jwtSub) {
+      user = {
+        id: jwtSub,
+        phone: options?.phone,
+        phone_confirmed_at: new Date().toISOString(),
+        user_metadata: options?.phone ? { phone: options.phone } : {},
+        app_metadata: {},
+      };
+    } else if (appConfig.managedAuthReady) {
+      const rawUser = await callSupabaseAuth({
+        contract: CITIZEN_API_OPERATIONS.AUTH_GET_SESSION,
+        path: '/auth/v1/user',
+        method: 'GET',
+        accessToken,
+        signal: options?.signal,
+      });
+      user = validateSupabaseUserPayload(rawUser, operationId);
+    } else {
+      throw new ApiClientError({
+        code: 'UNEXPECTED_RESPONSE',
+        message: 'Simulation access token is missing subject identity claim.',
+        operationId,
+        statusCode: 502,
+      });
+    }
+
+    const apiBaseUrl = options?.baseUrlOverride ?? appConfig.apiBaseUrl;
+    const allowCandidateSimulation =
+      options?.allowCandidateSimulation ??
+      (appConfig.simulationIntegrationMode && !appConfig.isProduction);
+
+    const projection = await fetchManagedCitizenAccess(
+      accessToken,
+      user,
+      {
+        apiBaseUrl,
+        supabaseAnonKey: appConfig.supabaseAnonKey,
+        allowCandidateSimulation,
+      },
+      options?.signal,
+      options?.fetchImpl ?? fetch,
+      operationId
+    );
+
+    const profile = resolveAuthoritativeCitizenProfile(user, projection, operationId);
+    // Guarantee synthetic provider email alias is never exposed on simulation password sessions
+    const sanitizedProfile: AuthUserProfile = {
+      ...profile,
+      email: sanitizeCitizenDisplayEmail(profile.email, true),
+      emailVerified: false,
+      phone: profile.phone || options?.phone || '',
+    };
+
+    const identity = resolveAuthoritativeSessionIdentity(
+      accessToken,
+      user.id,
+      projection.sessionId ?? sessionPayload.session_id
+    );
+
+    return {
+      sessionId: identity.sessionId,
+      managedSessionId: identity.managedSessionId,
+      subjectId: identity.subjectId,
+      sessionGenerationId: identity.sessionGenerationId,
+      accessToken,
+      refreshToken,
+      expiresAt,
+      authTransport: 'MANAGED_SUPABASE',
+      authMode: 'SIMULATION_PASSWORD',
+      ...(options?.caseId ? { activeCaseId: options.caseId } : {}),
+      accountContext: sanitizedProfile.accountType,
+      user: sanitizedProfile,
+    };
+  },
+
   async logout(accessToken: string | null): Promise<void> {
     if (!accessToken) return;
     await completeManagedLogout(
@@ -1571,6 +1728,7 @@ export const managedAuthClient = {
         await revokeManagedSessionGrants(accessToken, {
           apiBaseUrl: appConfig.apiBaseUrl,
           supabaseAnonKey: appConfig.supabaseAnonKey,
+          allowCandidateSimulation: appConfig.simulationIntegrationMode && !appConfig.isProduction,
         });
       },
       async () => {

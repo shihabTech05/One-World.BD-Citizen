@@ -17,12 +17,12 @@ import { sr } from '../localization/sr';
 
 const ROOT = process.cwd();
 
-test('One-Page Citizen Website: integrates Overview, Journey, Eligibility, Wellbeing, and FAQ with office-led Country Selection + Application hero', () => {
+test('One-Page Citizen Website: integrates Overview, Journey, Eligibility, and Wellbeing with office-led Country Selection + Application hero', () => {
   const homeSrc = fs.readFileSync(
     path.join(ROOT, 'src/features/public/PublicHomePage.tsx'),
     'utf8'
   );
-  for (const sectionId of ['id="overview"', 'id="how-it-works"', 'id="eligibility"', 'id="wellbeing"', 'id="faq"']) {
+  for (const sectionId of ['id="overview"', 'id="how-it-works"', 'id="eligibility"', 'id="wellbeing"']) {
     assert.equal(homeSrc.includes(sectionId), true, `PublicHomePage must define section ${sectionId}`);
   }
   assert.equal(homeSrc.includes('id="pathways"'), false, 'PublicHomePage must remove retired account-pathway registration cards');

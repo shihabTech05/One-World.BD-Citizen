@@ -98,8 +98,84 @@ export function createEmptyApplicationForm(): ApplicationFormData {
     },
   };
 }
+const BENGALI_DIGIT_OFFSET = 0x09e6;
+
+export function normalizeBengaliDigits(value: string): string {
+  return value.replace(/[০-৯]/g, (ch) => String(ch.charCodeAt(0) - BENGALI_DIGIT_OFFSET));
+}
+
+export function normalizeBangladeshPhone(raw: string): string | null {
+  const ascii = normalizeBengaliDigits(raw).trim();
+  const compact = ascii.replace(/[\s\-()]/g, '');
+  if (/^\+8801[3-9]\d{8}$/.test(compact)) {
+    return compact;
+  }
+  if (/^8801[3-9]\d{8}$/.test(compact)) {
+    return `+${compact}`;
+  }
+  if (/^01[3-9]\d{8}$/.test(compact)) {
+    return `+88${compact}`;
+  }
+  return null;
+}
+
+export function normalizeSimulationLoginCode(raw: string): string {
+  return normalizeBengaliDigits(raw).trim();
+}
+
+export interface SimulationPasswordValidationResult {
+  readonly valid: boolean;
+  readonly code?: 'PASSWORD_POLICY' | 'PASSWORD_MISMATCH';
+  readonly reason?: 'minLength' | 'maxBytes' | 'controlChars' | 'mismatch';
+}
+
+export function validateSimulationPasswordPolicy(
+  password: string,
+  confirmPassword?: string
+): SimulationPasswordValidationResult {
+  if (/[\u0000-\u001F\u007F]/.test(password)) {
+    return { valid: false, code: 'PASSWORD_POLICY', reason: 'controlChars' };
+  }
+  if (Array.from(password).length < 8) {
+    return { valid: false, code: 'PASSWORD_POLICY', reason: 'minLength' };
+  }
+  const utf8Bytes = new TextEncoder().encode(password).length;
+  if (utf8Bytes > 72) {
+    return { valid: false, code: 'PASSWORD_POLICY', reason: 'maxBytes' };
+  }
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    return { valid: false, code: 'PASSWORD_MISMATCH', reason: 'mismatch' };
+  }
+  return { valid: true };
+}
+
+const SYNTHETIC_PROVIDER_EMAIL_PATTERNS: readonly RegExp[] = [
+  /@(?:[a-z0-9-]+\.)*supabase\.(?:co|in|internal|local)$/i,
+  /@(?:sim|simulation|synthetic|auth|internal|local|noreply|phone)\.[a-z0-9.-]+$/i,
+  /@[a-z0-9.-]+\.(?:internal|local|invalid)$/i,
+  /^(?:sim|simulation|citizen|phone|applicant)[+._-][a-z0-9._-]+@/i,
+];
+
+export function isSyntheticProviderEmailAlias(email: string | undefined | null): boolean {
+  const trimmed = (email ?? '').trim().toLowerCase();
+  if (!trimmed) return false;
+  return SYNTHETIC_PROVIDER_EMAIL_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+export function sanitizeCitizenDisplayEmail(
+  email: string | undefined | null,
+  forceOpaque = false
+): string {
+  if (forceOpaque) return '';
+  const trimmed = (email ?? '').trim();
+  if (!trimmed || isSyntheticProviderEmailAlias(trimmed)) {
+    return '';
+  }
+  return trimmed;
+}
+
 export function isValidBdPhone(value: string): boolean {
-  return BD_PHONE_REGEX.test(value.replace(/[\s-]/g, ''));
+  return normalizeBangladeshPhone(value) !== null || BD_PHONE_REGEX.test(value.replace(/[\s-]/g, ''));
 }
 
 export function isValidEmail(value: string): boolean {

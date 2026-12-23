@@ -3,8 +3,7 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
+  ButtonBase,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -12,21 +11,36 @@ import {
   DialogTitle,
   Divider,
   Grid,
+  IconButton,
+  InputAdornment,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
+  Block as BlockIcon,
+  CheckCircleOutlined as CheckCircleOutlineIcon,
+  ChevronRight as ChevronRightIcon,
   DownloadOutlined as DownloadOutlinedIcon,
+  ErrorOutlined as ErrorOutlineIcon,
   ReceiptLongOutlined as ReceiptLongOutlinedIcon,
-  TimelineOutlined as TimelineOutlinedIcon,
+  Schedule as ScheduleIcon,
+  SearchOutlined as SearchOutlinedIcon,
+  TaskAltOutlined as TaskAltOutlinedIcon,
   UploadFileOutlined as UploadFileOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { appConfig } from '../../app/configuration/env';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
-import { createIdempotencyKey, formatDateTime } from '../../utilities/format';
+import { hasAccountPermission } from '../../app/configuration/sessionRules';
+import {
+  createIdempotencyKey,
+  formatCurrencyAmount,
+  formatDateTime,
+  toLocaleDigits,
+} from '../../utilities/format';
 import { ApiClientError } from '../../api/client/httpClient';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import {
@@ -42,12 +56,7 @@ import type {
 } from '../../api/contracts/types';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
-import { PageHeader, SuccessState } from '../../design-system/components/FeedbackStates';
-import {
-  CitizenPhoneField,
-  CitizenSelectField,
-  CitizenTextField,
-} from '../../design-system/components/FormControls';
+import { CitizenTextField } from '../../design-system/components/FormControls';
 import {
   canDownloadSimulatedReceipt,
   downloadAuthorizedSimulatedReceipt,
@@ -55,16 +64,80 @@ import {
 import { StatusChip } from '../../design-system/components/StatusChip';
 import { DESIGN_TOKENS } from '../../design-system/tokens/tokens';
 import { selectDisplayName } from '../../utilities/localizeRecord';
-import { isValidBdPhone } from '../../utilities/validation';
 
-function formatReceiptAmount(receipt: PaymentReceipt): string {
-  const numeric = Number(receipt.total);
-  if (!Number.isFinite(numeric)) return '—';
-  return `${numeric.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${receipt.currency}`;
+type CaseBucketFilter = 'ALL' | 'ACTION' | 'ACTIVE' | 'READY';
+
+const INK_PRIMARY = DESIGN_TOKENS.colors.inkPrimary;
+const INK_SECONDARY = '#526470';
+
+function formatReceiptAmount(receipt: PaymentReceipt, language: LanguageCode): string {
+  return formatCurrencyAmount(receipt.total, receipt.currency, language);
+}
+
+function getCaseVisual(status: string) {
+  if (status === 'REPORT_RELEASED') {
+    return {
+      icon: <CheckCircleOutlineIcon sx={{ fontSize: 19 }} />,
+      color: '#1A6B4A',
+      bg: '#E2F3EB',
+    };
+  }
+  if (status === 'EVIDENCE_REQUESTED') {
+    return {
+      icon: <ErrorOutlineIcon sx={{ fontSize: 19 }} />,
+      color: '#B42318',
+      bg: '#FBE8E7',
+    };
+  }
+  if (status === 'REOPENED_FOR_CORRECTION' || status === 'SUBMITTED_PENDING_PAYMENT') {
+    return {
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+      color: DESIGN_TOKENS.colors.statusWarning,
+      bg: '#FDF6EA',
+    };
+  }
+  if (status === 'CANCELLED' || status === 'DRAFT') {
+    return {
+      icon: <BlockIcon sx={{ fontSize: 19 }} />,
+      color: DESIGN_TOKENS.colors.statusNeutral,
+      bg: '#EEF2F4',
+    };
+  }
+  if (
+    status === 'PAID_PENDING_ACTIVATION' ||
+    status === 'PAID_PENDING_REVIEW' ||
+    status === 'BD_OFFICE_INTAKE' ||
+    status === 'SERBIA_OFFICE_PROCESSING' ||
+    status === 'READY_FOR_TRANSFER' ||
+    status === 'TRANSFERRED'
+  ) {
+    return {
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+      color: '#1E5B75',
+      bg: '#E5F1F6',
+    };
+  }
+  return {
+    icon: <ScheduleIcon sx={{ fontSize: 19 }} />,
+    color: DESIGN_TOKENS.colors.statusNeutral,
+    bg: '#EEF2F4',
+  };
+}
+
+function isActionNeeded(app: CitizenApplication): boolean {
+  return (
+    app.status === 'EVIDENCE_REQUESTED' ||
+    (app.allowedActions.includes('RESPOND_EVIDENCE') &&
+      app.evidenceRequests.some((req) => req.status === 'OPEN'))
+  );
+}
+
+function isReportReady(app: CitizenApplication): boolean {
+  return app.status === 'REPORT_RELEASED' || app.allowedActions.includes('VIEW_REPORT');
 }
 
 export function ProfilePage() {
-  const { user, session, accessToken, updateSessionUser, sessionGeneration } = useAuth();
+  const { user, accessToken, updateSessionUser, sessionGeneration } = useAuth();
   const navigate = useNavigate();
   const connected = !appConfig.useDevSandbox;
   const queryClient = useQueryClient();
@@ -73,10 +146,11 @@ export function ProfilePage() {
     [user, sessionGeneration]
   );
   const preferenceKey = citizenQueryKeys.profilePreferences(queryScope);
+  const canReadPreferences = !user?.allowedActions || user.allowedActions.includes('A85');
   const preferenceQuery = useQuery({
     queryKey: preferenceKey,
     queryFn: ({ signal }) => citizenApi.readProfilePreferences(accessToken, signal),
-    enabled: connected && Boolean(accessToken && user),
+    enabled: connected && Boolean(accessToken && user && canReadPreferences),
     refetchOnWindowFocus: false,
   });
   const activeGeneration = useRef(sessionGeneration);
@@ -98,40 +172,32 @@ export function ProfilePage() {
 
   const [selectedReceiptApp, setSelectedReceiptApp] = useState<CitizenApplication | null>(null);
   const [receiptDownloaded, setReceiptDownloaded] = useState(false);
+  const [bucketFilter, setBucketFilter] = useState<CaseBucketFilter>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedReceiptApp(null);
+    setReceiptDownloaded(false);
+    setBucketFilter('ALL');
+    setSearchQuery('');
+    setErrorMsg(null);
+  }, [user?.userId, sessionGeneration]);
+
+  const selectedCanViewReceipt = Boolean(
+    selectedReceiptApp?.allowedActions.includes('VIEW_RECEIPT') &&
+      (!selectedReceiptApp.paymentStatus || selectedReceiptApp.paymentStatus === 'PAID')
+  );
 
   const receiptQuery = useQuery({
-    queryKey: ['citizen', queryScope, 'receipt', selectedReceiptApp?.applicationId],
+    queryKey: citizenQueryKeys.paymentReceipt(queryScope, selectedReceiptApp?.applicationId),
     queryFn: ({ signal }) =>
-      citizenApi.getPaymentReceipt(accessToken, selectedReceiptApp!.applicationId, signal, { locale: language }),
-    enabled: Boolean(selectedReceiptApp && accessToken),
+      citizenApi.getPaymentReceipt(accessToken, selectedReceiptApp!.applicationId, signal, {
+        locale: language,
+      }),
+    enabled: Boolean(selectedReceiptApp && selectedCanViewReceipt && accessToken),
     retry: false,
   });
-
-  const [fullNameEn, setFullNameEn] = useState(user?.fullNameEn ?? '');
-  const [fullNameBn, setFullNameBn] = useState(user?.fullNameBn ?? '');
-  const [phone, setPhone] = useState(user?.phone ?? '');
-  const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>(
-    user?.preferredLanguage ?? language
-  );
-  const [representativeTitle, setRepresentativeTitle] = useState(user?.representativeTitle ?? '');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    setFullNameEn(user.fullNameEn);
-    setFullNameBn(user.fullNameBn);
-    setPhone(user.phone);
-    setPreferredLanguage(user.preferredLanguage);
-    setRepresentativeTitle(user.representativeTitle ?? '');
-  }, [user]);
-
-  useEffect(() => {
-    if (connected && preferenceQuery.data) {
-      setPreferredLanguage(preferenceQuery.data.preferredLanguage === 'BN' ? 'bn' : 'en');
-    }
-  }, [connected, preferenceQuery.data]);
 
   const updateMutation = useMutation({
     mutationFn: ({
@@ -151,8 +217,6 @@ export function ProfilePage() {
       updateSessionUser(updatedUser);
       setLanguage(updatedUser.preferredLanguage);
       setErrorMsg(null);
-      setFieldErrors({});
-      setSaved(true);
     },
     onError: (err, variables) => {
       if (activeGeneration.current !== variables.generation) return;
@@ -160,7 +224,6 @@ export function ProfilePage() {
         pendingIntent.current = null;
         void queryClient.invalidateQueries({ queryKey: preferenceKey });
       }
-      setSaved(false);
       reportClientDiagnostic('ProfilePage.updateProfile', err);
       setErrorMsg(formatUserFacingApiError(err, dict));
     },
@@ -168,465 +231,694 @@ export function ProfilePage() {
 
   if (!user) return null;
 
-  const dashboardHome = '/portal/individual';
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (updateMutation.isPending) return;
-    setSaved(false);
-    setErrorMsg(null);
-    if (connected) {
-      if (preferredLanguage === 'sr') {
-        setErrorMsg(dict.profile.hostedSerbianNotice);
-        return;
-      }
-      const before = preferenceQuery.data;
-      if (!before || preferenceQuery.isError || preferenceQuery.isFetching) return;
-      const previous = pendingIntent.current;
-      // Retain the exact request key/revision when a response is lost; do not silently retry a changed intent.
-      if (
-        !previous ||
-        previous.generation !== sessionGeneration ||
-        previous.language !== preferredLanguage ||
-        previous.before.accountId !== before.accountId
-      ) {
-        pendingIntent.current = {
-          before,
-          requestKey: createIdempotencyKey('profile-preference'),
-          language: preferredLanguage,
-          generation: sessionGeneration,
-        };
-      }
-      const intent = pendingIntent.current;
-      if (!intent) return;
-      updateMutation.mutate({
-        token: accessToken,
-        generation: sessionGeneration,
-        payload: { preferredLanguage },
-        hosted: { user, before: intent.before, requestKey: intent.requestKey },
-      });
-      return;
-    }
-    const nextErrors: Record<string, string> = {};
-    if (fullNameEn.trim().length < 3) {
-      nextErrors.fullNameEn = dict.validation.requiredMin3;
-    }
-    if (!isValidBdPhone(phone)) {
-      nextErrors.phone = dict.validation.phoneFormat;
-    }
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
-      setErrorMsg(Object.values(nextErrors)[0]);
-      return;
-    }
-    setFieldErrors({});
-    updateMutation.mutate({
-      token: accessToken,
-      generation: sessionGeneration,
-      payload: {
-        fullNameEn: fullNameEn.trim(),
-        fullNameBn: fullNameBn.trim(),
-        phone: phone.trim(),
-        preferredLanguage,
-        representativeTitle: user.accountType === 'COMPANY' ? representativeTitle.trim() : undefined,
-      },
-    });
-  };
-
+  const displayName = selectDisplayName(language, user.fullNameEn, user.fullNameBn);
   const linkedApplications = applicationsQuery.data ?? [];
   const receiptMissing =
     receiptQuery.error instanceof ApiClientError && receiptQuery.error.shape.statusCode === 404;
 
+  const actionCount = linkedApplications.filter(isActionNeeded).length;
+  const readyCount = linkedApplications.filter(isReportReady).length;
+  const activeCount = linkedApplications.filter(
+    (app) => !isActionNeeded(app) && !isReportReady(app) && app.status !== 'CANCELLED'
+  ).length;
+
+  const filteredApplications = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return linkedApplications.filter((app) => {
+      if (bucketFilter === 'ACTION' && !isActionNeeded(app)) return false;
+      if (bucketFilter === 'READY' && !isReportReady(app)) return false;
+      if (
+        bucketFilter === 'ACTIVE' &&
+        (isActionNeeded(app) || isReportReady(app) || app.status === 'CANCELLED')
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const employer = app.formData.fm05.fm05_serbia_employer_name?.toLowerCase() ?? '';
+      return app.applicationCode.toLowerCase().includes(q) || employer.includes(q);
+    });
+  }, [linkedApplications, bucketFilter, searchQuery]);
+
+  const toggleBucket = (next: CaseBucketFilter) => {
+    setBucketFilter((prev) => (prev === next ? 'ALL' : next));
+  };
+
+  const handleLanguageChange = (nextLang: LanguageCode) => {
+    setLanguage(nextLang);
+    setErrorMsg(null);
+    if (!connected || nextLang === 'sr' || updateMutation.isPending) return;
+    const before = preferenceQuery.data;
+    if (!before || preferenceQuery.isError || preferenceQuery.isFetching) return;
+    const previous = pendingIntent.current;
+    if (
+      !previous ||
+      previous.generation !== sessionGeneration ||
+      previous.language !== nextLang ||
+      previous.before.accountId !== before.accountId
+    ) {
+      pendingIntent.current = {
+        before,
+        requestKey: createIdempotencyKey('profile-preference'),
+        language: nextLang,
+        generation: sessionGeneration,
+      };
+    }
+    const intent = pendingIntent.current;
+    if (!intent) return;
+    updateMutation.mutate({
+      token: accessToken,
+      generation: sessionGeneration,
+      payload: { preferredLanguage: nextLang },
+      hosted: { user, before: intent.before, requestKey: intent.requestKey },
+    });
+  };
+
+  const kpiCards: Array<{
+    key: CaseBucketFilter;
+    label: string;
+    count: number;
+    icon: React.ReactNode;
+    activeBg: string;
+    defaultBg: string;
+    activeBorder: string;
+    iconBg: string;
+    iconColor: string;
+    valueColor: string;
+  }> = [
+    {
+      key: 'ACTION',
+      label: dict.dashboard.metricEvidence,
+      count: actionCount,
+      icon: <UploadFileOutlinedIcon sx={{ fontSize: 19 }} aria-hidden="true" />,
+      activeBg: '#FCF6EA',
+      defaultBg: actionCount > 0 ? '#FDF9F2' : '#FFFFFF',
+      activeBorder: '#B97A22',
+      iconBg: '#F6E5C6',
+      iconColor: '#9A5B13',
+      valueColor: INK_PRIMARY,
+    },
+    {
+      key: 'ACTIVE',
+      label: dict.dashboard.metricActive,
+      count: activeCount,
+      icon: <ScheduleIcon sx={{ fontSize: 19 }} aria-hidden="true" />,
+      activeBg: '#EEF6FA',
+      defaultBg: '#FFFFFF',
+      activeBorder: '#1E5B75',
+      iconBg: '#DCEBF3',
+      iconColor: '#1E5B75',
+      valueColor: INK_PRIMARY,
+    },
+    {
+      key: 'READY',
+      label: dict.dashboard.metricReports,
+      count: readyCount,
+      icon: <TaskAltOutlinedIcon sx={{ fontSize: 19 }} aria-hidden="true" />,
+      activeBg: '#EDF7F2',
+      defaultBg: '#FFFFFF',
+      activeBorder: '#1A6B4A',
+      iconBg: '#D4EDE0',
+      iconColor: '#1A6B4A',
+      valueColor: INK_PRIMARY,
+    },
+  ];
+
   return (
     <Box>
-      <PageHeader
-        title={dict.profile.title}
-        subtitle={dict.profile.subtitle}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: dashboardHome },
-          { label: dict.nav.profile },
-        ]}
-        actions={
-          <Button variant="outlined" size="small" onClick={() => navigate(dashboardHome)}>
-            {dict.profile.openDashboardAction}
-          </Button>
-        }
-      />
+      <Stack spacing={2.25}>
+        {/* Minimal Read-Only Identity Header — zero edit clutter, zero redundant cards */}
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1.5}
+          sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, justifyContent: 'space-between' }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              variant="h1"
+              sx={{
+                fontSize: { xs: '1.45rem', sm: '1.7rem' },
+                fontWeight: 700,
+                letterSpacing: '-0.025em',
+                color: INK_PRIMARY,
+                lineHeight: 1.2,
+              }}
+            >
+              {displayName}
+            </Typography>
+            <Typography
+              variant="body2"
+              sx={{ mt: 0.4, fontSize: '0.875rem', color: INK_SECONDARY, wordBreak: 'break-word' }}
+            >
+              <Box
+                component="span"
+                data-testid="profile-client-id"
+                sx={{
+                  fontFamily: DESIGN_TOKENS.typography.monoFont,
+                  fontWeight: 700,
+                  color: INK_PRIMARY,
+                }}
+              >
+                {user.clientReference || user.userId}
+              </Box>
+              {' · '}
+              <Box component="span" sx={{ color: '#1A6B4A', fontWeight: 600 }}>
+                {dict.profile.verifiedScopeActive}
+              </Box>
+              {user.accountType === 'COMPANY' && user.companyName && (
+                <>
+                  {' · '}
+                  <Box component="span">{user.companyName}</Box>
+                  {user.companyRegNumber && <Box component="span"> ({user.companyRegNumber})</Box>}
+                </>
+              )}
+            </Typography>
+          </Box>
 
-      {session?.authMode === 'SIMULATION_CODE' && (
-        <Alert severity="info" sx={{ mb: 3 }}>
-          <Typography variant="subtitle2" sx={{ mb: 0.25 }}>
-            {dict.profile.simulationModeBadge}
-          </Typography>
-          <Typography variant="body2">{dict.auth.simulationIsolationBanner}</Typography>
-        </Alert>
-      )}
+          <Stack
+            direction="row"
+            spacing={0.4}
+            sx={{
+              display: { xs: 'none', md: 'inline-flex' },
+              p: 0.35,
+              borderRadius: '10px',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #DCE5E6',
+              flexShrink: 0,
+            }}
+          >
+            {([
+              { code: 'en', label: 'EN' },
+              { code: 'bn', label: 'বাংলা' },
+              { code: 'sr', label: 'СР' },
+            ] as const).map((opt) => (
+              <ButtonBase
+                key={opt.code}
+                aria-pressed={language === opt.code}
+                onClick={() => handleLanguageChange(opt.code)}
+                sx={{
+                  px: 1.2,
+                  py: 0.5,
+                  minHeight: 36,
+                  borderRadius: '7px',
+                  fontSize: '0.75rem',
+                  fontWeight: language === opt.code ? 700 : 500,
+                  backgroundColor: language === opt.code ? '#EAF3F4' : 'transparent',
+                  color: language === opt.code ? '#184A5E' : INK_SECONDARY,
+                  '&:focus-visible': {
+                    outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                    outlineOffset: 2,
+                  },
+                }}
+              >
+                {opt.label}
+              </ButtonBase>
+            ))}
+          </Stack>
+        </Stack>
 
-      <Grid container spacing={3}>
-        <Grid size={{ xs: 12, md: 5 }}>
-          <Stack spacing={3}>
-            <Card variant="outlined">
-              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                <Typography variant="h6" sx={{ mb: 2 }}>
-                  {dict.profile.accountInfoHeading}
-                </Typography>
-                <Stack spacing={1.75}>
-                  <Box>
-                    <Typography variant="caption" color="text.secondary">
-                      {dict.profile.clientIdLabel}
-                    </Typography>
+        {errorMsg && <Alert severity="error">{errorMsg}</Alert>}
+
+        {/* Interactive Color-Tinted KPI Bento Cards */}
+        <Grid container spacing={1.75}>
+          {kpiCards.map((card) => {
+            const active = bucketFilter === card.key;
+            return (
+              <Grid key={card.key} size={{ xs: 4, sm: 4 }}>
+                <ButtonBase
+                  onClick={() => toggleBucket(card.key)}
+                  aria-pressed={active}
+                  sx={{
+                    width: '100%',
+                    textAlign: 'left',
+                    p: { xs: 1.5, sm: 2.25 },
+                    borderRadius: '16px',
+                    backgroundColor: active ? card.activeBg : card.defaultBg,
+                    border: active ? `1.5px solid ${card.activeBorder}` : '1px solid #DCE5E6',
+                    boxShadow: active
+                      ? '0 8px 20px -14px rgba(15, 35, 42, 0.22)'
+                      : '0 4px 14px -12px rgba(15, 35, 42, 0.08)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    justifyContent: 'space-between',
+                    gap: { xs: 1, sm: 1.5 },
+                    transition: 'all 160ms ease',
+                    '&:hover': { borderColor: card.activeBorder },
+                    '&:focus-visible': {
+                      outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                      outlineOffset: 2,
+                    },
+                  }}
+                >
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    sx={{ alignItems: 'flex-start', justifyContent: 'space-between', minHeight: { xs: 30, sm: 'auto' } }}
+                  >
                     <Typography
-                      variant="body1"
-                      data-testid="profile-client-id"
+                      variant="body2"
                       sx={{
-                        fontWeight: 700,
-                        fontFamily: DESIGN_TOKENS.typography.monoFont,
-                        wordBreak: 'break-word',
+                        fontWeight: 600,
+                        fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                        lineHeight: 1.25,
+                        color: INK_SECONDARY,
                       }}
                     >
-                      {user.clientReference || user.userId}
+                      {card.label}
                     </Typography>
-                  </Box>
-                  <Box>
-                    <Typography variant="caption" color="text.secondary">
-                      {dict.auth.fullNameEnLabel}
-                    </Typography>
-                    <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                      {selectDisplayName(language, user.fullNameEn, user.fullNameBn)}
-                    </Typography>
-                  </Box>
-                  <Box>
-                    <Typography variant="caption" color="text.secondary">
-                      {dict.auth.accountTypeLabel}
-                    </Typography>
-                    <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                      {user.accountType === 'COMPANY'
-                        ? dict.common.accountTypeCompany
-                        : dict.common.accountTypeIndividual}
-                    </Typography>
-                  </Box>
-                  <Box>
-                    <Typography variant="caption" color="text.secondary">
-                      {dict.auth.emailLabel}
-                    </Typography>
-                    <Typography variant="body1" sx={{ fontWeight: 600, wordBreak: 'break-word' }}>
-                      {user.email}
-                    </Typography>
-                  </Box>
-                  {user.phone && (
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        {dict.auth.phoneLabel}
-                      </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                        {user.phone}
-                      </Typography>
-                    </Box>
-                  )}
-                  <Box>
-                    <Typography variant="caption" color="text.secondary">
-                      {dict.profile.verificationStatusLabel}
-                    </Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 600, color: DESIGN_TOKENS.colors.statusSuccess }}>
-                      {dict.profile.verifiedScopeActive}
-                    </Typography>
-                  </Box>
-                </Stack>
-              </CardContent>
-            </Card>
-
-            {user.accountType === 'COMPANY' && (
-              <Card variant="outlined">
-                <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                  <Typography variant="h6" sx={{ mb: 2 }}>
-                    {dict.profile.companyScopeHeading}
-                  </Typography>
-                  <Stack spacing={1.75}>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        {dict.auth.companyNameLabel}
-                      </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                        {user.companyName}
-                      </Typography>
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        {dict.auth.companyRegLabel}
-                      </Typography>
-                      <Typography variant="body1" sx={{ fontWeight: 600 }}>
-                        {user.companyRegNumber}
-                      </Typography>
+                    <Box
+                      sx={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: '10px',
+                        backgroundColor: card.iconBg,
+                        color: card.iconColor,
+                        display: { xs: 'none', sm: 'flex' },
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {card.icon}
                     </Box>
                   </Stack>
-                </CardContent>
-              </Card>
+
+                  <Typography
+                    className="tabular-nums"
+                    sx={{
+                      fontSize: { xs: '1.5rem', sm: '1.9rem' },
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      color: card.valueColor,
+                    }}
+                  >
+                    {toLocaleDigits(card.count, language)}
+                  </Typography>
+                </ButtonBase>
+              </Grid>
+            );
+          })}
+        </Grid>
+
+        {/* Clean Single-Action Cases Table Card — clickable rows, max 1 primary button + 1 receipt icon */}
+        <Box
+          sx={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: '18px',
+            border: '1px solid #DCE5E6',
+            boxShadow: '0 4px 16px -14px rgba(15, 35, 42, 0.08)',
+            overflow: 'hidden',
+          }}
+        >
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            sx={{
+              px: { xs: 2, sm: 2.5 },
+              py: 1.75,
+              borderBottom: '1px solid #ECF1F2',
+              alignItems: { xs: 'stretch', sm: 'center' },
+              justifyContent: 'space-between',
+            }}
+          >
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.95rem', color: INK_PRIMARY }}>
+                {dict.profile.linkedCasesHeading}
+              </Typography>
+              <Box
+                component="span"
+                className="tabular-nums"
+                sx={{
+                  px: 0.9,
+                  py: 0.2,
+                  borderRadius: '8px',
+                  backgroundColor: '#EEF4F6',
+                  color: '#1E5B75',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                }}
+              >
+                {toLocaleDigits(filteredApplications.length, language)}
+              </Box>
+              {(bucketFilter !== 'ALL' || searchQuery) && (
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => {
+                    setBucketFilter('ALL');
+                    setSearchQuery('');
+                  }}
+                  sx={{ minHeight: 30, px: 1, fontSize: '0.8rem', fontWeight: 600 }}
+                >
+                  {dict.common.clearFilters}
+                </Button>
+              )}
+            </Stack>
+
+            {linkedApplications.length > 1 && (
+              <Box sx={{ width: { xs: '100%', sm: 240 } }}>
+                <CitizenTextField
+                  id="profile-cases-search"
+                  label=""
+                  value={searchQuery}
+                  onValueChange={setSearchQuery}
+                  placeholder={`${dict.common.search}...`}
+                  slotProps={{
+                    htmlInput: {
+                      'aria-label': dict.common.search,
+                    },
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchOutlinedIcon sx={{ fontSize: 18, color: INK_SECONDARY }} />
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                  sx={{
+                    '& .MuiOutlinedInput-root': {
+                      borderRadius: '10px',
+                      backgroundColor: '#F7FAFA',
+                      fontSize: '0.875rem',
+                    },
+                  }}
+                />
+              </Box>
             )}
           </Stack>
-        </Grid>
 
-        <Grid size={{ xs: 12, md: 7 }}>
-          <Stack spacing={3}>
-            <Card variant="outlined">
-              <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                <Typography variant="h6" sx={{ mb: 0.5 }}>
-                  {dict.profile.linkedCasesHeading}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                  {dict.profile.linkedCasesSubtitle}
-                </Typography>
+          {/* Desktop Column Headers — spacious 5-column layout utilizing full desktop width */}
+          {filteredApplications.length > 0 && (
+            <Box
+              sx={{
+                display: { xs: 'none', md: 'grid' },
+                gridTemplateColumns: '205px minmax(200px, 1.5fr) 150px 150px 185px',
+                gap: 2,
+                px: 2.5,
+                py: 1.25,
+                backgroundColor: '#F8FAFA',
+                borderBottom: '1px solid #ECF1F2',
+              }}
+            >
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
+                {dict.common.applicationId}
+              </Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
+                {dict.common.service}
+              </Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
+                {dict.common.updated}
+              </Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem' }}>
+                {dict.common.status}
+              </Typography>
+              <Typography
+                variant="caption"
+                sx={{ fontWeight: 700, color: INK_SECONDARY, fontSize: '0.78rem', textAlign: 'right' }}
+              >
+                {dict.common.actions}
+              </Typography>
+            </Box>
+          )}
 
-                {applicationsQuery.isLoading ? (
-                  <Stack sx={{ alignItems: 'center', py: 3 }}>
-                    <CircularProgress size={26} />
-                  </Stack>
-                ) : applicationsQuery.error ? (
-                  <Alert
-                    severity="error"
-                    action={
-                      <Button color="inherit" size="small" onClick={() => void applicationsQuery.refetch()}>
-                        {dict.common.retry}
-                      </Button>
-                    }
+          {applicationsQuery.isLoading ? (
+            <Stack sx={{ alignItems: 'center', py: 4 }}>
+              <CircularProgress size={26} />
+            </Stack>
+          ) : applicationsQuery.error ? (
+            <Box sx={{ p: 2.5 }}>
+              <Alert
+                severity="error"
+                action={
+                  <Button color="inherit" size="small" onClick={() => void applicationsQuery.refetch()}>
+                    {dict.common.retry}
+                  </Button>
+                }
+              >
+                {formatUserFacingApiError(applicationsQuery.error, dict)}
+              </Alert>
+            </Box>
+          ) : filteredApplications.length === 0 ? (
+            <Box sx={{ p: 3.5, textAlign: 'center' }}>
+              <Typography variant="body2" sx={{ fontSize: '0.875rem', color: INK_SECONDARY }}>
+                {linkedApplications.length === 0
+                  ? dict.profile.noLinkedCases
+                  : dict.common.noMatchesDescription}
+              </Typography>
+              {linkedApplications.length > 0 && (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => {
+                    setBucketFilter('ALL');
+                    setSearchQuery('');
+                  }}
+                  sx={{ mt: 2 }}
+                >
+                  {dict.common.clearFilters}
+                </Button>
+              )}
+            </Box>
+          ) : (
+            <Stack divider={<Divider sx={{ borderColor: '#ECF1F2' }} />}>
+              {filteredApplications.map((app) => {
+                const visual = getCaseVisual(app.status);
+                const canViewReceipt =
+                  app.allowedActions.includes('VIEW_RECEIPT') && app.paymentStatus === 'PAID';
+                const canRespondEvidence =
+                  app.allowedActions.includes('RESPOND_EVIDENCE') &&
+                  app.evidenceRequests.some((req) => req.status === 'OPEN');
+                const hasReleasedReport =
+                  hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS') &&
+                  (app.status === 'REPORT_RELEASED' ||
+                    app.allowedActions.includes('VIEW_REPORT'));
+                const employerName = app.formData.fm05.fm05_serbia_employer_name?.trim();
+                const updatedTs = app.updatedAt || app.submittedAt || app.createdAt;
+
+                return (
+                  <Box
+                    key={app.applicationId}
+                    data-testid={`profile-case-${app.applicationCode}`}
+                    sx={{
+                      px: { xs: 2, sm: 2.5 },
+                      py: { xs: 1.85, md: 1.65 },
+                      transition: 'background-color 140ms ease',
+                      '&:hover': { backgroundColor: '#F8FBFC' },
+                    }}
                   >
-                    {formatUserFacingApiError(applicationsQuery.error, dict)}
-                  </Alert>
-                ) : linkedApplications.length === 0 ? (
-                  <Alert severity="info">{dict.profile.noLinkedCases}</Alert>
-                ) : (
-                  <Stack spacing={2}>
-                    {linkedApplications.map((app) => {
-                      const canViewReceipt =
-                        app.allowedActions.includes('VIEW_RECEIPT') && app.paymentStatus === 'PAID';
-                      const canRespondEvidence =
-                        app.allowedActions.includes('RESPOND_EVIDENCE') &&
-                        app.evidenceRequests.some((req) => req.status === 'OPEN');
-                      const hasReleasedReport =
-                        app.status === 'REPORT_RELEASED' ||
-                        app.allowedActions.includes('VIEW_REPORT') ||
-                        app.reports.some((rep) => rep.status === 'RELEASED');
-                      const employerName = app.formData.fm05.fm05_serbia_employer_name?.trim();
-
-                      return (
+                    <Box
+                      sx={{
+                        display: { xs: 'flex', md: 'grid' },
+                        flexDirection: 'column',
+                        gridTemplateColumns: '205px minmax(200px, 1.5fr) 150px 150px 185px',
+                        gap: { xs: 1.15, md: 2 },
+                        alignItems: { xs: 'stretch', md: 'center' },
+                      }}
+                    >
+                      {/* Col 1: Semantic Case Link (Keyboard & Screen-Reader Accessible) */}
+                      <ButtonBase
+                        component={RouterLink}
+                        to={`/portal/applications/${app.applicationId}`}
+                        aria-label={`${app.applicationCode} — ${dict.common.open}`}
+                        sx={{
+                          width: '100%',
+                          minHeight: 44,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 1.25,
+                          minWidth: 0,
+                          textAlign: 'left',
+                          borderRadius: '10px',
+                          px: 0.5,
+                          py: 0.25,
+                          mx: -0.5,
+                          '&:focus-visible': {
+                            outline: `2px solid ${DESIGN_TOKENS.colors.focusRing}`,
+                            outlineOffset: 2,
+                          },
+                        }}
+                      >
                         <Box
-                          key={app.applicationId}
-                          data-testid={`profile-case-${app.applicationCode}`}
                           sx={{
-                            p: 2,
-                            borderRadius: `${DESIGN_TOKENS.radius.md}px`,
-                            border: '1px solid',
-                            borderColor: DESIGN_TOKENS.colors.border,
-                            backgroundColor: DESIGN_TOKENS.colors.surfaceSubtle,
+                            width: 36,
+                            height: 36,
+                            borderRadius: '10px',
+                            backgroundColor: visual.bg,
+                            color: visual.color,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
                           }}
                         >
-                          <Stack
-                            direction={{ xs: 'column', sm: 'row' }}
-                            spacing={1}
-                            sx={{ justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, mb: 1 }}
-                          >
-                            <Typography
-                              variant="subtitle1"
-                              sx={{ fontWeight: 700, fontFamily: DESIGN_TOKENS.typography.monoFont }}
-                            >
-                              {app.applicationCode}
-                            </Typography>
-                            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                              <StatusChip status={app.status} />
-                              {app.paymentStatus && <StatusChip status={app.paymentStatus} />}
-                            </Stack>
-                          </Stack>
-
-                          <Stack spacing={0.5} sx={{ mb: 1.75 }}>
-                            <Typography variant="body2" color="text.secondary">
-                              {dict.common.destination}: {dict.common.serbiaRs}
-                              {employerName ? ` · ${employerName}` : ''}
-                            </Typography>
-                            {app.updatedAt && (
-                              <Typography variant="caption" color="text.secondary">
-                                {dict.common.updated}: {formatDateTime(app.updatedAt, language, true)}
-                              </Typography>
-                            )}
-                          </Stack>
-
-                          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                            <Button
-                              variant="outlined"
-                              size="small"
-                              startIcon={<TimelineOutlinedIcon />}
-                              onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
-                            >
-                              {dict.profile.trackApplicationAction}
-                            </Button>
-                            {canViewReceipt && (
-                              <Button
-                                variant="outlined"
-                                size="small"
-                                startIcon={<ReceiptLongOutlinedIcon />}
-                                onClick={() => {
-                                  setReceiptDownloaded(false);
-                                  setSelectedReceiptApp(app);
-                                }}
-                              >
-                                {dict.profile.viewReceiptAction}
-                              </Button>
-                            )}
-                            {canRespondEvidence && (
-                              <Button
-                                variant="contained"
-                                color="error"
-                                size="small"
-                                startIcon={<UploadFileOutlinedIcon />}
-                                onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
-                              >
-                                {dict.profile.respondEvidenceAction}
-                              </Button>
-                            )}
-                            {hasReleasedReport && (
-                              <Button
-                                variant="contained"
-                                size="small"
-                                startIcon={<VerifiedUserOutlinedIcon />}
-                                onClick={() => navigate('/portal/reports')}
-                              >
-                                {dict.profile.viewReportAction}
-                              </Button>
-                            )}
-                          </Stack>
+                          {visual.icon}
                         </Box>
-                      );
-                    })}
-                  </Stack>
-                )}
-              </CardContent>
-            </Card>
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography
+                            variant="subtitle2"
+                            noWrap
+                            sx={{
+                              fontWeight: 700,
+                              fontFamily: DESIGN_TOKENS.typography.monoFont,
+                              fontSize: '0.875rem',
+                              color: INK_PRIMARY,
+                            }}
+                          >
+                            {app.applicationCode}
+                          </Typography>
+                          <Typography
+                            variant="caption"
+                            noWrap
+                            sx={{ display: { xs: 'block', md: 'none' }, fontSize: '0.8rem', color: INK_SECONDARY }}
+                          >
+                            {employerName || dict.common.serbiaRs}
+                          </Typography>
+                        </Box>
+                        <ChevronRightIcon sx={{ display: { xs: 'block', md: 'none' }, color: '#94A3AD', flexShrink: 0 }} />
+                      </ButtonBase>
 
-            <Card variant="outlined">
-            <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-              <Typography variant="h6" sx={{ mb: 2.5 }}>
-                {dict.profile.editableHeading}
-              </Typography>
+                      {/* Col 2: Employer (Desktop) */}
+                      <Box sx={{ display: { xs: 'none', md: 'block' }, minWidth: 0 }}>
+                        <Typography variant="body2" noWrap sx={{ fontWeight: 600, fontSize: '0.875rem', color: INK_PRIMARY }}>
+                          {employerName || dict.common.serbiaRs}
+                        </Typography>
+                        <Typography variant="caption" sx={{ fontSize: '0.8rem', color: INK_SECONDARY }}>
+                          {dict.common.serbiaRs}
+                        </Typography>
+                      </Box>
 
-              {saved && (
-                <Box sx={{ mb: 2.5 }}>
-                  <SuccessState
-                    title={dict.profile.savedSuccess}
-                    description={dict.profile.subtitle}
-                  />
-                </Box>
-              )}
+                      {/* Col 3: Last Updated (Desktop) */}
+                      <Box sx={{ display: { xs: 'none', md: 'block' } }}>
+                        <Typography
+                          variant="body2"
+                          className="tabular-nums"
+                          noWrap
+                          sx={{ fontSize: '0.875rem', color: INK_SECONDARY }}
+                        >
+                          {updatedTs ? formatDateTime(updatedTs, language) : '—'}
+                        </Typography>
+                      </Box>
 
-              {errorMsg && (
-                <Alert severity="error" sx={{ mb: 2.5 }}>
-                  {errorMsg}
-                </Alert>
-              )}
+                      {/* Col 4: Status Chip */}
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                        <StatusChip status={app.status} />
+                        {canRespondEvidence && (
+                          <Button
+                            variant="contained"
+                            color="error"
+                            size="small"
+                            onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
+                            sx={{
+                              display: { xs: 'inline-flex', md: 'none' },
+                              borderRadius: '9px',
+                              minHeight: 44,
+                              px: 1.5,
+                              fontSize: '0.8rem',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {dict.profile.respondEvidenceAction}
+                          </Button>
+                        )}
+                      </Stack>
 
-              {connected && <Alert severity="info" sx={{ mb: 2 }}>{dict.profile.hostedPreferenceNotice}</Alert>}
-              {connected && preferenceQuery.isError && (
-                <Alert
-                  severity="error"
-                  sx={{ mb: 2 }}
-                  action={
-                    <Button color="inherit" size="small" onClick={() => void preferenceQuery.refetch()}>
-                      {dict.common.retry}
-                    </Button>
-                  }
-                >
-                  {formatUserFacingApiError(preferenceQuery.error, dict)}
-                </Alert>
-              )}
-              <Box component="form" onSubmit={handleSubmit} noValidate>
-                <Stack spacing={2.5}>
-                  <Grid container spacing={2.5}>
-                    <Grid size={{ xs: 12, md: 6 }}>
-                      <CitizenTextField
-                        id="profile-name-en"
-                        disabled={connected || updateMutation.isPending}
-                        label={dict.auth.fullNameEnLabel}
-                        required
-                        value={fullNameEn}
-                        errorText={fieldErrors.fullNameEn}
-                        onValueChange={(val) => {
-                          setFullNameEn(val);
-                          setFieldErrors((prev) => ({ ...prev, fullNameEn: '' }));
+                      {/* Col 5: Single Clean Action + Subtle Borderless Receipt Icon (Desktop) */}
+                      <Stack
+                        direction="row"
+                        spacing={0.5}
+                        sx={{
+                          display: { xs: 'none', md: 'flex' },
+                          justifyContent: 'flex-end',
+                          alignItems: 'center',
                         }}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, md: 6 }}>
-                      <CitizenTextField
-                        id="profile-name-bn"
-                        disabled={connected || updateMutation.isPending}
-                        label={dict.auth.fullNameBnLabel}
-                        value={fullNameBn}
-                        onValueChange={setFullNameBn}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, md: 6 }}>
-                      <CitizenPhoneField
-                        id="profile-phone"
-                        disabled={connected || updateMutation.isPending}
-                        label={dict.auth.phoneLabel}
-                        required
-                        value={phone}
-                        errorText={fieldErrors.phone}
-                        onValueChange={(val) => {
-                          setPhone(val);
-                          setFieldErrors((prev) => ({ ...prev, phone: '' }));
-                        }}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, md: 6 }}>
-                      <CitizenSelectField<LanguageCode>
-                        id="profile-language"
-                        label={dict.profile.preferredLanguage}
-                        value={preferredLanguage}
-                        options={[
-                          { value: 'en', label: 'English' },
-                          { value: 'bn', label: 'বাংলা' },
-                          { value: 'sr', label: 'Српски' },
-                        ]}
-                        disabled={
-                          updateMutation.isPending ||
-                          (connected &&
-                            (!preferenceQuery.data || preferenceQuery.isFetching || preferenceQuery.isError))
-                        }
-                        onValueChange={setPreferredLanguage}
-                      />
-                    </Grid>
-                    {user.accountType === 'COMPANY' && (
-                      <Grid size={{ xs: 12 }}>
-                        <CitizenTextField
-                          id="profile-rep-title"
-                          disabled={connected || updateMutation.isPending}
-                          label={dict.auth.repTitleLabel}
-                          value={representativeTitle}
-                          onValueChange={setRepresentativeTitle}
-                        />
-                      </Grid>
-                    )}
-                  </Grid>
+                      >
+                        {canViewReceipt && (
+                          <Tooltip title={dict.profile.viewReceiptAction}>
+                            <IconButton
+                              size="small"
+                              aria-label={dict.profile.viewReceiptAction}
+                              onClick={() => {
+                                setReceiptDownloaded(false);
+                                setSelectedReceiptApp(app);
+                              }}
+                              sx={{
+                                width: 44,
+                                height: 44,
+                                borderRadius: '9px',
+                                color: INK_SECONDARY,
+                                '&:hover': { backgroundColor: '#EDF3F6', color: INK_PRIMARY },
+                              }}
+                            >
+                              <ReceiptLongOutlinedIcon sx={{ fontSize: 18 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
 
-                  <Box>
-                    <Button
-                      type="submit"
-                      variant="contained"
-                      size="large"
-                      disabled={
-                        updateMutation.isPending ||
-                        (connected &&
-                          (!preferenceQuery.data || preferenceQuery.isFetching || preferenceQuery.isError))
-                      }
-                    >
-                      {dict.profile.saveBtn}
-                    </Button>
+                        {canRespondEvidence ? (
+                          <Button
+                            variant="contained"
+                            color="error"
+                            size="small"
+                            onClick={() => navigate(`/portal/applications/${app.applicationId}/evidence`)}
+                            sx={{
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1.5,
+                              fontSize: '0.8125rem',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {dict.profile.respondEvidenceAction}
+                          </Button>
+                        ) : hasReleasedReport ? (
+                          <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={<VerifiedUserOutlinedIcon sx={{ fontSize: 15 }} />}
+                            onClick={() => navigate('/portal/reports')}
+                            sx={{
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1.4,
+                              fontSize: '0.8125rem',
+                              whiteSpace: 'nowrap',
+                              borderColor: '#C5DAE4',
+                              color: '#1E5B75',
+                              backgroundColor: '#F4F9FC',
+                              '&:hover': { backgroundColor: '#E7F2F8', borderColor: '#1E5B75' },
+                            }}
+                          >
+                            {dict.nav.reports}
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="text"
+                            size="small"
+                            endIcon={<ChevronRightIcon sx={{ fontSize: 17 }} />}
+                            onClick={() => navigate(`/portal/applications/${app.applicationId}`)}
+                            sx={{
+                              borderRadius: '9px',
+                              minHeight: 34,
+                              px: 1,
+                              fontSize: '0.8125rem',
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap',
+                              color: INK_SECONDARY,
+                              '&:hover': { color: INK_PRIMARY, backgroundColor: '#EDF3F6' },
+                            }}
+                          >
+                            {dict.common.open}
+                          </Button>
+                        )}
+                      </Stack>
+                    </Box>
                   </Box>
-                </Stack>
-              </Box>
-            </CardContent>
-          </Card>
-          </Stack>
-        </Grid>
-      </Grid>
+                );
+              })}
+            </Stack>
+          )}
+        </Box>
+      </Stack>
 
       <Dialog
         open={Boolean(selectedReceiptApp)}
@@ -686,7 +978,7 @@ export function ProfilePage() {
                     {dict.payment.totalAmount}
                   </Typography>
                   <Typography variant="body1" sx={{ fontWeight: 700 }}>
-                    {formatReceiptAmount(receiptQuery.data)}
+                    {formatReceiptAmount(receiptQuery.data, language)}
                   </Typography>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -701,7 +993,11 @@ export function ProfilePage() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     {dict.receipt.receiptStatusLabel}
                   </Typography>
-                  <StatusChip status="PAID" />
+                  {(receiptQuery.data.status ?? selectedReceiptApp?.paymentStatus) ? (
+                    <StatusChip status={(receiptQuery.data.status ?? selectedReceiptApp?.paymentStatus)!} />
+                  ) : (
+                    <Typography variant="body1" color="text.secondary">—</Typography>
+                  )}
                 </Grid>
                 {user.clientReference && (
                   <Grid size={{ xs: 12, sm: 6 }}>

@@ -51,6 +51,33 @@ export function formatCurrencyEur(amount: number, language: LanguageCode): strin
   return `EUR ${formatted}`;
 }
 
+export function formatCurrencyAmount(
+  amount: number,
+  currency: string,
+  language: LanguageCode,
+  decimalDigits = 2
+): string {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric)) return '—';
+  const normalizedCurrency = (currency || '').trim().toUpperCase();
+  if (!normalizedCurrency) return '—';
+  if (normalizedCurrency === 'BDT' && decimalDigits === 0) {
+    return formatCurrencyBdt(numeric, language);
+  }
+  const formatted = numeric.toLocaleString('en-US', {
+    minimumFractionDigits: decimalDigits,
+    maximumFractionDigits: decimalDigits,
+  });
+  const localizedDigits = language === 'bn' ? toLocaleDigits(formatted, 'bn') : formatted;
+  if (normalizedCurrency === 'BDT' && language === 'bn') {
+    return `৳ ${localizedDigits}`;
+  }
+  if (language === 'sr') {
+    return `${localizedDigits} ${normalizedCurrency}`;
+  }
+  return `${normalizedCurrency} ${localizedDigits}`;
+}
+
 export function formatDateTime(isoString: string, language: LanguageCode, includeTime = false): string {
   if (!isoString) return '—';
   const date = new Date(isoString);

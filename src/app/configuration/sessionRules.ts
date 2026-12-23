@@ -1,5 +1,23 @@
 import type { ApiErrorShape, AuthUserProfile, CitizenPermission } from '../../api/contracts/types';
-import { isValidBdPhone, isValidEmail } from '../../utilities/validation';
+import {
+  isSyntheticProviderEmailAlias,
+  isValidBdPhone,
+  isValidEmail,
+  normalizeBangladeshPhone,
+  normalizeBengaliDigits,
+  normalizeSimulationLoginCode,
+  sanitizeCitizenDisplayEmail,
+  validateSimulationPasswordPolicy,
+} from '../../utilities/validation';
+
+export {
+  isSyntheticProviderEmailAlias,
+  normalizeBangladeshPhone,
+  normalizeBengaliDigits,
+  normalizeSimulationLoginCode,
+  sanitizeCitizenDisplayEmail,
+  validateSimulationPasswordPolicy,
+};
 
 const CLIENT_REFERENCE_REGEX = /^(OWBD-[A-Z]{2,5}-[A-Z0-9]{3,12}|RL-\d{4}-\d{3,8})$/i;
 const CLAIM_OR_CLIENT_REFERENCE_REGEX =
@@ -20,7 +38,17 @@ export function isValidLoginIdentifier(value: string): boolean {
 }
 
 export function isValidSimulationLoginCode(value: string): boolean {
-  return /^\d{6}$/.test(value.trim());
+  return /^\d{6}$/.test(normalizeSimulationLoginCode(value));
+}
+
+export function isValidApplicationRouteId(value: string | undefined | null): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128) return false;
+  if (trimmed.toLowerCase() === 'new') return false;
+  if (trimmed === '.' || trimmed === '..' || trimmed.includes('..')) return false;
+  if (/[\\/\s\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  return true;
 }
 
 export function sanitizeInternalRedirect(

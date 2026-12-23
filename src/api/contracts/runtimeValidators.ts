@@ -64,10 +64,18 @@ import type {
   ReleasedReportProjection,
   ReportStatus,
   SessionAccessProjection,
+  SimulationCaseProfileProjection,
+  SimulationFirstTimeResponse,
+  SimulationForgotPasswordResponse,
+  SimulationLoginResponse,
+  SimulationManagedSessionPayload,
+  SimulationProfileDocument,
+  SimulationSetPasswordResponse,
   UploadBytesReceipt,
   UploadStageDescriptor,
   VerificationReport,
 } from './types';
+import { normalizeSimulationLoginCode } from '../../utilities/validation';
 
 const VALID_PERMISSIONS = new Set<CitizenPermission>([
   'CITIZEN_PORTAL_ACCESS',
@@ -83,13 +91,36 @@ const VALID_APPLICATION_STATUSES = new Set<ApplicationStatus>([
   'DRAFT',
   'SUBMITTED_PENDING_PAYMENT',
   'PAID_PENDING_ACTIVATION',
+  'PAID_PENDING_REVIEW',
   'BD_OFFICE_INTAKE',
   'EVIDENCE_REQUESTED',
   'REOPENED_FOR_CORRECTION',
   'SERBIA_OFFICE_PROCESSING',
+  'READY_FOR_TRANSFER',
+  'TRANSFERRED',
   'REPORT_RELEASED',
   'CANCELLED',
 ]);
+
+function requireSafeApplicationStatus(
+  obj: Record<string, unknown>,
+  key: string,
+  operationId: string,
+  contextName: string
+): ApplicationStatus {
+  const val = obj[key];
+  if (typeof val !== 'string' || !val.trim()) {
+    throwUnexpectedResponse(operationId, `${contextName} is missing status field "${key}".`);
+  }
+  const trimmed = val.trim();
+  if (VALID_APPLICATION_STATUSES.has(trimmed as ApplicationStatus)) {
+    return trimmed as ApplicationStatus;
+  }
+  if (/^[A-Z][A-Z0-9_]{1,63}$/.test(trimmed)) {
+    return trimmed as ApplicationStatus;
+  }
+  throwUnexpectedResponse(operationId, `${contextName} has invalid enum value for "${key}".`);
+}
 
 const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>([
   'UNPAID',
@@ -880,9 +911,12 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
   }
 
   const authMode =
-    raw.authMode === 'SIMULATION_CODE' || raw.authMode === 'MANAGED_PASSWORD'
+    raw.authMode === 'SIMULATION_CODE' ||
+    raw.authMode === 'SIMULATION_PASSWORD' ||
+    raw.authMode === 'MANAGED_PASSWORD'
       ? raw.authMode
       : undefined;
+  const activeCaseId = optionalString(raw, 'activeCaseId', operationId, 'AuthSession');
 
   return {
     sessionId,
@@ -892,6 +926,7 @@ export function validateAuthSession(raw: unknown, operationId: string): AuthSess
     restoredFromCookie: typeof raw.restoredFromCookie === 'boolean' ? raw.restoredFromCookie : undefined,
     authTransport: transport,
     ...(authMode ? { authMode } : {}),
+    ...(activeCaseId && activeCaseId.trim() ? { activeCaseId: activeCaseId.trim() } : {}),
     accountContext: user.accountType,
     user,
   };
@@ -2506,10 +2541,9 @@ function validateApplicationTimelineEvent(
     descriptionEn: requireNonEmptyString(raw, 'descriptionEn', operationId, 'ApplicationTimelineEvent'),
     descriptionBn: requireNonEmptyString(raw, 'descriptionBn', operationId, 'ApplicationTimelineEvent'),
     descriptionSr: optionalString(raw, 'descriptionSr', operationId, 'ApplicationTimelineEvent'),
-    statusAfter: requireEnum(
+    statusAfter: requireSafeApplicationStatus(
       raw,
       'statusAfter',
-      VALID_APPLICATION_STATUSES,
       operationId,
       'ApplicationTimelineEvent'
     ),
@@ -2652,7 +2686,7 @@ export function validateCitizenApplication(
     normalized.citizenClaimStatus === undefined
       ? undefined
       : requireEnum(normalized, 'citizenClaimStatus', VALID_CLAIM_STATUSES, operationId, 'CitizenApplication');
-  const status = requireEnum(normalized, 'status', VALID_APPLICATION_STATUSES, operationId, 'CitizenApplication');
+  const status = requireSafeApplicationStatus(normalized, 'status', operationId, 'CitizenApplication');
   const paymentStatus =
     normalized.paymentStatus === undefined
       ? undefined
@@ -3018,6 +3052,13 @@ export function reportClientDiagnostic(context: string, error: unknown): void {
  * Converts any caught API or runtime error into a localized, actionable user-facing message.
  * Guarantees raw technical stack traces, JSON errors, or internal exceptions never render in UI.
  */
+export function extractApiRequestId(error: unknown): string | undefined {
+  if (error instanceof ApiClientError && typeof error.shape.requestId === 'string' && error.shape.requestId.trim()) {
+    return error.shape.requestId.trim();
+  }
+  return undefined;
+}
+
 export function formatUserFacingApiError(error: unknown, dict: TranslationDictionary): string {
   if (error instanceof ApiClientError) {
     switch (error.shape.code) {
@@ -3038,11 +3079,25 @@ export function formatUserFacingApiError(error: unknown, dict: TranslationDictio
         return dict.auth.verificationRequiredNotice;
       case 'RECOVERY_INVALID_OR_EXPIRED':
         return dict.auth.recoveryNeutralError;
+      case 'RECOVERY_UNAVAILABLE':
+        return dict.auth.recoveryUnavailableBody ?? dict.auth.recoveryNeutralError;
+      case 'PASSWORD_MISMATCH':
+        return dict.validation.passwordMismatch;
+      case 'PASSWORD_POLICY':
+        return dict.validation.simulationPasswordPolicy ?? dict.validation.passwordMin8;
+      case 'SETUP_BUSY':
+        return dict.auth.setupBusyNotice ?? dict.errors.serverUnavailable;
       case 'RATE_LIMITED':
+      case 'RATE_LIMIT':
         return dict.errors.rateLimited;
       case 'CONFLICT_REVISION':
         return dict.errors.conflictRevision;
+      case 'TEMPORARILY_UNAVAILABLE':
+        return dict.errors.serverUnavailable;
       case 'UNAVAILABLE':
+        if (error.shape.statusCode === 401) {
+          return dict.auth.simulationInvalidCredentials ?? dict.errors.unauthorizedAction;
+        }
         return dict.errors.serverUnavailable;
       case 'BACKEND_UNCONFIGURED':
         return dict.auth.apiConfigMissingBody;
@@ -3112,9 +3167,20 @@ export function validateHostedCaseIndexPage(raw: unknown, operationId: string): 
 
 /** A14 is an issued receipt and carries exact amounts as decimal strings. */
 export function validateHostedPaymentReceipt(raw: unknown, operationId: string, expectedCaseId: string): PaymentReceipt {
-  if (!isPlainObject(raw) || raw.caseId !== expectedCaseId || raw.currency !== 'BDT' || raw.isSimulated !== true) {
+  if (
+    !isPlainObject(raw) ||
+    raw.caseId !== expectedCaseId ||
+    typeof raw.currency !== 'string' ||
+    !/^[A-Z]{3}$/.test(raw.currency.trim()) ||
+    raw.isSimulated !== true
+  ) {
     throwUnexpectedResponse(operationId, 'A14 receipt identity, currency or simulation flag is invalid.');
   }
+  const currency = raw.currency.trim();
+  const status =
+    raw.status === undefined
+      ? undefined
+      : requireEnum(raw, 'status', VALID_PAYMENT_STATUSES, operationId, 'PaymentReceipt');
   const amount = (key: string): number => {
     const value = raw[key];
     if (typeof value !== 'string' || !/^\d+(?:\.\d{1,2})?$/.test(value)) {
@@ -3136,7 +3202,8 @@ export function validateHostedPaymentReceipt(raw: unknown, operationId: string, 
     caseId: expectedCaseId,
     caseRef: requireNonEmptyString(raw, 'caseRef', operationId, 'PaymentReceipt'),
     issuedAt: requireIsoTimestamp(raw, 'issuedAt', operationId, 'PaymentReceipt'),
-    subtotal, tax, total, currency: 'BDT', isSimulated: true,
+    subtotal, tax, total, currency, isSimulated: true,
+    ...(status ? { status } : {}),
     channel: optionalString(raw, 'channel', operationId, 'PaymentReceipt'),
     method: optionalString(raw, 'method', operationId, 'PaymentReceipt'),
     transactionRef: optionalString(raw, 'transactionRef', operationId, 'PaymentReceipt'),
@@ -3145,5 +3212,365 @@ export function validateHostedPaymentReceipt(raw: unknown, operationId: string, 
 }
 
 export function isValidSimulationLoginCode(value: string): boolean {
-  return /^\d{6}$/.test(value.trim());
+  return /^\d{6}$/.test(normalizeSimulationLoginCode(value));
+}
+
+export function validateSimulationManagedSessionPayload(
+  raw: unknown,
+  operationId: string,
+  nowMs = Date.now()
+): SimulationManagedSessionPayload {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Simulation session payload must be an object.');
+  }
+  const accessToken =
+    typeof raw.access_token === 'string' && raw.access_token.trim()
+      ? raw.access_token.trim()
+      : typeof raw.accessToken === 'string' && raw.accessToken.trim()
+        ? raw.accessToken.trim()
+        : '';
+  const refreshToken =
+    typeof raw.refresh_token === 'string' && raw.refresh_token.trim()
+      ? raw.refresh_token.trim()
+      : typeof raw.refreshToken === 'string' && raw.refreshToken.trim()
+        ? raw.refreshToken.trim()
+        : '';
+
+  if (!accessToken || !refreshToken) {
+    throwUnexpectedResponse(
+      operationId,
+      'Simulation session payload is missing required access_token or refresh_token.'
+    );
+  }
+
+  const tokenType =
+    typeof raw.token_type === 'string' && raw.token_type.trim()
+      ? raw.token_type.trim()
+      : typeof raw.tokenType === 'string' && raw.tokenType.trim()
+        ? raw.tokenType.trim()
+        : undefined;
+  const sessionId =
+    typeof raw.session_id === 'string' && raw.session_id.trim()
+      ? raw.session_id.trim()
+      : typeof raw.sessionId === 'string' && raw.sessionId.trim()
+        ? raw.sessionId.trim()
+        : undefined;
+
+  let expiresIn: number | undefined;
+  const rawExpiresIn = raw.expires_in ?? raw.expiresIn;
+  if (rawExpiresIn !== undefined && rawExpiresIn !== null) {
+    if (typeof rawExpiresIn !== 'number' || !Number.isFinite(rawExpiresIn) || rawExpiresIn <= 0) {
+      throwUnexpectedResponse(operationId, 'Simulation session payload has invalid expires_in.');
+    }
+    expiresIn = rawExpiresIn;
+  }
+
+  let expiresAt: number | string | undefined;
+  const rawExpiresAt = raw.expires_at ?? raw.expiresAt;
+  if (rawExpiresAt !== undefined && rawExpiresAt !== null) {
+    if (typeof rawExpiresAt === 'number') {
+      if (!Number.isFinite(rawExpiresAt) || rawExpiresAt <= 0) {
+        throwUnexpectedResponse(operationId, 'Simulation session payload has invalid numeric expires_at.');
+      }
+      expiresAt = rawExpiresAt;
+    } else if (typeof rawExpiresAt === 'string' && rawExpiresAt.trim() && !Number.isNaN(Date.parse(rawExpiresAt))) {
+      expiresAt = rawExpiresAt.trim();
+    } else {
+      throwUnexpectedResponse(operationId, 'Simulation session payload has invalid expires_at.');
+    }
+  }
+
+  const jwtExpiryIso = parseJwtExpiryIso(accessToken);
+  const resolvedExpiryMs =
+    typeof expiresAt === 'number'
+      ? expiresAt > 1e12
+        ? expiresAt
+        : expiresAt * 1000
+      : typeof expiresAt === 'string'
+        ? Date.parse(expiresAt)
+        : jwtExpiryIso
+          ? Date.parse(jwtExpiryIso)
+          : expiresIn
+            ? nowMs + expiresIn * 1000
+            : NaN;
+
+  if (!Number.isFinite(resolvedExpiryMs) || resolvedExpiryMs <= nowMs) {
+    throw new ApiClientError({
+      code: 'SESSION_EXPIRED',
+      message: 'Simulation session payload does not have a valid future expiry.',
+      operationId,
+      statusCode: 401,
+    });
+  }
+
+  return {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    ...(tokenType ? { token_type: tokenType } : {}),
+    ...(expiresIn !== undefined ? { expires_in: expiresIn } : {}),
+    ...(expiresAt !== undefined ? { expires_at: expiresAt } : {}),
+    ...(sessionId ? { session_id: sessionId } : {}),
+  };
+}
+
+export function validateSimulationFirstTimeResponse(
+  raw: unknown,
+  operationId: string
+): SimulationFirstTimeResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'First-time simulation response must be an object.');
+  }
+  const next = requireNonEmptyString(raw, 'next', operationId, 'SimulationFirstTimeResponse').toUpperCase();
+  if (next === 'CREATE_PASSWORD') {
+    const setupToken = requireNonEmptyString(
+      raw,
+      'setupToken',
+      operationId,
+      'SimulationFirstTimeResponse'
+    );
+    const expiresAt = optionalIsoTimestamp(
+      raw,
+      'expiresAt',
+      operationId,
+      'SimulationFirstTimeResponse'
+    );
+    const expiresInSeconds = optionalNonNegativeNumber(
+      raw,
+      'expiresInSeconds',
+      operationId,
+      'SimulationFirstTimeResponse'
+    );
+    const caseId = optionalString(raw, 'caseId', operationId, 'SimulationFirstTimeResponse');
+    return {
+      next: 'CREATE_PASSWORD',
+      setupToken,
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(expiresInSeconds !== undefined ? { expiresInSeconds } : {}),
+      ...(caseId && caseId.trim() ? { caseId: caseId.trim() } : {}),
+    };
+  }
+  if (next === 'LOGIN') {
+    return { next: 'LOGIN' };
+  }
+  throwUnexpectedResponse(
+    operationId,
+    `First-time simulation response has unsupported next step "${next}".`
+  );
+}
+
+export function validateSimulationSetPasswordResponse(
+  raw: unknown,
+  operationId: string
+): SimulationSetPasswordResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Set-password simulation response must be an object.');
+  }
+  const next = requireNonEmptyString(
+    raw,
+    'next',
+    operationId,
+    'SimulationSetPasswordResponse'
+  ).toUpperCase();
+  if (next !== 'PROFILE') {
+    throwUnexpectedResponse(
+      operationId,
+      `Set-password simulation response returned unexpected next step "${next}".`
+    );
+  }
+  const session = validateSimulationManagedSessionPayload(raw.session, operationId);
+  const caseId = optionalString(raw, 'caseId', operationId, 'SimulationSetPasswordResponse');
+  return {
+    next: 'PROFILE',
+    session,
+    ...(caseId && caseId.trim() ? { caseId: caseId.trim() } : {}),
+  };
+}
+
+export function validateSimulationLoginResponse(
+  raw: unknown,
+  operationId: string
+): SimulationLoginResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Simulation login response must be an object.');
+  }
+  const nextRaw = optionalString(raw, 'next', operationId, 'SimulationLoginResponse');
+  if (nextRaw && nextRaw.trim().toUpperCase() !== 'PROFILE') {
+    throwUnexpectedResponse(
+      operationId,
+      `Simulation login response returned unexpected next step "${nextRaw}".`
+    );
+  }
+  const sessionSource = isPlainObject(raw.session) ? raw.session : raw;
+  const session = validateSimulationManagedSessionPayload(sessionSource, operationId);
+  const caseId = optionalString(raw, 'caseId', operationId, 'SimulationLoginResponse');
+  return {
+    ...(nextRaw ? { next: 'PROFILE' as const } : {}),
+    session,
+    ...(caseId && caseId.trim() ? { caseId: caseId.trim() } : {}),
+  };
+}
+
+export function validateSimulationForgotPasswordResponse(
+  raw: unknown,
+  operationId: string
+): SimulationForgotPasswordResponse {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Forgot-password simulation response must be an object.');
+  }
+  const code = optionalString(raw, 'code', operationId, 'SimulationForgotPasswordResponse');
+  const message = optionalString(raw, 'message', operationId, 'SimulationForgotPasswordResponse');
+  return {
+    available: false,
+    ...(code ? { code } : {}),
+    ...(message ? { message } : {}),
+  };
+}
+
+export function validateSimulationCaseProfileProjection(
+  raw: unknown,
+  operationId: string,
+  expectedCaseId: string
+): SimulationCaseProfileProjection {
+  if (!isPlainObject(raw)) {
+    throwUnexpectedResponse(operationId, 'Simulation case profile payload must be an object.');
+  }
+  const caseId = requireNonEmptyString(raw, 'caseId', operationId, 'SimulationCaseProfile');
+  if (caseId !== expectedCaseId) {
+    throwUnexpectedResponse(
+      operationId,
+      `Simulation case profile caseId mismatch (expected ${expectedCaseId}, got ${caseId}).`
+    );
+  }
+  const clientRef = requireNonEmptyString(raw, 'clientRef', operationId, 'SimulationCaseProfile');
+  const applicationVersionId = requireNonEmptyString(
+    raw,
+    'applicationVersionId',
+    operationId,
+    'SimulationCaseProfile'
+  );
+  const reference = requireNonEmptyString(raw, 'reference', operationId, 'SimulationCaseProfile');
+  const status = requireNonEmptyString(raw, 'status', operationId, 'SimulationCaseProfile');
+  const officeStage = requireNonEmptyString(
+    raw,
+    'officeStage',
+    operationId,
+    'SimulationCaseProfile'
+  );
+  const allowedActions = Array.isArray(raw.allowedActions)
+    ? requireStringArray(raw, 'allowedActions', operationId, 'SimulationCaseProfile')
+    : [];
+
+  if (!isPlainObject(raw.personal)) {
+    throwUnexpectedResponse(operationId, 'Simulation case profile is missing personal details.');
+  }
+  const personalRaw = raw.personal;
+  const fullNameEn =
+    optionalString(personalRaw, 'fullNameEn', operationId, 'SimulationCaseProfile.personal') ??
+    optionalString(personalRaw, 'fullName', operationId, 'SimulationCaseProfile.personal');
+  const personal = {
+    ...(fullNameEn && fullNameEn.trim() ? { fullNameEn: fullNameEn.trim() } : {}),
+    ...(optionalString(personalRaw, 'fullNameBn', operationId, 'SimulationCaseProfile.personal')
+      ? { fullNameBn: String(personalRaw.fullNameBn).trim() }
+      : {}),
+    ...(optionalString(personalRaw, 'phone', operationId, 'SimulationCaseProfile.personal')
+      ? { phone: String(personalRaw.phone).trim() }
+      : {}),
+    ...(optionalString(personalRaw, 'passportNumber', operationId, 'SimulationCaseProfile.personal')
+      ? { passportNumber: String(personalRaw.passportNumber).trim() }
+      : {}),
+    ...(optionalString(personalRaw, 'nationality', operationId, 'SimulationCaseProfile.personal')
+      ? { nationality: String(personalRaw.nationality).trim() }
+      : {}),
+    ...(optionalString(personalRaw, 'dateOfBirth', operationId, 'SimulationCaseProfile.personal')
+      ? { dateOfBirth: String(personalRaw.dateOfBirth).trim() }
+      : {}),
+  };
+
+  let submittingCompany: SimulationCaseProfileProjection['submittingCompany'];
+  if (raw.submittingCompany !== undefined && raw.submittingCompany !== null) {
+    if (!isPlainObject(raw.submittingCompany)) {
+      throwUnexpectedResponse(operationId, 'Simulation case profile submittingCompany must be an object.');
+    }
+    const scName =
+      optionalString(raw.submittingCompany, 'name', operationId, 'SimulationCaseProfile.submittingCompany') ??
+      optionalString(raw.submittingCompany, 'companyName', operationId, 'SimulationCaseProfile.submittingCompany');
+    if (scName && scName.trim()) {
+      const reg = optionalString(
+        raw.submittingCompany,
+        'registrationNumber',
+        operationId,
+        'SimulationCaseProfile.submittingCompany'
+      );
+      submittingCompany = {
+        name: scName.trim(),
+        ...(reg && reg.trim() ? { registrationNumber: reg.trim() } : {}),
+      };
+    }
+  }
+
+  let declaredEmployer: SimulationCaseProfileProjection['declaredEmployer'];
+  if (raw.declaredEmployer !== undefined && raw.declaredEmployer !== null) {
+    if (!isPlainObject(raw.declaredEmployer)) {
+      throwUnexpectedResponse(operationId, 'Simulation case profile declaredEmployer must be an object.');
+    }
+    const empName =
+      optionalString(raw.declaredEmployer, 'name', operationId, 'SimulationCaseProfile.declaredEmployer') ??
+      optionalString(raw.declaredEmployer, 'employerName', operationId, 'SimulationCaseProfile.declaredEmployer');
+    if (empName && empName.trim()) {
+      const city = optionalString(raw.declaredEmployer, 'city', operationId, 'SimulationCaseProfile.declaredEmployer');
+      const roleTitle = optionalString(
+        raw.declaredEmployer,
+        'roleTitle',
+        operationId,
+        'SimulationCaseProfile.declaredEmployer'
+      );
+      declaredEmployer = {
+        name: empName.trim(),
+        ...(city && city.trim() ? { city: city.trim() } : {}),
+        ...(roleTitle && roleTitle.trim() ? { roleTitle: roleTitle.trim() } : {}),
+      };
+    }
+  }
+
+  if (!Array.isArray(raw.documents)) {
+    throwUnexpectedResponse(operationId, 'Simulation case profile must include a documents array.');
+  }
+  const documents: SimulationProfileDocument[] = raw.documents.map((item) => {
+    if (!isPlainObject(item)) {
+      throwUnexpectedResponse(operationId, 'Simulation case profile document entry must be an object.');
+    }
+    const fileId = requireNonEmptyString(item, 'fileId', operationId, 'SimulationProfileDocument');
+    const fieldId = requireNonEmptyString(item, 'fieldId', operationId, 'SimulationProfileDocument');
+    const docRef = requireNonEmptyString(item, 'reference', operationId, 'SimulationProfileDocument');
+    const result = requireNonEmptyString(item, 'result', operationId, 'SimulationProfileDocument');
+    const version = requireFiniteNumber(item, 'version', operationId, 'SimulationProfileDocument');
+    const simulatedReference = requireBoolean(
+      item,
+      'simulatedReference',
+      operationId,
+      'SimulationProfileDocument'
+    );
+    return {
+      fileId,
+      fieldId,
+      reference: docRef,
+      result,
+      version,
+      simulatedReference,
+    };
+  });
+
+  return {
+    clientRef,
+    caseId,
+    applicationVersionId,
+    reference,
+    personal,
+    ...(submittingCompany ? { submittingCompany } : {}),
+    ...(declaredEmployer ? { declaredEmployer } : {}),
+    documents,
+    status,
+    officeStage,
+    allowedActions,
+  };
 }

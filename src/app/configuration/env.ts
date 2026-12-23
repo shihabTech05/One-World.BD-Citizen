@@ -14,13 +14,39 @@ export interface AppRuntimeConfig {
   readonly credentialsMode: ApiCredentialsMode;
   readonly isProduction: boolean;
   readonly useDevSandbox: boolean;
+  /** Explicit simulation login integration; production requires its release flag and pinned API. */
+  readonly simulationIntegrationMode: boolean;
   readonly configurationStatus: ApiConfigurationStatus;
   readonly configurationIssue: string | null;
   readonly appVersion: string;
 }
 
 export const APPROVED_PRODUCTION_SUPABASE_HOST = 'kxnwyeqyutuedowmrjll.supabase.co';
+export const APPROVED_MANAGED_AUTH_ORIGIN = 'https://kxnwyeqyutuedowmrjll.supabase.co';
 export const APPROVED_PRODUCTION_API_PATH = '/functions/v1/owbd-api';
+export const APPROVED_PRODUCTION_API_URL = `https://${APPROVED_PRODUCTION_SUPABASE_HOST}${APPROVED_PRODUCTION_API_PATH}`;
+export const APPROVED_CANDIDATE_API_PATH = '/functions/v1/owbd-api-candidate';
+export const APPROVED_CANDIDATE_API_URL = `https://${APPROVED_PRODUCTION_SUPABASE_HOST}${APPROVED_CANDIDATE_API_PATH}`;
+
+export function isApprovedCandidateApiUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim().replace(/\/+$/, ''));
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.hostname.toLowerCase() !== APPROVED_PRODUCTION_SUPABASE_HOST
+    ) {
+      return false;
+    }
+    return (
+      parsed.pathname === APPROVED_CANDIDATE_API_PATH ||
+      parsed.pathname.startsWith(`${APPROVED_CANDIDATE_API_PATH}/`)
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function isApprovedProductionHost(
   hostname: string,
@@ -44,7 +70,8 @@ export function isApprovedProductionHost(
 export function validateConfiguredApiUrl(
   rawValue: string,
   isProduction: boolean,
-  extraAllowedHosts: readonly string[] = []
+  extraAllowedHosts: readonly string[] = [],
+  options?: { readonly allowCandidateSimulation?: boolean }
 ): { validUrl: string; issue: string | null } {
   const trimmed = rawValue.trim().replace(/\/+$/, '');
   if (!trimmed) {
@@ -89,7 +116,17 @@ export function validateConfiguredApiUrl(
     };
   }
 
-  if (/\/functions\/v1\/owbd-api-(candidate|acceptance)(\/|$)/i.test(parsed.pathname)) {
+  const allowExactCandidate =
+    !isProduction &&
+    Boolean(options?.allowCandidateSimulation) &&
+    parsed.protocol === 'https:' &&
+    parsed.hostname.toLowerCase() === APPROVED_PRODUCTION_SUPABASE_HOST &&
+    parsed.pathname === APPROVED_CANDIDATE_API_PATH;
+
+  if (
+    /\/functions\/v1\/owbd-api-(candidate|acceptance)(\/|$)/i.test(parsed.pathname) &&
+    !allowExactCandidate
+  ) {
     return {
       validUrl: '',
       issue: 'VITE_API_BASE_URL must not target candidate or acceptance Edge Functions.',
@@ -103,7 +140,12 @@ export function validateConfiguredApiUrl(
         issue: 'VITE_API_BASE_URL targets an unapproved Supabase project ref.',
       };
     }
-    if (parsed.pathname !== '' && parsed.pathname !== '/' && parsed.pathname !== APPROVED_PRODUCTION_API_PATH) {
+    const allowedSupabasePath =
+      parsed.pathname === '' ||
+      parsed.pathname === '/' ||
+      parsed.pathname === APPROVED_PRODUCTION_API_PATH ||
+      allowExactCandidate;
+    if (!allowedSupabasePath) {
       return {
         validUrl: '',
         issue: 'Supabase VITE_API_BASE_URL must target the authoritative /functions/v1/owbd-api path.',
@@ -208,12 +250,21 @@ function resolveCredentialsMode(
 }
 
 export const APP_VERSION = 'R3.2.2';
-export const APP_REVISION = 'B01-V1.5';
+export const APP_REVISION = 'B01-V1.6';
 
 export function evaluateApiConfiguration(
   env: Record<string, string | boolean | undefined>
 ): AppRuntimeConfig {
   const isProduction = Boolean(env.PROD);
+  const releaseChannel = String(env.VITE_RELEASE_CHANNEL ?? '').trim().toLowerCase();
+  const candidateSimulationOptIn =
+    !isProduction &&
+    releaseChannel !== 'certified-production' &&
+    String(env.VITE_ENABLE_CANDIDATE_SIMULATION_MODE ?? '').trim().toLowerCase() === 'true';
+  const productionSimulationLoginOptIn =
+    isProduction &&
+    String(env.VITE_ENABLE_PRODUCTION_SIMULATION_LOGIN ?? '').trim().toLowerCase() === 'true';
+
   const rawApiBaseUrl = String(env.VITE_API_BASE_URL ?? '');
   const rawSupabaseUrl = String(env.VITE_SUPABASE_URL ?? '');
   const rawSupabaseAnonKey = String(env.VITE_SUPABASE_ANON_KEY ?? '');
@@ -225,7 +276,12 @@ export function evaluateApiConfiguration(
     .map((h) => h.trim())
     .filter(Boolean);
 
-  const { validUrl, issue } = validateConfiguredApiUrl(rawApiBaseUrl, isProduction, extraAllowedHosts);
+  const { validUrl, issue } = validateConfiguredApiUrl(
+    rawApiBaseUrl,
+    isProduction,
+    extraAllowedHosts,
+    { allowCandidateSimulation: candidateSimulationOptIn }
+  );
   const supabaseUrlCheck = validateConfiguredSupabaseUrl(
     rawSupabaseUrl,
     isProduction,
@@ -242,6 +298,7 @@ export function evaluateApiConfiguration(
       credentialsMode: 'omit',
       isProduction,
       useDevSandbox: false,
+      simulationIntegrationMode: false,
       configurationStatus: 'INVALID_API_URL',
       configurationIssue: issue,
       appVersion: APP_VERSION,
@@ -257,6 +314,7 @@ export function evaluateApiConfiguration(
       credentialsMode: 'omit',
       isProduction,
       useDevSandbox: false,
+      simulationIntegrationMode: false,
       configurationStatus: 'INVALID_API_URL',
       configurationIssue: supabaseUrlCheck.issue.replace('VITE_API_BASE_URL', 'VITE_SUPABASE_URL'),
       appVersion: APP_VERSION,
@@ -272,6 +330,7 @@ export function evaluateApiConfiguration(
       credentialsMode: 'omit',
       isProduction,
       useDevSandbox: false,
+      simulationIntegrationMode: false,
       configurationStatus: 'INVALID_API_URL',
       configurationIssue: supabaseKeyCheck.issue,
       appVersion: APP_VERSION,
@@ -279,6 +338,9 @@ export function evaluateApiConfiguration(
   }
 
   const managedAuthReady = Boolean(supabaseUrlCheck.validUrl && supabaseKeyCheck.validKey);
+  const simulationIntegrationMode =
+    (candidateSimulationOptIn && validUrl === APPROVED_CANDIDATE_API_URL) ||
+    (productionSimulationLoginOptIn && validUrl === APPROVED_PRODUCTION_API_URL);
 
   if (validUrl || managedAuthReady) {
     return {
@@ -289,6 +351,7 @@ export function evaluateApiConfiguration(
       credentialsMode: resolveCredentialsMode(rawCredentialsMode, validUrl),
       isProduction,
       useDevSandbox: false,
+      simulationIntegrationMode,
       configurationStatus: 'CONFIGURED_REMOTE',
       configurationIssue: null,
       appVersion: APP_VERSION,
@@ -305,6 +368,7 @@ export function evaluateApiConfiguration(
       credentialsMode: 'omit',
       isProduction: true,
       useDevSandbox: false,
+      simulationIntegrationMode: false,
       configurationStatus: 'MISSING_PRODUCTION_API_URL',
       configurationIssue:
         'Authoritative Citizen API URL (VITE_API_BASE_URL) is not configured for production.',
@@ -321,6 +385,7 @@ export function evaluateApiConfiguration(
       credentialsMode: 'omit',
       isProduction: false,
       useDevSandbox: false,
+      simulationIntegrationMode: false,
       configurationStatus: 'MISSING_PRODUCTION_API_URL',
       configurationIssue:
         'Development sandbox is disabled and VITE_API_BASE_URL is not configured.',
@@ -336,6 +401,7 @@ export function evaluateApiConfiguration(
     credentialsMode: 'include',
     isProduction: false,
     useDevSandbox: true,
+    simulationIntegrationMode: false,
     configurationStatus: 'DEV_SANDBOX',
     configurationIssue: null,
     appVersion: APP_VERSION,
@@ -348,6 +414,8 @@ export const appConfig: AppRuntimeConfig = evaluateApiConfiguration(metaEnv);
 
 export const BRAND_ASSETS = {
   heroCorridor: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/hero_citizen_corridor_1797139517538.jpg`,
+  heroCorridorArch: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/hero_dhaka_belgrade_arch_1798007013208.jpg`,
+  dossierOfficeDesk: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/dossier_office_desk_arch_1798007013254.jpg`,
   wellbeingBanner: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/wellbeing_guidance_banner_1797139517618.jpg`,
   officeCoordination: `${String(metaEnv.BASE_URL ?? '/')}src/assets/images/office_coordination_editorial_1797139519540.jpg`,
 } as const;

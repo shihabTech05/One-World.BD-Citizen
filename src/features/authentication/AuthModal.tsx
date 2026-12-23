@@ -232,6 +232,13 @@ export function AuthModal() {
       fullWidth
       maxWidth={false}
       aria-labelledby="owbd-auth-modal-title"
+      sx={(theme) => ({
+        [theme.breakpoints.down('sm')]: {
+          '& .MuiDialog-container': {
+            alignItems: 'flex-end',
+          },
+        },
+      })}
       slotProps={{
         backdrop: {
           sx: {
@@ -259,8 +266,8 @@ export function AuthModal() {
               maxWidth: '100%',
               m: 0,
               maxHeight: 'calc(100dvh - 16px)',
-              borderTopLeftRadius: DESIGN_TOKENS.radius.lg,
-              borderTopRightRadius: DESIGN_TOKENS.radius.lg,
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
               borderBottomLeftRadius: 0,
               borderBottomRightRadius: 0,
               borderBottom: 'none',

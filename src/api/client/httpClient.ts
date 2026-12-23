@@ -1,6 +1,7 @@
 import {
   APPROVED_PRODUCTION_SUPABASE_HOST,
   appConfig,
+  isApprovedCandidateApiUrl,
   isApprovedProductionHost,
 } from '../../app/configuration/env';
 import type { AccountType, ApiErrorCode, ApiErrorShape } from '../contracts/types';
@@ -53,6 +54,8 @@ export interface RequestOptions<TBody = unknown, TResponse = unknown> {
   readonly responseValidator?: (raw: unknown, operationId: string) => TResponse;
   /** Explicit flag permitting HTTP 204 / empty 2xx / void payloads when no DTO response is expected. */
   readonly expectVoid?: boolean;
+  /** Narrowly scoped opt-in allowing non-production candidate v50 origin when explicitly enabled. */
+  readonly allowCandidateSimulation?: boolean;
 }
 
 export function resolveEndpointPath(
@@ -87,7 +90,13 @@ const KNOWN_ERROR_CODES = new Set<ApiErrorCode>([
   'SESSION_REVOKED',
   'CONTACT_VERIFICATION_REQUIRED',
   'RECOVERY_INVALID_OR_EXPIRED',
+  'RECOVERY_UNAVAILABLE',
   'RATE_LIMITED',
+  'RATE_LIMIT',
+  'PASSWORD_MISMATCH',
+  'PASSWORD_POLICY',
+  'SETUP_BUSY',
+  'TEMPORARILY_UNAVAILABLE',
   'FORBIDDEN',
   'NOT_FOUND',
   'CONFLICT_REVISION',
@@ -224,7 +233,11 @@ export function normalizeApiErrorEnvelope(
   const serverTime = meta && typeof meta.serverTime === 'string' ? meta.serverTime : undefined;
 
   const retryAfterSeconds =
-    typeof nested.retryAfterSeconds === 'number' ? nested.retryAfterSeconds : undefined;
+    typeof nested.retryAfterSeconds === 'number'
+      ? nested.retryAfterSeconds
+      : typeof obj.retryAfterSeconds === 'number'
+        ? obj.retryAfterSeconds
+        : undefined;
 
   const retryable = typeof nested.retryable === 'boolean' ? nested.retryable : undefined;
 
@@ -369,6 +382,7 @@ export function assertSafeRemoteRequestOrigin(
     hasBearerToken: boolean;
     operationId: string;
     allowUnauthenticatedProbe?: boolean;
+    allowCandidateSimulation?: boolean;
   }
 ): void {
   let parsed: URL;
@@ -417,9 +431,14 @@ export function assertSafeRemoteRequestOrigin(
     });
   }
 
+  const candidatePermitted =
+    !appConfig.isProduction &&
+    (options.allowCandidateSimulation ?? appConfig.simulationIntegrationMode) &&
+    isApprovedCandidateApiUrl(baseUrl);
+
   const blockNonProdOrigin =
     options.hasBearerToken || (options.authRequired && !options.allowUnauthenticatedProbe);
-  if (blockNonProdOrigin && isAcceptanceOrCandidateApiUrl(baseUrl)) {
+  if (blockNonProdOrigin && isAcceptanceOrCandidateApiUrl(baseUrl) && !candidatePermitted) {
     throw new ApiClientError({
       code: 'BACKEND_UNCONFIGURED',
       message: 'Authenticated Citizen API requests cannot target acceptance or candidate endpoints.',
@@ -639,7 +658,9 @@ async function performSingleHttpFetch<TResponse, TBody>(
             ? (effectiveBody as FormData)
             : JSON.stringify(effectiveBody);
       const requireNoRedirect =
-        options.contract.authRequired || Boolean(options.accessToken);
+        options.contract.authRequired ||
+        Boolean(options.accessToken) ||
+        options.contract.path.startsWith('/account/simulation/');
       const response = await fetch(url, {
         method: options.contract.method,
         headers,
@@ -808,6 +829,7 @@ export async function executeRemoteHttpRequest<TResponse, TBody = unknown>(
     hasBearerToken: Boolean(options.accessToken),
     operationId: options.contract.operationId,
     allowUnauthenticatedProbe: Boolean(options.baseUrlOverride && !options.accessToken),
+    allowCandidateSimulation: options.allowCandidateSimulation,
   });
 
   if (options.contract.requiresIdempotency && !options.idempotencyKey) {

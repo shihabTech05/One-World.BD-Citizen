@@ -6,7 +6,6 @@ import {
   Container,
   Divider,
   Drawer,
-  Grid,
   IconButton,
   Link as MuiLink,
   List,
@@ -70,10 +69,9 @@ export function PublicLayout() {
         color="inherit"
         elevation={0}
         sx={{
-          backgroundColor: 'rgba(255, 255, 255, 0.92)',
-          backdropFilter: 'blur(12px)',
-          borderBottom: '1px solid',
-          borderColor: 'divider',
+          backgroundColor: 'rgba(255, 255, 255, 0.94)',
+          backdropFilter: 'blur(14px)',
+          borderBottom: '1px solid rgba(18, 32, 41, 0.09)',
         }}
       >
         <Container maxWidth="lg">
@@ -131,14 +129,14 @@ export function PublicLayout() {
                         right: 6,
                         bottom: 6,
                         height: '2px',
-                        borderRadius: '2px',
-                        backgroundColor: DESIGN_TOKENS.colors.brandPrimary,
+                        borderRadius: '1px',
+                        backgroundColor: active ? '#C9842E' : DESIGN_TOKENS.colors.brandPrimary,
                         transform: active ? 'scaleX(1)' : 'scaleX(0)',
-                        transformOrigin: 'center',
-                        transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+                        transformOrigin: 'left center',
+                        transition: 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
                       },
                       '&:hover': {
-                        color: DESIGN_TOKENS.colors.brandPrimary,
+                        color: '#0E202B',
                         '&::after': {
                           transform: 'scaleX(1)',
                         },
@@ -167,7 +165,13 @@ export function PublicLayout() {
                   variant="contained"
                   size="medium"
                   endIcon={<ArrowForwardIcon sx={{ fontSize: 17 }} />}
-                  sx={{ display: { xs: 'none', md: 'inline-flex' }, px: 2.25 }}
+                  sx={{
+                    display: { xs: 'none', md: 'inline-flex' },
+                    px: 2.25,
+                    borderRadius: '6px',
+                    backgroundColor: '#0E202B',
+                    '&:hover': { backgroundColor: '#1E5F74' },
+                  }}
                 >
                   {dict.nav.portal}
                 </Button>
@@ -178,7 +182,13 @@ export function PublicLayout() {
                   variant="contained"
                   size="medium"
                   startIcon={<LoginOutlinedIcon sx={{ fontSize: 18 }} />}
-                  sx={{ display: { xs: 'none', md: 'inline-flex' }, px: 2.25 }}
+                  sx={{
+                    display: { xs: 'none', md: 'inline-flex' },
+                    px: 2.25,
+                    borderRadius: '6px',
+                    backgroundColor: '#0E202B',
+                    '&:hover': { backgroundColor: '#1E5F74' },
+                  }}
                 >
                   {dict.nav.signIn}
                 </Button>
@@ -293,168 +303,190 @@ export function PublicLayout() {
         <Outlet />
       </Box>
 
-      {/* Unified Institutional Footer */}
+      {/* Architectural Obsidian Footer */}
       <Box
         component="footer"
         sx={{
           mt: 'auto',
-          borderTop: '1px solid',
-          borderColor: 'divider',
-          backgroundColor: 'background.paper',
-          py: { xs: 5, md: 7 },
+          borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+          backgroundColor: '#09141C',
+          color: '#E6EDF2',
+          py: { xs: 4.5, md: 5.5 },
         }}
       >
         <Container maxWidth="lg">
-          <Grid container spacing={{ xs: 4, md: 5 }}>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <BrandIdentity variant="document" to="/" />
-              <Typography
-                variant="subtitle1"
-                sx={{ mt: 2, fontWeight: 600, color: DESIGN_TOKENS.colors.inkPrimary }}
-              >
-                {dict.brand.tagline}
-              </Typography>
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{ mt: 1.25, maxWidth: 500, lineHeight: 1.7 }}
-              >
-                {dict.brand.disclaimer}
-              </Typography>
-            </Grid>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={2.5}
+            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
+          >
+            <BrandIdentity variant="header" to="/" tone="dark" />
 
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, mb: 1.5, color: DESIGN_TOKENS.colors.inkPrimary }}
+            <Stack
+              direction="row"
+              spacing={{ xs: 2.25, sm: 3.5 }}
+              useFlexGap
+              sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <MuiLink
+                component={RouterLink}
+                to="/"
+                underline="none"
+                sx={{
+                  minHeight: { xs: 44, sm: 'auto' },
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  fontSize: '0.875rem',
+                  fontWeight: 500,
+                  color: 'rgba(226, 232, 240, 0.78)',
+                  transition: 'color 150ms ease',
+                  '&:hover': { color: '#E5AE61' },
+                  '&:focus-visible': {
+                    outline: '2px solid #E5AE61',
+                    outlineOffset: 3,
+                    borderRadius: '4px',
+                  },
+                }}
               >
-                {dict.publicHome.footerPortalGroup}
-              </Typography>
-              <Stack spacing={0.25}>
+                {dict.nav.home}
+              </MuiLink>
+              <MuiLink
+                component={RouterLink}
+                to="/wellbeing"
+                underline="none"
+                sx={{
+                  minHeight: { xs: 44, sm: 'auto' },
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  fontSize: '0.875rem',
+                  fontWeight: 500,
+                  color: 'rgba(226, 232, 240, 0.78)',
+                  transition: 'color 150ms ease',
+                  '&:hover': { color: '#E5AE61' },
+                  '&:focus-visible': {
+                    outline: '2px solid #E5AE61',
+                    outlineOffset: 3,
+                    borderRadius: '4px',
+                  },
+                }}
+              >
+                {dict.nav.wellbeing}
+              </MuiLink>
+              {isAuthenticated ? (
                 <MuiLink
                   component={RouterLink}
-                  to="/"
-                  underline="hover"
-                  color="text.secondary"
+                  to={portalDestination}
+                  underline="none"
                   sx={{
-                    py: 0.75,
+                    minHeight: { xs: 44, sm: 'auto' },
                     display: 'inline-flex',
                     alignItems: 'center',
-                    minHeight: 44,
-                    fontSize: '0.9375rem',
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                    color: '#E5AE61',
                     transition: 'color 150ms ease',
-                    '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
+                    '&:hover': { color: '#F5CB8B' },
+                    '&:focus-visible': {
+                      outline: '2px solid #E5AE61',
+                      outlineOffset: 3,
+                      borderRadius: '4px',
+                    },
                   }}
                 >
-                  {dict.nav.home}
+                  {dict.nav.portal}
                 </MuiLink>
-                <MuiLink
-                  component={RouterLink}
-                  to="/wellbeing"
-                  underline="hover"
-                  color="text.secondary"
-                  sx={{
-                    py: 0.75,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    minHeight: 44,
-                    fontSize: '0.9375rem',
-                    transition: 'color 150ms ease',
-                    '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
-                  }}
-                >
-                  {dict.nav.wellbeing}
-                </MuiLink>
-              </Stack>
-            </Grid>
-
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-              <Typography
-                variant="subtitle2"
-                sx={{ fontWeight: 700, mb: 1.5, color: DESIGN_TOKENS.colors.inkPrimary }}
-              >
-                {dict.publicHome.footerAccessGroup}
-              </Typography>
-              <Stack spacing={0.25}>
-                {isAuthenticated ? (
+              ) : (
+                <>
                   <MuiLink
                     component={RouterLink}
-                    to={portalDestination}
-                    underline="hover"
-                    color="text.secondary"
+                    to="/auth/login"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openAuthModal('login');
+                    }}
+                    underline="none"
                     sx={{
-                      py: 0.75,
+                      minHeight: { xs: 44, sm: 'auto' },
                       display: 'inline-flex',
                       alignItems: 'center',
-                      minHeight: 44,
-                      fontSize: '0.9375rem',
+                      fontSize: '0.875rem',
+                      fontWeight: 500,
+                      color: 'rgba(226, 232, 240, 0.78)',
                       transition: 'color 150ms ease',
-                      '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
+                      '&:hover': { color: '#E5AE61' },
+                      '&:focus-visible': {
+                        outline: '2px solid #E5AE61',
+                        outlineOffset: 3,
+                        borderRadius: '4px',
+                      },
                     }}
                   >
-                    {dict.nav.portal}
+                    {dict.nav.signIn}
                   </MuiLink>
-                ) : (
-                  <>
-                    <MuiLink
-                      component={RouterLink}
-                      to="/auth/login"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openAuthModal('login');
-                      }}
-                      underline="hover"
-                      color="text.secondary"
-                      sx={{
-                        py: 0.75,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        minHeight: 44,
-                        fontSize: '0.9375rem',
-                        transition: 'color 150ms ease',
-                        '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
-                      }}
-                    >
-                      {dict.nav.signIn}
-                    </MuiLink>
-                    <MuiLink
-                      component={RouterLink}
-                      to="/auth/activate"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openAuthModal('activate');
-                      }}
-                      underline="hover"
-                      color="text.secondary"
-                      sx={{
-                        py: 0.75,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        minHeight: 44,
-                        fontSize: '0.9375rem',
-                        transition: 'color 150ms ease',
-                        '&:hover': { color: DESIGN_TOKENS.colors.brandPrimary },
-                      }}
-                    >
-                      {dict.nav.activateClaim}
-                    </MuiLink>
-                  </>
-                )}
-              </Stack>
-            </Grid>
-          </Grid>
+                  <MuiLink
+                    component={RouterLink}
+                    to="/auth/activate"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openAuthModal('activate');
+                    }}
+                    underline="none"
+                    sx={{
+                      minHeight: { xs: 44, sm: 'auto' },
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      fontSize: '0.875rem',
+                      fontWeight: 500,
+                      color: 'rgba(226, 232, 240, 0.78)',
+                      transition: 'color 150ms ease',
+                      '&:hover': { color: '#E5AE61' },
+                      '&:focus-visible': {
+                        outline: '2px solid #E5AE61',
+                        outlineOffset: 3,
+                        borderRadius: '4px',
+                      },
+                    }}
+                  >
+                    {dict.nav.activateClaim}
+                  </MuiLink>
+                </>
+              )}
+            </Stack>
+          </Stack>
 
-          <Divider sx={{ my: 4 }} />
+          <Typography
+            variant="body2"
+            sx={{
+              mt: 2.75,
+              fontSize: '0.85rem',
+              color: 'rgba(203, 214, 223, 0.72)',
+              lineHeight: 1.6,
+              maxWidth: 780,
+            }}
+          >
+            {dict.brand.disclaimer}
+          </Typography>
+
+          <Divider sx={{ my: 2.75, borderColor: 'rgba(255, 255, 255, 0.1)' }} />
 
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
+            spacing={1}
             sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
           >
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ fontSize: '0.84rem', color: 'rgba(203, 214, 223, 0.68)' }}>
               © 2026 {dict.brand.copyright}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontSize: '0.84rem',
+                fontWeight: 500,
+                color: 'rgba(229, 174, 97, 0.9)',
+                letterSpacing: '0.01em',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {dict.publicHome.trustPoint4Value}
             </Typography>
           </Stack>

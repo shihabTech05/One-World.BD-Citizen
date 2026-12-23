@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { citizenApi } from '../../api/endpoints/citizenApi';
 import { formatUserFacingApiError } from '../../api/contracts/runtimeValidators';
 import { buildQueryScope, citizenQueryKeys } from '../../app/configuration/queryKeys';
+import { hasAccountPermission } from '../../app/configuration/sessionRules';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useLocalization } from '../../localization/i18n';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from '../../design-system/components/FeedbackStates';
@@ -18,23 +19,20 @@ export function ReportsPage() {
     [user, sessionGeneration]
   );
 
+  const canViewReports = hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS');
+
   const reportsQuery = useQuery({
     queryKey: citizenQueryKeys.reports(queryScope),
     queryFn: ({ signal }) => citizenApi.listReports(accessToken, signal),
-    enabled: Boolean(accessToken),
+    enabled: Boolean(accessToken && canViewReports),
   });
-
-  const dashboardHome = '/portal/individual';
 
   return (
     <Box>
       <PageHeader
+        compact
         title={dict.reports.title}
         subtitle={dict.reports.subtitle}
-        breadcrumbs={[
-          { label: dict.nav.portal, to: dashboardHome },
-          { label: dict.nav.reports },
-        ]}
       />
 
       {reportsQuery.isLoading ? (
