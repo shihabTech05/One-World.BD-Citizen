@@ -196,7 +196,15 @@ export function AuthModalShell({
           <Button
             type={formId ? 'submit' : 'button'}
             form={formId}
-            onClick={formId ? undefined : onSubmitClick}
+            onClick={
+              formId
+                ? undefined
+                : (event) => {
+                    // A navigation callback can mount a form before the browser runs its default action.
+                    event.preventDefault();
+                    onSubmitClick?.();
+                  }
+            }
             fullWidth
             disabled={submitDisabled}
             endIcon={<ArrowForwardIcon sx={{ fontSize: 19, flexShrink: 0 }} />}
