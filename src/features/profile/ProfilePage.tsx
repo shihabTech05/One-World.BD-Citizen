@@ -568,7 +568,7 @@ export function ProfilePage() {
                     setBucketFilter('ALL');
                     setSearchQuery('');
                   }}
-                  sx={{ minHeight: 30, px: 1, fontSize: '0.8rem', fontWeight: 600 }}
+                  sx={{ minHeight: { xs: 44, sm: 34 }, px: 1, fontSize: '0.8rem', fontWeight: 600 }}
                 >
                   {dict.common.clearFilters}
                 </Button>

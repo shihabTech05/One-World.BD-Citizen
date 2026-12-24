@@ -180,7 +180,7 @@ export function ApplicationsListPage() {
             size="small"
             variant="text"
             endIcon={<ChevronRightIcon sx={{ fontSize: 18 }} />}
-            sx={{ whiteSpace: 'nowrap', fontWeight: 600, minHeight: 40 }}
+            sx={{ whiteSpace: 'nowrap', fontWeight: 600, minHeight: 44 }}
             onClick={() => navigate(`/portal/applications/${row.applicationId}`)}
           >
             {dict.tracking.viewApplication}
@@ -290,6 +290,7 @@ export function ApplicationsListPage() {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 1.5,
+                  minHeight: 44,
                   py: 0.5,
                 }}
               >

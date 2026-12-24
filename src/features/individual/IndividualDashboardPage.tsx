@@ -393,7 +393,7 @@ export function IndividualDashboardPage() {
                         size="small"
                         variant="text"
                         onClick={() => setFilter('ALL')}
-                        sx={{ minHeight: 28, px: 1, fontSize: '0.78rem', fontWeight: 600 }}
+                        sx={{ minHeight: { xs: 44, sm: 34 }, px: 1, fontSize: '0.78rem', fontWeight: 600 }}
                       >
                         {dict.common.clearFilters}
                       </Button>
@@ -405,7 +405,7 @@ export function IndividualDashboardPage() {
                       to="/portal/applications"
                       size="small"
                       endIcon={<ArrowForwardIcon sx={{ fontSize: 15 }} />}
-                      sx={{ minHeight: 34, fontWeight: 600 }}
+                      sx={{ minHeight: { xs: 44, sm: 36 }, fontWeight: 600 }}
                     >
                       {dict.common.all}
                     </Button>

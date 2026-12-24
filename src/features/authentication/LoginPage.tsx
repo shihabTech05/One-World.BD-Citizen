@@ -1135,7 +1135,7 @@ export function LoginPage({
             to="/"
             variant="body2"
             underline="hover"
-            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+            sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
           >
             {dict.auth.backToHomeAction}
           </MuiLink>

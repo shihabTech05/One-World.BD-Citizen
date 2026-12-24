@@ -288,7 +288,7 @@ export function PortalLayout() {
               onClick={() => setMobileProfileOpen(false)}
               sx={{
                 width: '100%',
-                minHeight: 42,
+                minHeight: 44,
                 px: 1.25,
                 borderRadius: '10px',
                 display: 'flex',
@@ -312,7 +312,7 @@ export function PortalLayout() {
               onClick={handleSignOut}
               sx={{
                 width: '100%',
-                minHeight: 42,
+                minHeight: 44,
                 px: 1.25,
                 borderRadius: '10px',
                 display: 'flex',

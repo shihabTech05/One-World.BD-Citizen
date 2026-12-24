@@ -113,7 +113,23 @@ export function WellbeingPage() {
               {dict.common.backendContentEnglishNotice}
             </Alert>
           )}
-          <Grid container spacing={2} sx={{ alignItems: 'stretch' }}>
+          {articles.length === 0 ? (
+            <Card
+              variant="outlined"
+              sx={{
+                borderRadius: '14px',
+                borderColor: '#E4E9ED',
+                boxShadow: 'none',
+              }}
+            >
+              <CardContent sx={{ py: 5, px: 3, textAlign: 'center' }}>
+                <Typography variant="body1" color="text.secondary">
+                  {dict.common.noData}
+                </Typography>
+              </CardContent>
+            </Card>
+          ) : (
+            <Grid container spacing={2} sx={{ alignItems: 'stretch' }}>
             {articles.map((article) => (
               <Grid key={article.articleId} size={{ xs: 12, md: mdCols }}>
                 <Card
@@ -178,6 +194,7 @@ export function WellbeingPage() {
               </Grid>
             ))}
           </Grid>
+          )}
         </Box>
       )}
 

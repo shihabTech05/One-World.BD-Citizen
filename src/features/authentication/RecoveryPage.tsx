@@ -557,7 +557,7 @@ export function RecoveryPage({
                     onClick={() => onSwitchMode('login')}
                     variant="body2"
                     underline="hover"
-                    sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, fontWeight: 600 }}
+                    sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, fontWeight: 600 }}
                   >
                     {dict.common.back} · {dict.nav.signIn}
                   </MuiLink>
