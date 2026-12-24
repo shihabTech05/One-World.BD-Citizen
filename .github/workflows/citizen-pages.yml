@@ -77,6 +77,7 @@ jobs:
           VITE_API_BASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co/functions/v1/owbd-api'
           VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
           VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
+          OWBD_SYNTHETIC_TEST_CONFIG: ${{ secrets.OWBD_SYNTHETIC_TEST_CONFIG }}
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN || '' }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL || '' }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD || '' }}
