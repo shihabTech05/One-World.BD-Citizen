@@ -283,6 +283,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
           VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
+          OWBD_SYNTHETIC_TEST_CONFIG: ${{ secrets.OWBD_SYNTHETIC_TEST_CONFIG }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
           OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
