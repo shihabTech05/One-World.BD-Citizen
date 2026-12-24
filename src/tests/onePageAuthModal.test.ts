@@ -62,6 +62,16 @@ test('Reference Auth Modal: AuthModal hosts Login, Activate/Claim, and Recovery 
   assert.equal(shellSrc.includes('ArrowBackIcon'), true);
   assert.equal(shellSrc.includes('CloseIcon'), true);
   assert.equal(shellSrc.includes('ArrowForwardIcon'), true);
+  assert.ok(
+    shellSrc.includes("type={formId ? 'submit' : 'button'}"),
+    'Form-backed login actions must keep native submit behavior'
+  );
+  const cancelDefaultIndex = shellSrc.indexOf('event.preventDefault();');
+  const callbackIndex = shellSrc.indexOf('onSubmitClick?.();');
+  assert.ok(
+    cancelDefaultIndex >= 0 && callbackIndex > cancelDefaultIndex,
+    'Navigation callbacks must cancel the current click before a form transition'
+  );
 
   for (const key of [
     'forgotDetailsPrompt',
