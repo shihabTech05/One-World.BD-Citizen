@@ -270,7 +270,8 @@ jobs:
   # This isolated PR diagnostic is not a certified production release gate.
   # No credentials are printed, uploaded or passed to a non-authoritative origin.
   hosted_candidate_diagnostic:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: build
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
