@@ -86,7 +86,7 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release_channel }}" = "certified-production" ]; then
             echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
           elif [ "${{ vars.CERTIFIED_PRODUCTION_RELEASE }}" = "true" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
-            if npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"; then
+            if node scripts/with-synthetic-credentials.mjs npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"; then
               echo "release_channel=certified-production" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::Hosted certified-production gate is currently blocked; falling back to uncertified preview deployment (releaseChannel=preview, certifiedRelease=false)."
@@ -102,12 +102,13 @@ jobs:
           VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
           VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_SYNTHETIC_TEST_CONFIG: ${{ secrets.OWBD_SYNTHETIC_TEST_CONFIG }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
           OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
           OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
         run: |
-          npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
+          node scripts/with-synthetic-credentials.mjs npm run verify:release-gate -- --channel=certified-production --out="$RUNNER_TEMP/release-gate-report.json"
       - name: Build bundle
         env:
           VITE_PUBLIC_BASE: /One-World.BD-Citizen/
@@ -150,6 +151,7 @@ jobs:
           VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
           VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_SYNTHETIC_TEST_CONFIG: ${{ secrets.OWBD_SYNTHETIC_TEST_CONFIG }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL || '' }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD || '' }}
           OWBD_HOSTED_COMPANY_EMAIL: ${{ steps.channel.outputs.release_channel == 'certified-production' && secrets.OWBD_HOSTED_COMPANY_EMAIL || '' }}
@@ -158,7 +160,7 @@ jobs:
           grep -q '"version": "R3.2.2"' dist/release.json
           grep -q '"revision": "B01-V1.6"' dist/release.json
           grep -q '"releaseChannel": "${{ steps.channel.outputs.release_channel }}"' dist/release.json
-          npm run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
+          node scripts/with-synthetic-credentials.mjs npm run verify:release-gate -- --channel="${{ steps.channel.outputs.release_channel }}" --check-dist --out="$RUNNER_TEMP/release-gate-report.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -231,11 +233,12 @@ jobs:
           VITE_SUPABASE_URL: 'https://kxnwyeqyutuedowmrjll.supabase.co'
           VITE_SUPABASE_ANON_KEY: 'sb_publishable_IuJdJVxfH8_zoGgcw_hO5A_0GX7LQX-'
           OWBD_HOSTED_CITIZEN_TEST_TOKEN: ${{ secrets.OWBD_HOSTED_CITIZEN_TEST_TOKEN }}
+          OWBD_SYNTHETIC_TEST_CONFIG: ${{ secrets.OWBD_SYNTHETIC_TEST_CONFIG }}
           OWBD_HOSTED_INDIVIDUAL_EMAIL: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_EMAIL }}
           OWBD_HOSTED_INDIVIDUAL_PASSWORD: ${{ secrets.OWBD_HOSTED_INDIVIDUAL_PASSWORD }}
           OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
           OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
-        run: npm run verify:release-gate -- --channel=certified-production
+        run: node scripts/with-synthetic-credentials.mjs npm run verify:release-gate -- --channel=certified-production
       - name: Verify GitHub Actions publication source and current Main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -285,7 +288,7 @@ jobs:
           OWBD_HOSTED_COMPANY_EMAIL: ${{ secrets.OWBD_HOSTED_COMPANY_EMAIL }}
           OWBD_HOSTED_COMPANY_PASSWORD: ${{ secrets.OWBD_HOSTED_COMPANY_PASSWORD }}
           OWBD_DIAGNOSTIC_REPORT: ${{ runner.temp }}/candidate-diagnostic.json
-        run: node scripts/diagnose-hosted-candidate.mjs
+        run: node scripts/with-synthetic-credentials.mjs node scripts/diagnose-hosted-candidate.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

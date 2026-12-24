@@ -816,15 +816,37 @@ export const citizenApi = {
       await persistSandboxHttpOnlyCookie(session);
       return session;
     }
-    const session = await executeRemoteHttpRequest<AuthSession>({
+    const exchange = await executeRemoteHttpRequest<{ accessToken: string; refreshToken: string }>({
       contract,
       baseUrlOverride: options?.baseUrlOverride,
       body: { loginCode: code },
-      responseValidator: validateAuthSession,
+      responseValidator: (raw, operationId) => {
+        const session = (raw as { session?: { access_token?: unknown; refresh_token?: unknown } } | null)?.session;
+        if (!session || typeof session.access_token !== 'string' || !session.access_token ||
+            typeof session.refresh_token !== 'string' || !session.refresh_token) {
+          throw new ApiClientError({ code: 'UNEXPECTED_RESPONSE', message: 'Invalid simulation session exchange.',
+            operationId, statusCode: 502 });
+        }
+        return { accessToken: session.access_token, refreshToken: session.refresh_token };
+      },
     });
+    // Reuse managed Auth /user and A78 projection; never trust browser-local
+    // identities or derive permissions from the six-digit code.
+    let session: AuthSession | null;
+    try {
+      session = await managedAuthClient.getSession(exchange.accessToken);
+      if (!session || session.user.accountType !== 'INDIVIDUAL' || !session.user.accountActivated) {
+        throw new ApiClientError({ code: 'UNAUTHORIZED', message: 'Ineligible Citizen simulation account.',
+          operationId: contract.operationId, statusCode: 401 });
+      }
+    } catch (error) {
+      await managedAuthClient.logout(exchange.accessToken).catch(() => undefined);
+      throw error;
+    }
     const taggedSession: AuthSession = {
       ...session,
-      authMode: session.authMode ?? 'SIMULATION_CODE',
+      refreshToken: exchange.refreshToken,
+      authMode: 'SIMULATION_CODE',
     };
     registerSessionAccountContext(taggedSession);
     return taggedSession;
