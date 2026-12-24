@@ -91,4 +91,4 @@ try{
   }
  }
 } finally {report();}
-if(Object.values(checks).some(x=>x.status==='FAIL'))process.exitCode=1;
+if(Object.values(checks).some(x=>x.status==='FAIL'||x.status==='NOT_RUN'))process.exitCode=1;
