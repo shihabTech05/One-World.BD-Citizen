@@ -47,7 +47,7 @@ export function PageHeader({
           sx={{
             mb: compact ? { xs: 0.75, md: 1 } : 1.25,
             fontSize: '0.875rem',
-            '& .MuiBreadcrumbs-ol': { flexWrap: 'wrap', rowGap: 0.25 },
+            '& .MuiBreadcrumbs-ol': { flexWrap: 'wrap', rowGap: 0.25, alignItems: 'center' },
           }}
         >
           {breadcrumbs.map((crumb, idx) =>
@@ -58,7 +58,13 @@ export function PageHeader({
                 to={crumb.to}
                 underline="hover"
                 color="text.secondary"
-                sx={{ fontWeight: 500, fontSize: '0.875rem' }}
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  minHeight: { xs: 44, sm: 'auto' },
+                  fontWeight: 500,
+                  fontSize: '0.875rem',
+                }}
               >
                 {crumb.label}
               </MuiLink>

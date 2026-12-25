@@ -193,6 +193,7 @@ export function BrandIdentity({ variant = 'header', to, subtitle, tone = 'light'
         sx={{
           display: 'inline-flex',
           alignItems: 'center',
+          minHeight: { xs: 44, sm: 'auto' },
           textDecoration: 'none',
           borderRadius: 1,
           minWidth: 0,

@@ -407,8 +407,10 @@ export function PublicLayout() {
                     underline="none"
                     sx={{
                       minHeight: { xs: 44, sm: 'auto' },
+                      minWidth: { xs: 44, sm: 'auto' },
                       display: 'inline-flex',
                       alignItems: 'center',
+                      justifyContent: { xs: 'center', sm: 'flex-start' },
                       fontSize: '0.875rem',
                       fontWeight: 500,
                       color: 'rgba(226, 232, 240, 0.78)',
