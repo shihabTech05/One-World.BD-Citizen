@@ -44,8 +44,10 @@ test('V4.6 Batch A: PR #4 citizen-pages workflow parity and certified-only crede
   );
   assert.match(
     workflow,
-    /OWBD_HOSTED_COMPANY_PASSWORD:\s*\$\{\{\s*steps\.channel\.outputs\.release_channel\s*==\s*'certified-production'\s*&&\s*secrets\.OWBD_HOSTED_COMPANY_PASSWORD\s*\|\|\s*''\s*\}\}/
+    /OWBD_HOSTED_COMPANY_PASSWORD:\s*\$\{\{\s*steps\.channel\.outputs\.release_channel\s*==\s*'certified-production'\s*&&\s*secrets\.OWBD_SIMULATED_PASSWORD\s*\|\|\s*''\s*\}\}/
   );
+
+  assert.match(workflow, /OWBD_HOSTED_INDIVIDUAL_PASSWORD:\s*\$\{\{\s*steps\.channel\.outputs\.release_channel\s*==\s*'certified-production'\s*&&\s*secrets\.OWBD_SIMULATED_PASSWORD\s*\|\|\s*''\s*\}\}/);
 
   // Confirm competing Bun lockfile is absent and release gate blocks preview/offline promotion
   assert.equal(fs.existsSync(path.join(WORKSPACE_ROOT, 'bun.lock')), false);
