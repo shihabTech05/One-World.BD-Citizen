@@ -93,13 +93,13 @@ export function EvidenceResponsePage() {
   }, [scopeKey]);
 
   const appQuery = useQuery({
-    queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
+    queryKey: [...citizenQueryKeys.applicationDetail(queryScope, applicationId), language],
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId),
   });
 
   const requestsQuery = useQuery({
-    queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
+    queryKey: [...citizenQueryKeys.caseRequests(queryScope, applicationId), language],
     queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId),
   });

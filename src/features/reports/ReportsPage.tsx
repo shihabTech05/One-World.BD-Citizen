@@ -12,7 +12,7 @@ import { ReportViewer } from '../../design-system/components/ReportViewer';
 
 export function ReportsPage() {
   const { user, accessToken, sessionGeneration } = useAuth();
-  const { dict } = useLocalization();
+  const { dict, language } = useLocalization();
 
   const queryScope = useMemo(
     () => buildQueryScope(user, sessionGeneration),
@@ -22,8 +22,8 @@ export function ReportsPage() {
   const canViewReports = hasAccountPermission(user, 'VIEW_VERIFICATION_REPORTS');
 
   const reportsQuery = useQuery({
-    queryKey: citizenQueryKeys.reports(queryScope),
-    queryFn: ({ signal }) => citizenApi.listReports(accessToken, signal),
+    queryKey: [...citizenQueryKeys.reports(queryScope), language],
+    queryFn: ({ signal }) => citizenApi.listReports(accessToken, signal, { locale: language }),
     enabled: Boolean(accessToken && canViewReports),
   });
 

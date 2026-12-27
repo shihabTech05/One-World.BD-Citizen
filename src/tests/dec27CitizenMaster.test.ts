@@ -126,10 +126,13 @@ test('Dec27-03: Two company-assisted cases expose independent receipts with comp
   devSandboxServer.reset();
 });
 
-test('Dec27-04: ApplicationsListPage and IndividualDashboardPage pass active locale to /me/cases', () => {
+test('Dec27-04: Portal list, dashboard, profile, reports, detail, and evidence views pass active locale and key queries by language', () => {
   const listSrc = readSrc('src/features/applications/ApplicationsListPage.tsx');
   const dashSrc = readSrc('src/features/individual/IndividualDashboardPage.tsx');
   const profileSrc = readSrc('src/features/profile/ProfilePage.tsx');
+  const reportsSrc = readSrc('src/features/reports/ReportsPage.tsx');
+  const detailSrc = readSrc('src/features/tracking/ApplicationDetailPage.tsx');
+  const evidenceSrc = readSrc('src/features/tracking/EvidenceResponsePage.tsx');
 
   for (const [name, src] of [
     ['ApplicationsListPage.tsx', listSrc],
@@ -145,4 +148,24 @@ test('Dec27-04: ApplicationsListPage and IndividualDashboardPage pass active loc
       `${name} must include language in applications queryKey`
     );
   }
+
+  assert.ok(
+    reportsSrc.includes('citizenApi.listReports(accessToken, signal, { locale: language })'),
+    'ReportsPage.tsx must pass { locale: language } to listReports'
+  );
+  assert.ok(
+    reportsSrc.includes('[...citizenQueryKeys.reports(queryScope), language]'),
+    'ReportsPage.tsx must include language in reports queryKey'
+  );
+  assert.ok(
+    detailSrc.includes('[...citizenQueryKeys.applicationDetail(queryScope, applicationId), language]') &&
+      detailSrc.includes('[...citizenQueryKeys.caseRequests(queryScope, applicationId), language]') &&
+      detailSrc.includes('[...citizenQueryKeys.paymentReceipt(queryScope, applicationId), language]'),
+    'ApplicationDetailPage.tsx must scope queries by language'
+  );
+  assert.ok(
+    evidenceSrc.includes('[...citizenQueryKeys.applicationDetail(queryScope, applicationId), language]') &&
+      evidenceSrc.includes('[...citizenQueryKeys.caseRequests(queryScope, applicationId), language]'),
+    'EvidenceResponsePage.tsx must scope queries by language'
+  );
 });

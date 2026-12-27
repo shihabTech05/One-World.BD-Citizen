@@ -254,7 +254,7 @@ export function ApplicationDetailPage() {
   );
 
   const appQuery = useQuery({
-    queryKey: citizenQueryKeys.applicationDetail(queryScope, applicationId),
+    queryKey: [...citizenQueryKeys.applicationDetail(queryScope, applicationId), language],
     queryFn: ({ signal }) => citizenApi.getApplicationDetail(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId),
   });
@@ -273,7 +273,7 @@ export function ApplicationDetailPage() {
   });
 
   const requestsQuery = useQuery({
-    queryKey: citizenQueryKeys.caseRequests(queryScope, applicationId),
+    queryKey: [...citizenQueryKeys.caseRequests(queryScope, applicationId), language],
     queryFn: ({ signal }) => citizenApi.listCaseRequests(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(accessToken && applicationId && appQuery.data &&
       (!appQuery.data.trackingOnly || appQuery.data.allowedActions.includes('RESPOND_EVIDENCE'))),
@@ -315,7 +315,7 @@ export function ApplicationDetailPage() {
   }, [appQuery.data, appCanViewReceipt, receiptOpen]);
 
   const receiptQuery = useQuery({
-    queryKey: citizenQueryKeys.paymentReceipt(queryScope, applicationId),
+    queryKey: [...citizenQueryKeys.paymentReceipt(queryScope, applicationId), language],
     queryFn: ({ signal }) => citizenApi.getPaymentReceipt(accessToken, applicationId!, signal, { locale: language }),
     enabled: Boolean(receiptOpen && accessToken && applicationId && appCanViewReceipt),
     retry: false,

@@ -3289,7 +3289,7 @@ export const citizenApi = {
   async listReports(
     accessToken: string | null,
     signal?: AbortSignal,
-    options?: { baseUrlOverride?: string }
+    options?: { baseUrlOverride?: string; locale?: LanguageCode }
   ): Promise<VerificationReport[]> {
     if (SANDBOX_ENABLED && !options?.baseUrlOverride) {
       return runSandboxOperation(
