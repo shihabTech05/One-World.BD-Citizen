@@ -664,40 +664,6 @@ export function PublicHomePage() {
                 {dict.publicHome.applicationActionLabel}
               </Button>
             </Box>
-
-            <Box sx={{ mt: 2.25 }}>
-              <MuiLink
-                component={RouterLink}
-                to="/auth/activate"
-                onClick={(e) => {
-                  e.preventDefault();
-                  openAuthModal('activate');
-                }}
-                underline="none"
-                sx={{
-                  minHeight: 44,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 0.75,
-                  fontSize: '0.9rem',
-                  fontWeight: 500,
-                  color: PALETTE.brass,
-                  transition: 'color 160ms ease, gap 180ms ease',
-                  '&:hover': {
-                    color: '#F5CB8B',
-                    gap: 1.15,
-                  },
-                  '&:focus-visible': {
-                    outline: `2px solid ${PALETTE.brass}`,
-                    outlineOffset: 3,
-                    borderRadius: '2px',
-                  },
-                }}
-              >
-                <Box component="span">{dict.publicHome.heroClaimLink}</Box>
-                <ArrowForwardIcon sx={{ fontSize: 16 }} aria-hidden="true" />
-              </MuiLink>
-            </Box>
           </Box>
         </Container>
 
@@ -1309,47 +1275,24 @@ export function PublicHomePage() {
                   {dict.nav.portal}
                 </Button>
               ) : (
-                <>
-                  <Button
-                    type="button"
-                    onClick={() => openAuthModal('login')}
-                    variant="contained"
-                    size="large"
-                    endIcon={<ArrowForwardIcon />}
-                    sx={{
-                      minHeight: 48,
-                      px: 3.25,
-                      borderRadius: '4px',
-                      backgroundColor: PALETTE.teal,
-                      boxShadow: 'none',
-                      '&:hover': { backgroundColor: PALETTE.tealHover, boxShadow: 'none' },
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {dict.publicHome.heroPrimaryCta}
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => openAuthModal('activate')}
-                    variant="outlined"
-                    size="large"
-                    sx={{
-                      minHeight: 48,
-                      px: 3,
-                      borderRadius: '4px',
-                      borderColor: 'rgba(255, 255, 255, 0.28)',
-                      color: PALETTE.chalk,
-                      '&:hover': {
-                        borderColor: PALETTE.brass,
-                        backgroundColor: 'rgba(229, 174, 97, 0.08)',
-                        color: PALETTE.brass,
-                      },
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {dict.publicHome.heroSecondaryCta}
-                  </Button>
-                </>
+                <Button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  variant="contained"
+                  size="large"
+                  endIcon={<ArrowForwardIcon />}
+                  sx={{
+                    minHeight: 48,
+                    px: 3.25,
+                    borderRadius: '4px',
+                    backgroundColor: PALETTE.teal,
+                    boxShadow: 'none',
+                    '&:hover': { backgroundColor: PALETTE.tealHover, boxShadow: 'none' },
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {dict.publicHome.heroPrimaryCta}
+                </Button>
               )}
             </Stack>
           </Stack>

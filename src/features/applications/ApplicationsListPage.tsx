@@ -84,8 +84,8 @@ export function ApplicationsListPage() {
   );
 
   const appsQuery = useQuery({
-    queryKey: citizenQueryKeys.applications(queryScope),
-    queryFn: ({ signal }) => citizenApi.listApplications(accessToken, signal),
+    queryKey: [...citizenQueryKeys.applications(queryScope), language],
+    queryFn: ({ signal }) => citizenApi.listApplications(accessToken, signal, { locale: language }),
     enabled: Boolean(accessToken),
   });
 

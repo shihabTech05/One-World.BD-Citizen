@@ -187,7 +187,7 @@ export const en = {
     eligItem1: 'Valid Bangladeshi passport (6+ months validity remaining)',
     eligItem2: 'Bangladesh NID (10, 13, or 17 digits) and current address',
     eligItem3: 'Written job offer or contract from a registered Serbia employer',
-    eligItem4: 'Police clearance certificate and recent passport photo',
+    eligItem4: 'Police clearance certificate',
     accountSplitTitle: 'Client Portal Access',
     indCardTitle: 'Individual Clients',
     indCardDesc: 'Track cases, view receipts, respond to requests, and download reports.',

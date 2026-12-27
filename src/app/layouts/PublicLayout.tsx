@@ -20,7 +20,6 @@ import {
   ArrowForward as ArrowForwardIcon,
   Close as CloseIcon,
   HomeOutlined as HomeOutlinedIcon,
-  KeyOutlined as KeyOutlinedIcon,
   LoginOutlined as LoginOutlinedIcon,
   Menu as MenuIcon,
   VolunteerActivismOutlined as VolunteerActivismOutlinedIcon,
@@ -37,7 +36,7 @@ import { getDefaultPortalHome } from '../configuration/sessionRules';
 export function PublicLayout() {
   const { dict } = useLocalization();
   const { isAuthenticated, user } = useAuth();
-  const { isOpen: authModalOpen, mode: authModalMode, openAuthModal } = useAuthModal();
+  const { isOpen: authModalOpen, openAuthModal } = useAuthModal();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -46,12 +45,6 @@ export function PublicLayout() {
   const navItems = [
     { label: dict.nav.home, to: '/', icon: <HomeOutlinedIcon fontSize="small" /> },
     { label: dict.nav.wellbeing, to: '/wellbeing', icon: <VolunteerActivismOutlinedIcon fontSize="small" /> },
-    {
-      label: dict.nav.activateClaim,
-      to: '/auth/activate',
-      modalMode: 'activate' as const,
-      icon: <KeyOutlinedIcon fontSize="small" />,
-    },
   ];
 
   return (
@@ -93,22 +86,12 @@ export function PublicLayout() {
               sx={{ alignItems: 'center', display: { xs: 'none', lg: 'flex' } }}
             >
               {navItems.map((item) => {
-                const active = item.modalMode
-                  ? authModalOpen && authModalMode === item.modalMode
-                  : !authModalOpen && location.pathname === item.to;
+                const active = !authModalOpen && location.pathname === item.to;
                 return (
                   <MuiLink
                     key={item.to}
                     component={RouterLink}
                     to={item.to}
-                    onClick={
-                      item.modalMode
-                        ? (e) => {
-                            e.preventDefault();
-                            openAuthModal(item.modalMode);
-                          }
-                        : undefined
-                    }
                     underline="none"
                     sx={{
                       position: 'relative',
@@ -226,22 +209,14 @@ export function PublicLayout() {
         <Divider sx={{ mb: 1.5 }} />
         <List>
           {navItems.map((item) => {
-            const selected = item.modalMode
-              ? authModalOpen && authModalMode === item.modalMode
-              : !authModalOpen && location.pathname === item.to;
+            const selected = !authModalOpen && location.pathname === item.to;
             return (
               <ListItemButton
                 key={item.to}
                 component={RouterLink}
                 to={item.to}
                 selected={selected}
-                onClick={(e) => {
-                  setMobileMenuOpen(false);
-                  if (item.modalMode) {
-                    e.preventDefault();
-                    openAuthModal(item.modalMode);
-                  }
-                }}
+                onClick={() => setMobileMenuOpen(false)}
                 sx={{
                   borderRadius: '8px',
                   mb: 0.5,
@@ -396,62 +371,34 @@ export function PublicLayout() {
                   {dict.nav.portal}
                 </MuiLink>
               ) : (
-                <>
-                  <MuiLink
-                    component={RouterLink}
-                    to="/auth/login"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      openAuthModal('login');
-                    }}
-                    underline="none"
-                    sx={{
-                      minHeight: { xs: 44, sm: 'auto' },
-                      minWidth: { xs: 44, sm: 'auto' },
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: { xs: 'center', sm: 'flex-start' },
-                      fontSize: '0.875rem',
-                      fontWeight: 500,
-                      color: 'rgba(226, 232, 240, 0.78)',
-                      transition: 'color 150ms ease',
-                      '&:hover': { color: '#E5AE61' },
-                      '&:focus-visible': {
-                        outline: '2px solid #E5AE61',
-                        outlineOffset: 3,
-                        borderRadius: '4px',
-                      },
-                    }}
-                  >
-                    {dict.nav.signIn}
-                  </MuiLink>
-                  <MuiLink
-                    component={RouterLink}
-                    to="/auth/activate"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      openAuthModal('activate');
-                    }}
-                    underline="none"
-                    sx={{
-                      minHeight: { xs: 44, sm: 'auto' },
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      fontSize: '0.875rem',
-                      fontWeight: 500,
-                      color: 'rgba(226, 232, 240, 0.78)',
-                      transition: 'color 150ms ease',
-                      '&:hover': { color: '#E5AE61' },
-                      '&:focus-visible': {
-                        outline: '2px solid #E5AE61',
-                        outlineOffset: 3,
-                        borderRadius: '4px',
-                      },
-                    }}
-                  >
-                    {dict.nav.activateClaim}
-                  </MuiLink>
-                </>
+                <MuiLink
+                  component={RouterLink}
+                  to="/auth/login"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openAuthModal('login');
+                  }}
+                  underline="none"
+                  sx={{
+                    minHeight: { xs: 44, sm: 'auto' },
+                    minWidth: { xs: 44, sm: 'auto' },
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: { xs: 'center', sm: 'flex-start' },
+                    fontSize: '0.875rem',
+                    fontWeight: 500,
+                    color: 'rgba(226, 232, 240, 0.78)',
+                    transition: 'color 150ms ease',
+                    '&:hover': { color: '#E5AE61' },
+                    '&:focus-visible': {
+                      outline: '2px solid #E5AE61',
+                      outlineOffset: 3,
+                      borderRadius: '4px',
+                    },
+                  }}
+                >
+                  {dict.nav.signIn}
+                </MuiLink>
               )}
             </Stack>
           </Stack>

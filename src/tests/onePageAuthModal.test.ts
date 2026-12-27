@@ -29,18 +29,23 @@ test('One-Page Citizen Website: integrates Overview, Journey, Eligibility, and W
   assert.equal(homeSrc.includes('WellbeingGuidesSection'), true, 'PublicHomePage must embed live WellbeingGuidesSection');
   assert.equal(homeSrc.includes("openAuthModal('register'"), false, 'PublicHomePage must not link to self-registration');
   assert.equal(homeSrc.includes("openAuthModal('login')"), true, 'PublicHomePage must open login inside AuthModal');
-  assert.equal(homeSrc.includes("openAuthModal('activate')"), true, 'PublicHomePage must open claim activation inside AuthModal');
+  assert.equal(homeSrc.includes("openAuthModal('activate')"), false, 'PublicHomePage must remove legacy Activate/Claim and Activate Account entry points');
   assert.equal(homeSrc.includes('countrySelectionLabel'), true, 'PublicHomePage must render Country Selection');
   assert.equal(homeSrc.includes('applicationActionLabel'), true, 'PublicHomePage must render Application action');
-  assert.equal(homeSrc.includes('/auth/activate'), true, 'PublicHomePage must preserve paid-case claim activation link');
+  assert.equal(homeSrc.includes('/auth/activate'), false, 'PublicHomePage must not expose legacy /auth/activate link');
+  assert.equal(en.publicHome.eligItem4.toLowerCase().includes('passport photo'), false, 'EN What to bring must omit extra mandatory passport photo wording');
+  assert.equal(bn.publicHome.eligItem4.includes('পাসপোর্ট ছবি'), false, 'BN What to bring must omit extra mandatory passport photo wording');
+  assert.equal(sr.publicHome.eligItem4.toLowerCase().includes('фотографија за пасош'), false, 'SR What to bring must omit extra mandatory passport photo wording');
 });
 
-test('Reference Auth Modal: AuthModal hosts Login, Activate/Claim, and Recovery (no self-registration) with EN/BN/SR parity', () => {
+test('Reference Auth Modal: AuthModal hosts Login, retired Activate route handling, and Recovery (no self-registration) with EN/BN/SR parity', () => {
   const layoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/layouts/PublicLayout.tsx'), 'utf8');
   const routerSrc = fs.readFileSync(path.join(ROOT, 'src/app/router/AppRouter.tsx'), 'utf8');
   assert.equal(layoutSrc.includes("openAuthModal('login')"), true, 'PublicLayout must open login in AuthModal');
-  assert.equal(layoutSrc.includes("openAuthModal('activate')"), true, 'PublicLayout must open activate in AuthModal');
+  assert.equal(layoutSrc.includes("openAuthModal('activate')"), false, 'PublicLayout must remove legacy Activate / Claim entry points');
+  assert.equal(layoutSrc.includes('/auth/activate'), false, 'PublicLayout must not expose legacy /auth/activate link');
   assert.equal(routerSrc.includes('<AuthModalProvider>'), true, 'AppRouter must wrap PublicLayout in AuthModalProvider');
+  assert.equal(routerSrc.includes('<Route path="/auth/activate"'), true, 'AppRouter must keep retired /auth/activate safely handled');
   assert.equal(routerSrc.includes('<LoginPage'), false, 'AppRouter must not render standalone LoginPage');
   assert.equal(routerSrc.includes('<ActivateClaimPage'), false, 'AppRouter must not render standalone ActivateClaimPage');
   assert.equal(routerSrc.includes('<RecoveryPage'), false, 'AppRouter must not render standalone RecoveryPage');

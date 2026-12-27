@@ -918,7 +918,7 @@ export function LoginPage({
                   color: DESIGN_TOKENS.colors.brandPrimary,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  minHeight: { xs: 44, sm: 34 },
+                  minHeight: 44,
                   px: 0.25,
                 }}
               >
